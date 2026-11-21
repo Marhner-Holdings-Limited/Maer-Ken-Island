@@ -180,6 +180,22 @@ mod tests {
     }
 
     #[test]
+    fn outdated_schema_save_does_not_replace_existing_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("world.snap");
+        let state = test_world();
+        save_snapshot(&state, &path).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let mut outdated = state;
+        outdated.snapshot_schema_version = WORLD_STATE_SNAPSHOT_SCHEMA_VERSION.saturating_add(1);
+        assert!(matches!(
+            save_snapshot(&outdated, &path),
+            Err(SnapshotError::SerializeError(_))
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+    }
+
+    #[test]
     fn failed_rename_cleans_up_temporary_snapshot() {
         let dir = tempfile::tempdir().unwrap();
         let destination = dir.path().join("occupied");
