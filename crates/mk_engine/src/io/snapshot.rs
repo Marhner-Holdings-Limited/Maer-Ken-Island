@@ -1,6 +1,7 @@
 use crate::world_integration::{WorldState, WORLD_STATE_SNAPSHOT_SCHEMA_VERSION};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Debug)]
 pub enum SnapshotError {
@@ -43,6 +44,7 @@ pub struct JsonSnapshot {
 
 /// Length of the BLAKE3 digest prefix written before the serialized state.
 const DIGEST_LEN: usize = 32;
+static SNAPSHOT_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// Serialize `state` as deterministic JSON, prefix the bytes with a BLAKE3
 /// digest of that serialization, and write the result to `path`.
@@ -72,14 +74,34 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
     out.extend_from_slice(digest.as_bytes());
     out.extend_from_slice(&state_bytes);
 
-    let temp_path = path.with_file_name(format!(
-        ".{}.tmp-{}",
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("snapshot"),
-        std::process::id()
-    ));
-    std::fs::write(&temp_path, out).map_err(|e| SnapshotError::FileError(e.to_string()))?;
+    // A PID alone collides for concurrent saves in the same process.
+    // Reserve a unique file atomically instead of overwriting another writer's temporary snapshot.
+    let (temp_path, mut temp_file) = loop {
+        let sequence = SNAPSHOT_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let candidate = path.with_file_name(format!(
+            ".{}.tmp-{}-{sequence}",
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("snapshot"),
+            std::process::id()
+        ));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => break (candidate, file),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(SnapshotError::FileError(err.to_string())),
+        }
+    };
+    use std::io::Write;
+    if let Err(err) = temp_file.write_all(&out).and_then(|_| temp_file.sync_all()) {
+        drop(temp_file);
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(SnapshotError::FileError(err.to_string()));
+    }
+    drop(temp_file);
     if let Err(err) = std::fs::rename(&temp_path, path) {
         // A failed rename must not leave a stale temporary snapshot behind.
         let _ = std::fs::remove_file(&temp_path);
@@ -164,11 +186,18 @@ mod tests {
         std::fs::create_dir(&destination).unwrap();
         let result = save_snapshot(&test_world(), &destination);
         assert!(matches!(result, Err(SnapshotError::FileError(_))));
-        let temp = dir
-            .path()
-            .join(format!(".occupied.tmp-{}", std::process::id()));
+        let leftovers: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".occupied.tmp-")
+            })
+            .collect();
         assert!(
-            !temp.exists(),
+            leftovers.is_empty(),
             "failed rename left temporary snapshot behind"
         );
         assert!(destination.is_dir(), "existing destination was modified");
