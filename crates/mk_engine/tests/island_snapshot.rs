@@ -398,3 +398,23 @@ fn island_snapshot_refuses_fifo_without_waiting_for_writer() {
     let result = load_island_snapshot(canon(), &path);
     assert!(matches!(result, Err(IslandSnapshotError::Io(_))));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn island_snapshot_refuses_symlink_without_touching_target() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("target.snapshot");
+    let link = dir.path().join("linked.snapshot");
+    let original = b"external file must not be interpreted as snapshot";
+    std::fs::write(&target, original).unwrap();
+    symlink(&target, &link).unwrap();
+
+    let result = load_island_snapshot(canon(), &link);
+    assert!(matches!(result, Err(IslandSnapshotError::Io(_))));
+    assert_eq!(std::fs::read(&target).unwrap(), original);
+    assert!(std::fs::symlink_metadata(&link)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+}
