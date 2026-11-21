@@ -20,3 +20,6 @@ Maer-Ken Island: 9ff5b93 fixes temporary snapshot cleanup on failed rename. Regr
 
 ## 2026-11-22 concurrent snapshot save hardening
 Changed snapshot temp-file creation to atomic create_new with per-process unique sequence; write/sync failures clean temporary files. Regression for failed rename updated for unique temp naming. Rust format and whitespace checks submitted; targeted Cargo job 103d1f6884fd024d6de1d88c0afe23a5 pending until confirmed. No push/PR. Next: collect Cargo result, add concurrent writer regression, run snapshot/replay hash suite, reconcile upstream canon and CI.
+
+## 2026-11-22 snapshot digest tampering regression
+Added payload corruption regression verifying HashError and no mutation of rejected file. Rust fmt and whitespace checks submitted; Cargo targeted test job 362d0c692cacd0eccc9d09dcfd925a22 still pending verification. Confirm commit and Cargo before claiming pass. No push/PR. Remaining: full snapshot and deterministic replay suites, canonical architecture/CI/PR reconciliation, offline amd. Next: collect Cargo job and resolve failures.
