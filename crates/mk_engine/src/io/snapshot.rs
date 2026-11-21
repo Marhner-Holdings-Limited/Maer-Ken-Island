@@ -237,6 +237,22 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_digest_rejects_modified_payload_without_mutating_file() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = dir.path().join("tampered.snapshot");
+        save_snapshot(&test_world(), &path).expect("save snapshot");
+        let mut bytes = std::fs::read(&path).expect("read snapshot");
+        assert!(bytes.len() > DIGEST_LEN);
+        bytes[DIGEST_LEN] ^= 1;
+        std::fs::write(&path, &bytes).expect("write corrupted snapshot");
+        assert!(matches!(
+            load_snapshot(&path),
+            Err(SnapshotError::HashError)
+        ));
+        assert_eq!(std::fs::read(&path).expect("read rejected snapshot"), bytes);
+    }
+
+    #[test]
     fn save_then_load_round_trips() {
         let dir =
             std::env::temp_dir().join(format!("mk_snapshot_roundtrip_{}", std::process::id()));
