@@ -204,6 +204,39 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_snapshot_saves_leave_no_temporary_files() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let destination = dir.path().join("concurrent.snapshot");
+        let world = test_world();
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for _ in 0..8 {
+                let world = &world;
+                let destination = &destination;
+                handles.push(scope.spawn(move || save_snapshot(world, destination)));
+            }
+            for handle in handles {
+                handle
+                    .join()
+                    .expect("snapshot writer panicked")
+                    .expect("snapshot save");
+            }
+        });
+        let (header, loaded) = load_snapshot(&destination).expect("valid final snapshot");
+        assert_eq!(header.tick, world.tick);
+        assert_eq!(loaded.tick, world.tick);
+        let leftovers: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .filter(|name| name.to_string_lossy().contains(".tmp-"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "temporary files remained: {leftovers:?}"
+        );
+    }
+
+    #[test]
     fn save_then_load_round_trips() {
         let dir =
             std::env::temp_dir().join(format!("mk_snapshot_roundtrip_{}", std::process::id()));
