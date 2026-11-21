@@ -496,3 +496,22 @@ fn island_snapshot_refuses_missing_path_without_creating_it() {
         "snapshot reader must never create input files"
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn island_snapshot_refuses_unix_socket_without_removing_it() {
+    use std::os::unix::fs::FileTypeExt;
+    use std::os::unix::net::UnixListener;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("snapshot.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    assert!(matches!(
+        load_island_snapshot(canon(), &path),
+        Err(IslandSnapshotError::Io(_))
+    ));
+    assert!(std::fs::symlink_metadata(&path)
+        .unwrap()
+        .file_type()
+        .is_socket());
+    drop(listener);
+}
