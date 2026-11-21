@@ -439,3 +439,25 @@ fn island_snapshot_refuses_dangling_symlink() {
         .file_type()
         .is_symlink());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn island_snapshot_refuses_relative_symlink_without_touching_target() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("relative-target.snapshot");
+    let link = dir.path().join("relative-link.snapshot");
+    let original = b"relative target must remain untouched";
+    std::fs::write(&target, original).unwrap();
+    symlink("relative-target.snapshot", &link).unwrap();
+
+    assert!(matches!(
+        load_island_snapshot(canon(), &link),
+        Err(IslandSnapshotError::Io(_))
+    ));
+    assert_eq!(std::fs::read(&target).unwrap(), original);
+    assert_eq!(
+        std::fs::read_link(&link).unwrap(),
+        std::path::PathBuf::from("relative-target.snapshot")
+    );
+}
