@@ -204,6 +204,20 @@ mod tests {
     }
 
     #[test]
+    fn repeated_save_of_unchanged_world_produces_identical_bytes() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let destination = dir.path().join("deterministic.snapshot");
+        let world = test_world();
+        save_snapshot(&world, &destination).expect("first save");
+        let first = std::fs::read(&destination).expect("first bytes");
+        save_snapshot(&world, &destination).expect("second save");
+        let second = std::fs::read(&destination).expect("second bytes");
+        assert_eq!(first, second, "unchanged state must serialize identically");
+        let (_, restored) = load_snapshot(&destination).expect("restored world");
+        assert_eq!(restored.tick, world.tick);
+    }
+
+    #[test]
     fn concurrent_snapshot_saves_leave_no_temporary_files() {
         let dir = tempfile::tempdir().expect("temporary directory");
         let destination = dir.path().join("concurrent.snapshot");
