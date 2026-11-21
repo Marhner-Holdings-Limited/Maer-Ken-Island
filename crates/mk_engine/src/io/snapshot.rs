@@ -158,6 +158,23 @@ mod tests {
     }
 
     #[test]
+    fn failed_rename_cleans_up_temporary_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let destination = dir.path().join("occupied");
+        std::fs::create_dir(&destination).unwrap();
+        let result = save_snapshot(&test_world(), &destination);
+        assert!(matches!(result, Err(SnapshotError::FileError(_))));
+        let temp = dir
+            .path()
+            .join(format!(".occupied.tmp-{}", std::process::id()));
+        assert!(
+            !temp.exists(),
+            "failed rename left temporary snapshot behind"
+        );
+        assert!(destination.is_dir(), "existing destination was modified");
+    }
+
+    #[test]
     fn save_then_load_round_trips() {
         let dir =
             std::env::temp_dir().join(format!("mk_snapshot_roundtrip_{}", std::process::id()));
