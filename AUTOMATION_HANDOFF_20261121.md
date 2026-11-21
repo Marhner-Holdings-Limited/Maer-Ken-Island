@@ -5,3 +5,9 @@ Scope: Linux snapshot reader opens with O_NONBLOCK|O_NOFOLLOW, rejects nonregula
 Evidence: cargo fmt --all -- --check and git diff --check passed before commit. Targeted cargo test compilation was terminated by SIGTERM (signal 15), so runtime regression remains UNVERIFIED.
 Remaining: run `cargo test -p mk_engine --test island_snapshot island_snapshot_refuses_fifo_without_waiting_for_writer --no-default-features`; run full snapshot and replay hash suites; review Linux platform support; inspect PRs/CI and canon locks. Do not merge without green tests.
 Blocker: amd offline; this is a separate clean checkout from upstream HEAD 19a2d36, not the offline amd worktree.
+
+## Latest iteration
+Commit 88e4ca2 adds Linux symlink snapshot regression; cargo fmt and git diff --check passed. Cargo runtime job 6afe9ce1ef873f5ef6729a5449e8d51d leased at handoff, not yet passed. Next: collect result, FIFO and replay suites, reconcile amd and PR/CI. No push.
+
+## 2026-11-22 relative symlink regression
+Commit a7ea942 adds relative-target symlink refusal regression; cargo fmt --all -- --check and git diff --check passed. Targeted offline Cargo test submitted; result pending at handoff. Existing handoff edits preserved. Next: retrieve Cargo result, run FIFO/symlink/snapshot and deterministic replay suites, reconcile upstream PRs/CI and canonical roadmap. No push or merge.
