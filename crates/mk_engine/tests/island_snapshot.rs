@@ -461,3 +461,23 @@ fn island_snapshot_refuses_relative_symlink_without_touching_target() {
         std::path::PathBuf::from("relative-target.snapshot")
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn island_snapshot_refuses_directory_input_without_modification() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("snapshot-directory");
+    std::fs::create_dir(&input).unwrap();
+    let sentinel = input.join("sentinel.txt");
+    std::fs::write(&sentinel, b"preserve directory contents").unwrap();
+
+    assert!(matches!(
+        load_island_snapshot(canon(), &input),
+        Err(IslandSnapshotError::Io(_))
+    ));
+    assert_eq!(
+        std::fs::read(&sentinel).unwrap(),
+        b"preserve directory contents"
+    );
+    assert!(input.is_dir());
+}
