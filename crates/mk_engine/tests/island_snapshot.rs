@@ -497,6 +497,15 @@ fn island_snapshot_refuses_missing_path_without_creating_it() {
     );
 }
 
+#[test]
+fn island_snapshot_refuses_empty_regular_file_without_modifying_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("empty.mks");
+    std::fs::write(&path, b"").unwrap();
+    assert!(load_island_snapshot(canon(), &path).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), b"");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn island_snapshot_refuses_unix_socket_without_removing_it() {
