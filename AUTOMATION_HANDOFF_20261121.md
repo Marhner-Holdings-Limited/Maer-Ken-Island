@@ -14,3 +14,6 @@ Commit a7ea942 adds relative-target symlink refusal regression; cargo fmt --all 
 
 ## 2026-11-22 unix socket input regression
 Commit e33fc42 adds Linux Unix socket snapshot rejection test; cargo fmt --all -- --check and git diff --check passed. Targeted offline Cargo test job 695ef02908e9e26345f2c132e72905bf pending; runtime success unverified. Next: collect Cargo output, full snapshot and replay hash tests, reconcile canon and upstream CI. No push.
+
+## 2026-11-22 follow-up
+Maer-Ken Island: 9ff5b93 fixes temporary snapshot cleanup on failed rename. Regression and Cargo validation submitted as job c2a0b3c2b244e2d2f0637bec3098118c; verify result and commit before claiming. No push. Next full snapshot/replay-hash tests, upstream CI and canon reconciliation.
