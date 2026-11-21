@@ -481,3 +481,18 @@ fn island_snapshot_refuses_directory_input_without_modification() {
     );
     assert!(input.is_dir());
 }
+
+#[test]
+fn island_snapshot_refuses_missing_path_without_creating_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("missing-snapshot.mks");
+    assert!(!path.exists());
+    assert!(matches!(
+        load_island_snapshot(canon(), &path),
+        Err(IslandSnapshotError::Io(_))
+    ));
+    assert!(
+        !path.exists(),
+        "snapshot reader must never create input files"
+    );
+}
