@@ -379,3 +379,22 @@ fn slow_a_full_island_survives_a_trip_through_a_file() {
         "the restored island diverged over six hours"
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn island_snapshot_refuses_fifo_without_waiting_for_writer() {
+    use std::os::unix::fs::FileTypeExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("input.pipe");
+    let result = std::process::Command::new("mkfifo")
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(result.success());
+    assert!(std::fs::symlink_metadata(&path)
+        .unwrap()
+        .file_type()
+        .is_fifo());
+    let result = load_island_snapshot(canon(), &path);
+    assert!(matches!(result, Err(IslandSnapshotError::Io(_))));
+}
