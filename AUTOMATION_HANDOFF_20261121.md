@@ -11,3 +11,6 @@ Commit 88e4ca2 adds Linux symlink snapshot regression; cargo fmt and git diff --
 
 ## 2026-11-22 relative symlink regression
 Commit a7ea942 adds relative-target symlink refusal regression; cargo fmt --all -- --check and git diff --check passed. Targeted offline Cargo test submitted; result pending at handoff. Existing handoff edits preserved. Next: retrieve Cargo result, run FIFO/symlink/snapshot and deterministic replay suites, reconcile upstream PRs/CI and canonical roadmap. No push or merge.
+
+## 2026-11-22 unix socket input regression
+Commit e33fc42 adds Linux Unix socket snapshot rejection test; cargo fmt --all -- --check and git diff --check passed. Targeted offline Cargo test job 695ef02908e9e26345f2c132e72905bf pending; runtime success unverified. Next: collect Cargo output, full snapshot and replay hash tests, reconcile canon and upstream CI. No push.
