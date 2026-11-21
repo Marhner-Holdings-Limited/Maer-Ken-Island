@@ -418,3 +418,24 @@ fn island_snapshot_refuses_symlink_without_touching_target() {
         .file_type()
         .is_symlink());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn island_snapshot_refuses_dangling_symlink() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let absent = dir.path().join("absent.snapshot");
+    let link = dir.path().join("dangling.snapshot");
+    symlink(&absent, &link).unwrap();
+
+    let result = load_island_snapshot(canon(), &link);
+    assert!(matches!(result, Err(IslandSnapshotError::Io(_))));
+    assert!(
+        !absent.exists(),
+        "snapshot reader unexpectedly created the target"
+    );
+    assert!(std::fs::symlink_metadata(&link)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+}
