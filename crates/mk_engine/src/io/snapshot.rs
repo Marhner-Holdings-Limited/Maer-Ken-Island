@@ -80,7 +80,11 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
         std::process::id()
     ));
     std::fs::write(&temp_path, out).map_err(|e| SnapshotError::FileError(e.to_string()))?;
-    std::fs::rename(&temp_path, path).map_err(|e| SnapshotError::FileError(e.to_string()))?;
+    if let Err(err) = std::fs::rename(&temp_path, path) {
+        // A failed rename must not leave a stale temporary snapshot behind.
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(SnapshotError::FileError(err.to_string()));
+    }
 
     Ok(())
 }
