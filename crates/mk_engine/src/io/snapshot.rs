@@ -84,15 +84,39 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
     out.extend_from_slice(digest.as_bytes());
     out.extend_from_slice(&state_bytes);
 
-    let temp_path = path.with_file_name(format!(
-        ".{}.tmp-{}",
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("snapshot"),
-        std::process::id()
-    ));
-    std::fs::write(&temp_path, out).map_err(|e| SnapshotError::FileError(e.to_string()))?;
-    std::fs::rename(&temp_path, path).map_err(|e| SnapshotError::FileError(e.to_string()))?;
+    // Never truncate an occupied temporary file, even when another writer uses
+    // this process ID. A unique create_new file also prevents symlink following.
+    use std::io::Write;
+    let mut attempt = 0u32;
+    let (temp_path, mut temp_file) = loop {
+        let candidate = path.with_file_name(format!(
+            ".{}.tmp-{}-{attempt}",
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("snapshot"),
+            std::process::id()
+        ));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => break (candidate, file),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists && attempt < 32 => {
+                attempt += 1;
+            }
+            Err(err) => return Err(SnapshotError::FileError(err.to_string())),
+        }
+    };
+    let result = (|| {
+        temp_file.write_all(&out)?;
+        temp_file.sync_all()?;
+        std::fs::rename(&temp_path, path)
+    })();
+    if let Err(err) = result {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(SnapshotError::FileError(err.to_string()));
+    }
 
     Ok(())
 }
@@ -194,6 +218,23 @@ mod tests {
             std::fs::metadata(&path).unwrap().len(),
             256 * 1024 * 1024 + 1
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn occupied_temp_file_is_not_overwritten() {
+        let dir = std::env::temp_dir().join(format!(
+            "mk_snapshot_collision_{}_{}",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("test")
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.bin");
+        let occupied = dir.join(format!(".state.bin.tmp-{}-0", std::process::id()));
+        std::fs::write(&occupied, b"do-not-overwrite").unwrap();
+        save_snapshot(&test_world(), &path).unwrap();
+        assert_eq!(std::fs::read(&occupied).unwrap(), b"do-not-overwrite");
+        assert!(load_snapshot(&path).is_ok());
         std::fs::remove_dir_all(&dir).ok();
     }
 
