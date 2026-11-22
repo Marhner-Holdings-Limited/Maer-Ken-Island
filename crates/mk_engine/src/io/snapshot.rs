@@ -86,6 +86,13 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
 }
 
 pub fn load_snapshot(path: &Path) -> Result<(SnapshotHeader, WorldState), SnapshotError> {
+    // Reject oversized or non-regular inputs before allocating their contents.
+    const MAX_SNAPSHOT_BYTES: u64 = 256 * 1024 * 1024;
+    let metadata = std::fs::symlink_metadata(path)
+        .map_err(|e| SnapshotError::FileError(e.to_string()))?;
+    if !metadata.file_type().is_file() || metadata.len() > MAX_SNAPSHOT_BYTES {
+        return Err(SnapshotError::FileError("snapshot is not a regular file within the 256 MiB limit".into()));
+    }
     let data = std::fs::read(path).map_err(|e| SnapshotError::FileError(e.to_string()))?;
 
     // Try JSON format first (verification snapshots are JSON)
@@ -151,6 +158,19 @@ mod tests {
 
     fn test_world() -> WorldState {
         WorldState::new(Arc::new(CanonLocked::default()), [7u8; 32])
+    }
+
+    #[test]
+    fn oversized_snapshot_is_rejected_before_reading() {
+        let dir = std::env::temp_dir().join(format!("mk_snapshot_oversized_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("oversized.bin");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(256 * 1024 * 1024 + 1).unwrap();
+        let result = load_snapshot(&path);
+        assert!(matches!(result, Err(SnapshotError::FileError(_))));
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 256 * 1024 * 1024 + 1);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
