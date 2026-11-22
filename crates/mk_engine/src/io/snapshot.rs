@@ -313,6 +313,26 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_digest_rejects_truncated_file_without_mutating_it() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = dir.path().join("truncated.snapshot");
+        save_snapshot(&test_world(), &path).expect("save snapshot");
+        let original = std::fs::read(&path).expect("read snapshot");
+        for length in [0, 1, DIGEST_LEN - 1, DIGEST_LEN, DIGEST_LEN + 1] {
+            let truncated = &original[..length];
+            std::fs::write(&path, truncated).expect("truncate snapshot");
+            assert!(
+                matches!(load_snapshot(&path), Err(SnapshotError::HashError)),
+                "unexpected result for length {length}"
+            );
+            assert_eq!(
+                std::fs::read(&path).expect("read rejected snapshot"),
+                truncated
+            );
+        }
+    }
+
+    #[test]
     fn snapshot_digest_rejects_modified_header_without_mutating_file() {
         let dir = tempfile::tempdir().expect("temporary directory");
         let path = dir.path().join("header-tampered.snapshot");
