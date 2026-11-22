@@ -214,3 +214,9 @@ PR #123 now preserves imported replay sequence identifiers as well as allocating
 - Commit `74c392d` replaces clobber-prone process-ID temp writes with exclusive creation, collision retries, sync and failure cleanup; adds collision regression.
 - `rustfmt` and `git diff --check` passed. Targeted offline Cargo test submitted; collect its final result before claiming pass.
 - Next: confirm targeted test, replay hash suite, exact-head CI, and upstream reconciliation. No push/PR/deployment.
+
+
+## 2026-11-23 Snapshot directory durability iteration
+- Commit `6f1d00d`: after snapshot atomic rename, fsync the parent directory on Unix and surface sync errors; preserves exclusive temporary-file behavior.
+- Verified: `cargo fmt --all -- --check` and `git diff --check` passed. Runtime Cargo tests not completed due to previous host resource/timeouts; no replay-hash pass claimed.
+- Next: run constrained isolated Cargo snapshot and replay tests with sufficient memory; add power-loss/fault-injection coverage and inspect CI/PRs and architecture records. No push/PR/deployment.
