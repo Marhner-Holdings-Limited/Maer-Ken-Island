@@ -209,3 +209,8 @@ Remaining: complete all required jobs, review the exact-head test result, then m
 ## Latest replay work — 7 November 2026
 
 PR #123 now preserves imported replay sequence identifiers as well as allocating live per-tick sequences in O(log distinct ticks). Replay accepts sparse strictly increasing identifiers, rejects backwards identifiers before mutation, and returns a replay log with the original identifiers intact. Regression: `replay_preserves_sparse_recorded_sequence_numbers`. See `docs/handoff/REPLAY_RECORD_SEQUENCE_MONOTONIC_20261107.md`. The latest source/test commits require fresh exact-head CI; do not merge until all required jobs pass.
+
+## 2026-11-23 snapshot temporary-file durability
+- Commit `74c392d` replaces clobber-prone process-ID temp writes with exclusive creation, collision retries, sync and failure cleanup; adds collision regression.
+- `rustfmt` and `git diff --check` passed. Targeted offline Cargo test submitted; collect its final result before claiming pass.
+- Next: confirm targeted test, replay hash suite, exact-head CI, and upstream reconciliation. No push/PR/deployment.
