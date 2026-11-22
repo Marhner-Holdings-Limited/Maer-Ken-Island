@@ -313,6 +313,21 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_digest_rejects_modified_header_without_mutating_file() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = dir.path().join("header-tampered.snapshot");
+        save_snapshot(&test_world(), &path).expect("save snapshot");
+        let mut bytes = std::fs::read(&path).expect("read snapshot");
+        bytes[0] ^= 0x80;
+        std::fs::write(&path, &bytes).expect("tamper digest");
+        assert!(matches!(
+            load_snapshot(&path),
+            Err(SnapshotError::HashError)
+        ));
+        assert_eq!(std::fs::read(&path).expect("read rejected snapshot"), bytes);
+    }
+
+    #[test]
     fn save_then_load_round_trips() {
         let dir =
             std::env::temp_dir().join(format!("mk_snapshot_roundtrip_{}", std::process::id()));
