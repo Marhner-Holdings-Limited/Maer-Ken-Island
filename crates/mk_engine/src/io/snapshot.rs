@@ -1,5 +1,7 @@
 use crate::world_integration::{WorldState, WORLD_STATE_SNAPSHOT_SCHEMA_VERSION};
 use serde::{Deserialize, Serialize};
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::Path;
 
 #[derive(Debug)]
@@ -72,15 +74,43 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
     out.extend_from_slice(digest.as_bytes());
     out.extend_from_slice(&state_bytes);
 
-    let temp_path = path.with_file_name(format!(
-        ".{}.tmp-{}",
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("snapshot"),
-        std::process::id()
-    ));
-    std::fs::write(&temp_path, out).map_err(|e| SnapshotError::FileError(e.to_string()))?;
-    std::fs::rename(&temp_path, path).map_err(|e| SnapshotError::FileError(e.to_string()))?;
+    // Exclusive creation prevents concurrent writers from clobbering one another's
+    // temporary snapshots. Never overwrite an existing temporary file.
+    let mut temporary = None;
+    for attempt in 0..16u32 {
+        let candidate = path.with_file_name(format!(
+            ".{}.tmp-{}-{attempt}",
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("snapshot"),
+            std::process::id()
+        ));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => {
+                temporary = Some((candidate, file));
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(SnapshotError::FileError(error.to_string())),
+        }
+    }
+    let (temp_path, mut file) = temporary.ok_or_else(|| {
+        SnapshotError::FileError("all snapshot temporary names are occupied".to_string())
+    })?;
+    let result = file.write_all(&out).and_then(|_| file.sync_all());
+    drop(file);
+    if let Err(error) = result {
+        std::fs::remove_file(&temp_path).ok();
+        return Err(SnapshotError::FileError(error.to_string()));
+    }
+    if let Err(error) = std::fs::rename(&temp_path, path) {
+        std::fs::remove_file(&temp_path).ok();
+        return Err(SnapshotError::FileError(error.to_string()));
+    }
 
     Ok(())
 }
@@ -151,6 +181,23 @@ mod tests {
 
     fn test_world() -> WorldState {
         WorldState::new(Arc::new(CanonLocked::default()), [7u8; 32])
+    }
+
+    #[test]
+    fn occupied_temporary_snapshot_is_preserved() {
+        let dir =
+            std::env::temp_dir().join(format!("mk_snapshot_temp_collision_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.bin");
+        let occupied = dir.join(format!(".state.bin.tmp-{}-0", std::process::id()));
+        std::fs::write(&occupied, b"existing temporary data").unwrap();
+        save_snapshot(&test_world(), &path).unwrap();
+        assert_eq!(
+            std::fs::read(&occupied).unwrap(),
+            b"existing temporary data"
+        );
+        load_snapshot(&path).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
