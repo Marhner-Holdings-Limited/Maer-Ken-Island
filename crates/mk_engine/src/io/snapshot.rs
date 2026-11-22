@@ -43,6 +43,13 @@ pub struct JsonSnapshot {
 
 /// Length of the BLAKE3 digest prefix written before the serialized state.
 const DIGEST_LEN: usize = 32;
+const MAX_SNAPSHOT_BYTES: usize = 256 * 1024 * 1024;
+
+fn snapshot_payload_fits(payload_len: usize) -> bool {
+    payload_len
+        .checked_add(DIGEST_LEN)
+        .is_some_and(|total| total <= MAX_SNAPSHOT_BYTES)
+}
 
 /// Serialize `state` as deterministic JSON, prefix the bytes with a BLAKE3
 /// digest of that serialization, and write the result to `path`.
@@ -66,6 +73,11 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
     let state_bytes =
         serde_json::to_vec(state).map_err(|e| SnapshotError::SerializeError(e.to_string()))?;
 
+    if !snapshot_payload_fits(state_bytes.len()) {
+        return Err(SnapshotError::SerializeError(
+            "snapshot exceeds the 256 MiB persistence limit".into(),
+        ));
+    }
     let digest = blake3::hash(&state_bytes);
 
     let mut out = Vec::with_capacity(DIGEST_LEN + state_bytes.len());
@@ -87,10 +99,9 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
 
 pub fn load_snapshot(path: &Path) -> Result<(SnapshotHeader, WorldState), SnapshotError> {
     // Reject oversized or non-regular inputs before allocating their contents.
-    const MAX_SNAPSHOT_BYTES: u64 = 256 * 1024 * 1024;
     let metadata =
         std::fs::symlink_metadata(path).map_err(|e| SnapshotError::FileError(e.to_string()))?;
-    if !metadata.file_type().is_file() || metadata.len() > MAX_SNAPSHOT_BYTES {
+    if !metadata.file_type().is_file() || metadata.len() > MAX_SNAPSHOT_BYTES as u64 {
         return Err(SnapshotError::FileError(
             "snapshot is not a regular file within the 256 MiB limit".into(),
         ));
@@ -157,6 +168,13 @@ mod tests {
     use super::*;
     use mk_core::canon::CanonLocked;
     use std::sync::Arc;
+
+    #[test]
+    fn snapshot_output_limit_includes_digest_and_rejects_overflow() {
+        assert!(snapshot_payload_fits(MAX_SNAPSHOT_BYTES - DIGEST_LEN));
+        assert!(!snapshot_payload_fits(MAX_SNAPSHOT_BYTES - DIGEST_LEN + 1));
+        assert!(!snapshot_payload_fits(usize::MAX));
+    }
 
     fn test_world() -> WorldState {
         WorldState::new(Arc::new(CanonLocked::default()), [7u8; 32])
