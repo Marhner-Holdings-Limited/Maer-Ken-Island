@@ -26,3 +26,6 @@ Added payload corruption regression verifying HashError and no mutation of rejec
 
 ## 2026-11-22 engineering iteration
 2c0cd96: reject tampered digest prefix without modifying snapshot; cargo fmt and git diff --check passed. Targeted offline Cargo job fb0839637c0dfa43c44835139f35b1f9 pending. Remaining: Cargo runtime, replay-hash, upstream PR/CI and canonical roadmap. Next: retrieve Cargo result and address build pressure.
+
+## 2026-11-22 truncated snapshot regression
+Commit a26dcd3 adds digest-prefix and payload truncation rejection coverage, including non-mutation checks. cargo fmt and git diff --check passed. Targeted offline Cargo job 0589ff704269fde611c1e3eaa69e1092 pending; previous job fb0839637c0dfa43c44835139f35b1f9 timed out compiling mk_engine. No push/PR. Remaining: Rust runtime verification under memory constraints, replay hash equality, upstream CI/PRs, canonical roadmap and production invariants. Next: resolve Cargo compilation resources and execute snapshot/replay suites.
