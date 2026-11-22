@@ -171,7 +171,30 @@ pub fn load_snapshot(path: &Path) -> Result<(SnapshotHeader, WorldState), Snapsh
         bytes
     };
     #[cfg(not(target_os = "linux"))]
-    let data = std::fs::read(path).map_err(|e| SnapshotError::FileError(e.to_string()))?;
+    let data = {
+        use std::io::Read;
+        let file =
+            std::fs::File::open(path).map_err(|e| SnapshotError::FileError(e.to_string()))?;
+        if !file
+            .metadata()
+            .map_err(|e| SnapshotError::FileError(e.to_string()))?
+            .is_file()
+        {
+            return Err(SnapshotError::FileError(
+                "snapshot input is not a regular file".into(),
+            ));
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_SNAPSHOT_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| SnapshotError::FileError(e.to_string()))?;
+        if bytes.len() as u64 > MAX_SNAPSHOT_BYTES {
+            return Err(SnapshotError::FileError(
+                "snapshot exceeds maximum input size".into(),
+            ));
+        }
+        bytes
+    };
 
     // Try JSON format first (verification snapshots are JSON)
     if let Ok(json_snapshot) = serde_json::from_slice::<JsonSnapshot>(&data) {
