@@ -29,3 +29,6 @@ Added payload corruption regression verifying HashError and no mutation of rejec
 
 ## 2026-11-22 truncated snapshot regression
 Commit a26dcd3 adds digest-prefix and payload truncation rejection coverage, including non-mutation checks. cargo fmt and git diff --check passed. Targeted offline Cargo job 0589ff704269fde611c1e3eaa69e1092 pending; previous job fb0839637c0dfa43c44835139f35b1f9 timed out compiling mk_engine. No push/PR. Remaining: Rust runtime verification under memory constraints, replay hash equality, upstream CI/PRs, canonical roadmap and production invariants. Next: resolve Cargo compilation resources and execute snapshot/replay suites.
+
+## 2026-11-22 snapshot input hardening
+Commits 7063cf6 and follow-up Linux cfg commit reject symlink and nonregular snapshot inputs via Linux O_NOFOLLOW/O_NONBLOCK and metadata check; regression covers symlink refusal and target preservation. Rust fmt and whitespace passed. Cargo targeted job def4308257256da12895d09b07b637c9 pending; previous targeted job 0589ff704269fde611c1e3eaa69e1092 timed out compiling mk_engine with exhausted swap. No push/PR. Remaining: runtime tests, deterministic replay hashes, canon roadmap and upstream CI/PR review. Next: resolve Cargo memory pressure and run targeted suite.
