@@ -112,6 +112,19 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
         return Err(SnapshotError::FileError(error.to_string()));
     }
 
+    // Persist the directory entry as well as the file contents. A successful
+    // rename alone does not guarantee the new name survives sudden power loss.
+    #[cfg(unix)]
+    {
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        std::fs::File::open(parent)
+            .and_then(|directory| directory.sync_all())
+            .map_err(|error| SnapshotError::FileError(error.to_string()))?;
+    }
+
     Ok(())
 }
 
