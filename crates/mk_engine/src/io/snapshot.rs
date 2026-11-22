@@ -108,6 +108,21 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
         return Err(SnapshotError::FileError(err.to_string()));
     }
 
+    // A rename is atomic but not necessarily durable across a sudden power loss.
+    // Sync the containing directory so the new snapshot name survives a crash.
+    #[cfg(unix)]
+    {
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        std::fs::File::open(parent)
+            .and_then(|dir| dir.sync_all())
+            .map_err(|err| {
+                SnapshotError::FileError(format!("snapshot directory sync failed: {err}"))
+            })?;
+    }
+
     Ok(())
 }
 
