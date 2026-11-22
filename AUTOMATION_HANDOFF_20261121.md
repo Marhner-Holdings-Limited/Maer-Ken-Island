@@ -23,3 +23,6 @@ Changed snapshot temp-file creation to atomic create_new with per-process unique
 
 ## 2026-11-22 snapshot digest tampering regression
 Added payload corruption regression verifying HashError and no mutation of rejected file. Rust fmt and whitespace checks submitted; Cargo targeted test job 362d0c692cacd0eccc9d09dcfd925a22 still pending verification. Confirm commit and Cargo before claiming pass. No push/PR. Remaining: full snapshot and deterministic replay suites, canonical architecture/CI/PR reconciliation, offline amd. Next: collect Cargo job and resolve failures.
+
+## 2026-11-22 engineering iteration
+2c0cd96: reject tampered digest prefix without modifying snapshot; cargo fmt and git diff --check passed. Targeted offline Cargo job fb0839637c0dfa43c44835139f35b1f9 pending. Remaining: Cargo runtime, replay-hash, upstream PR/CI and canonical roadmap. Next: retrieve Cargo result and address build pressure.
