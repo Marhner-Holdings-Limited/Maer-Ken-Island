@@ -127,6 +127,32 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
 }
 
 pub fn load_snapshot(path: &Path) -> Result<(SnapshotHeader, WorldState), SnapshotError> {
+    // Refuse symlink and non-regular inputs, including FIFOs that could block forever.
+    // O_NOFOLLOW closes the symlink swap race between inspection and opening.
+    #[cfg(unix)]
+    let data = {
+        use std::io::Read;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(0o400000 | 0o4000) // Linux O_NOFOLLOW | O_NONBLOCK
+            .open(path)
+            .map_err(|e| SnapshotError::FileError(e.to_string()))?;
+        if !file
+            .metadata()
+            .map_err(|e| SnapshotError::FileError(e.to_string()))?
+            .is_file()
+        {
+            return Err(SnapshotError::FileError(
+                "snapshot input is not a regular file".into(),
+            ));
+        }
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)
+            .map_err(|e| SnapshotError::FileError(e.to_string()))?;
+        bytes
+    };
+    #[cfg(not(unix))]
     let data = std::fs::read(path).map_err(|e| SnapshotError::FileError(e.to_string()))?;
 
     // Try JSON format first (verification snapshots are JSON)
@@ -192,6 +218,22 @@ mod tests {
 
     fn test_world() -> WorldState {
         WorldState::new(Arc::new(CanonLocked::default()), [7u8; 32])
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn snapshot_loader_refuses_symlink_without_following_target() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        std::fs::write(&target, b"do not read").unwrap();
+        let link = dir.path().join("snapshot");
+        symlink(&target, &link).unwrap();
+        assert!(matches!(
+            load_snapshot(&link),
+            Err(SnapshotError::FileError(_))
+        ));
+        assert_eq!(std::fs::read(&target).unwrap(), b"do not read");
     }
 
     #[test]
