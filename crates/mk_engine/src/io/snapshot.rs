@@ -129,7 +129,7 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
 pub fn load_snapshot(path: &Path) -> Result<(SnapshotHeader, WorldState), SnapshotError> {
     // Refuse symlink and non-regular inputs, including FIFOs that could block forever.
     // O_NOFOLLOW closes the symlink swap race between inspection and opening.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     let data = {
         use std::io::Read;
         use std::os::unix::fs::OpenOptionsExt;
@@ -152,7 +152,7 @@ pub fn load_snapshot(path: &Path) -> Result<(SnapshotHeader, WorldState), Snapsh
             .map_err(|e| SnapshotError::FileError(e.to_string()))?;
         bytes
     };
-    #[cfg(not(unix))]
+    #[cfg(not(target_os = "linux"))]
     let data = std::fs::read(path).map_err(|e| SnapshotError::FileError(e.to_string()))?;
 
     // Try JSON format first (verification snapshots are JSON)
