@@ -44,6 +44,8 @@ pub struct JsonSnapshot {
 
 /// Length of the BLAKE3 digest prefix written before the serialized state.
 const DIGEST_LEN: usize = 32;
+/// Upper bound on untrusted snapshot input to avoid unbounded memory allocation.
+const MAX_SNAPSHOT_BYTES: u64 = 256 * 1024 * 1024;
 static SNAPSHOT_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// Serialize `state` as deterministic JSON, prefix the bytes with a BLAKE3
@@ -147,9 +149,25 @@ pub fn load_snapshot(path: &Path) -> Result<(SnapshotHeader, WorldState), Snapsh
                 "snapshot input is not a regular file".into(),
             ));
         }
+        if file
+            .metadata()
+            .map_err(|e| SnapshotError::FileError(e.to_string()))?
+            .len()
+            > MAX_SNAPSHOT_BYTES
+        {
+            return Err(SnapshotError::FileError(
+                "snapshot exceeds maximum input size".into(),
+            ));
+        }
         let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)
+        file.take(MAX_SNAPSHOT_BYTES + 1)
+            .read_to_end(&mut bytes)
             .map_err(|e| SnapshotError::FileError(e.to_string()))?;
+        if bytes.len() as u64 > MAX_SNAPSHOT_BYTES {
+            return Err(SnapshotError::FileError(
+                "snapshot exceeds maximum input size".into(),
+            ));
+        }
         bytes
     };
     #[cfg(not(target_os = "linux"))]
@@ -218,6 +236,23 @@ mod tests {
 
     fn test_world() -> WorldState {
         WorldState::new(Arc::new(CanonLocked::default()), [7u8; 32])
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn snapshot_loader_rejects_oversized_sparse_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("oversized.snapshot");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(MAX_SNAPSHOT_BYTES + 1).unwrap();
+        assert!(matches!(
+            load_snapshot(&path),
+            Err(SnapshotError::FileError(_))
+        ));
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().len(),
+            MAX_SNAPSHOT_BYTES + 1
+        );
     }
 
     #[cfg(target_os = "linux")]
