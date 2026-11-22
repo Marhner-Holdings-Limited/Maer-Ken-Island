@@ -235,6 +235,21 @@ mod tests {
     }
 
     #[test]
+    fn occupied_temporary_name_is_never_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let destination = dir.path().join("collision.snapshot");
+        let sequence = SNAPSHOT_TEMP_SEQUENCE.load(Ordering::Relaxed);
+        let occupied = dir.path().join(format!(
+            ".collision.snapshot.tmp-{}-{sequence}",
+            std::process::id()
+        ));
+        std::fs::write(&occupied, b"other writer's data").unwrap();
+        save_snapshot(&test_world(), &destination).expect("save must skip occupied temporary path");
+        assert_eq!(std::fs::read(&occupied).unwrap(), b"other writer's data");
+        assert!(load_snapshot(&destination).is_ok());
+    }
+
+    #[test]
     fn repeated_save_of_unchanged_world_produces_identical_bytes() {
         let dir = tempfile::tempdir().expect("temporary directory");
         let destination = dir.path().join("deterministic.snapshot");
