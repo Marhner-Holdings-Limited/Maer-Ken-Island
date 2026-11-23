@@ -78,13 +78,15 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
     // temporary snapshots. Never overwrite an existing temporary file.
     let mut temporary = None;
     for attempt in 0..16u32 {
-        let candidate = path.with_file_name(format!(
-            ".{}.tmp-{}-{attempt}",
+        // Preserve non-UTF8 filename bytes rather than collapsing distinct
+        // snapshot names to the same fallback temporary-file prefix.
+        let mut temp_name = std::ffi::OsString::from(".");
+        temp_name.push(
             path.file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("snapshot"),
-            std::process::id()
-        ));
+                .unwrap_or_else(|| std::ffi::OsStr::new("snapshot")),
+        );
+        temp_name.push(format!(".tmp-{}-{attempt}", std::process::id()));
+        let candidate = path.with_file_name(temp_name);
         match OpenOptions::new()
             .write(true)
             .create_new(true)
