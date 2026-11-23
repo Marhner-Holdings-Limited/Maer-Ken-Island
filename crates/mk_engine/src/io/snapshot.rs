@@ -199,6 +199,21 @@ mod tests {
     }
 
     #[test]
+    fn corrupted_snapshot_payload_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("corrupted.bin");
+        save_snapshot(&test_world(), &path).unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 1;
+        std::fs::write(&path, bytes).unwrap();
+        assert!(matches!(
+            load_snapshot(&path),
+            Err(SnapshotError::HashError)
+        ));
+    }
+
+    #[test]
     fn occupied_temporary_snapshot_is_preserved() {
         let dir =
             std::env::temp_dir().join(format!("mk_snapshot_temp_collision_{}", std::process::id()));
