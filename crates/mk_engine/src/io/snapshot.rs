@@ -199,6 +199,17 @@ mod tests {
     }
 
     #[test]
+    fn truncated_snapshot_digest_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truncated.bin");
+        std::fs::write(&path, [0u8; DIGEST_LEN - 1]).unwrap();
+        assert!(matches!(
+            load_snapshot(&path),
+            Err(SnapshotError::HashError)
+        ));
+    }
+
+    #[test]
     fn corrupted_snapshot_payload_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("corrupted.bin");
