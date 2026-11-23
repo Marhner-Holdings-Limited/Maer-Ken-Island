@@ -214,6 +214,31 @@ mod tests {
     }
 
     #[test]
+    fn exhausted_temporary_names_do_not_replace_existing_snapshot() {
+        let dir = std::env::temp_dir().join(format!(
+            "mk_snapshot_exhausted_names_{}", std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.bin");
+        std::fs::write(&path, b"existing snapshot").unwrap();
+        for attempt in 0..16 {
+            let occupied = dir.join(format!(
+                ".state.bin.tmp-{}-{attempt}", std::process::id()
+            ));
+            std::fs::write(occupied, b"reserved").unwrap();
+        }
+        assert!(matches!(save_snapshot(&test_world(), &path), Err(SnapshotError::FileError(_))));
+        assert_eq!(std::fs::read(&path).unwrap(), b"existing snapshot");
+        for attempt in 0..16 {
+            let occupied = dir.join(format!(
+                ".state.bin.tmp-{}-{attempt}", std::process::id()
+            ));
+            assert_eq!(std::fs::read(occupied).unwrap(), b"reserved");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn save_then_load_round_trips() {
         let dir =
             std::env::temp_dir().join(format!("mk_snapshot_roundtrip_{}", std::process::id()));
