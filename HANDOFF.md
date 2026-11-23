@@ -237,3 +237,8 @@ PR #123 now preserves imported replay sequence identifiers as well as allocating
 - Targeted offline Cargo test launched but result not yet verified; check /tmp/maer-snapshot-test-20261123.log and process 3737582 on kubuntux.
 - Next: collect test result, fix build-resource bottleneck, run replay-hash equality and full suite, review CI/PRs.
 - No push/PR/deployment.
+
+### 2026-11-23 19:43 NZDT
+- Commit `e2109e3`: regression for digest-short snapshot rejection.
+- Verified `git diff --check`, `cargo fmt --all -- --check`. Targeted offline Cargo test timed out after 12 seconds during compilation (exit 124); no runtime pass claimed.
+- Next: use sufficiently resourced runner for snapshot and replay-hash suites, then reconcile CI and PRs. No push/PR/deployment.
