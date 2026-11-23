@@ -225,3 +225,8 @@ PR #123 now preserves imported replay sequence identifiers as well as allocating
 - Engineering commits 04c62a7 and formatting follow-up: test all 16 snapshot temporary names occupied without clobbering files.
 - Verified git diff --check and pinned rustfmt --check; Cargo tests not passed due to resource pressure.
 - Next: run targeted Cargo test and replay-hash tests with adequate memory.
+
+## 2026-11-23 follow-up
+- Code: b293750; regression: 795c24b covers Unix non-UTF8 snapshot filenames.
+- Verified: cargo fmt --all -- --check and git diff --check. Cargo test job d4af3732fc5c941e096255c45a5d315f timed out (-9), no pass claimed.
+- Next: run mk_engine snapshot tests on runner with free memory/swap, then deterministic replay-hash tests.
