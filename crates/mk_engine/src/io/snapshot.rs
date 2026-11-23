@@ -225,6 +225,25 @@ mod tests {
     }
 
     #[test]
+    fn invalid_canon_does_not_replace_existing_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("existing.bin");
+        let valid = test_world();
+        save_snapshot(&valid, &path).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let mut invalid = test_world();
+        let mut derived = (*invalid.canon_derived).clone();
+        derived.canon_digest = [0u8; 32];
+        invalid.canon_derived = Arc::new(derived);
+        assert!(matches!(
+            save_snapshot(&invalid, &path),
+            Err(SnapshotError::CanonMismatch)
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert_eq!(load_snapshot(&path).unwrap().1.tick, valid.tick);
+    }
+
+    #[test]
     fn truncated_snapshot_digest_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("truncated.bin");
