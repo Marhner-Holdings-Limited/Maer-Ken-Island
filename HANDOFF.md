@@ -220,3 +220,8 @@ PR #123 now preserves imported replay sequence identifiers as well as allocating
 - Commit `6f1d00d`: after snapshot atomic rename, fsync the parent directory on Unix and surface sync errors; preserves exclusive temporary-file behavior.
 - Verified: `cargo fmt --all -- --check` and `git diff --check` passed. Runtime Cargo tests not completed due to previous host resource/timeouts; no replay-hash pass claimed.
 - Next: run constrained isolated Cargo snapshot and replay tests with sufficient memory; add power-loss/fault-injection coverage and inspect CI/PRs and architecture records. No push/PR/deployment.
+
+## 2026-11-23 verification slice
+- Engineering commits 04c62a7 and formatting follow-up: test all 16 snapshot temporary names occupied without clobbering files.
+- Verified git diff --check and pinned rustfmt --check; Cargo tests not passed due to resource pressure.
+- Next: run targeted Cargo test and replay-hash tests with adequate memory.
