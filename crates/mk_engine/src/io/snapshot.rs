@@ -65,6 +65,14 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
             state.snapshot_schema_version, WORLD_STATE_SNAPSHOT_SCHEMA_VERSION
         )));
     }
+    // Refuse to persist a world whose physical canon is invalid or whose
+    // cached derived identity no longer matches its source parameters.
+    mk_core::canon::validator::validate_canon(&state.canon).map_err(SnapshotError::InvalidCanon)?;
+    if state.canon_derived.canon_digest
+        != mk_core::canon::CanonDerived::from(&state.canon).canon_digest
+    {
+        return Err(SnapshotError::CanonMismatch);
+    }
     let state_bytes =
         serde_json::to_vec(state).map_err(|e| SnapshotError::SerializeError(e.to_string()))?;
 
@@ -196,6 +204,24 @@ mod tests {
 
     fn test_world() -> WorldState {
         WorldState::new(Arc::new(CanonLocked::default()), [7u8; 32])
+    }
+
+    #[test]
+    fn save_rejects_mismatched_canon_without_creating_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("invalid-canon.bin");
+        let mut world = test_world();
+        world.canon_derived = Arc::new(mk_core::canon::CanonDerived::from(&CanonLocked::default()));
+        // A digest mismatch must be detected even if the cached derived state
+        // was replaced with an otherwise valid but unrelated identity.
+        let mut derived = (*world.canon_derived).clone();
+        derived.canon_digest = [0u8; 32];
+        world.canon_derived = Arc::new(derived);
+        assert!(matches!(
+            save_snapshot(&world, &path),
+            Err(SnapshotError::CanonMismatch)
+        ));
+        assert!(!path.exists());
     }
 
     #[test]
