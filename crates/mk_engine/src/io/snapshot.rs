@@ -240,6 +240,21 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn non_utf8_snapshot_filename_round_trips() {
+        use std::os::unix::ffi::OsStringExt;
+
+        let dir = std::env::temp_dir().join(format!("mk_snapshot_non_utf8_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = std::ffi::OsString::from_vec(b"state_\xff.bin".to_vec());
+        let path = dir.join(name);
+        save_snapshot(&test_world(), &path).unwrap();
+        let (_, loaded) = load_snapshot(&path).unwrap();
+        assert_eq!(loaded.tick, test_world().tick);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn save_then_load_round_trips() {
         let dir =
