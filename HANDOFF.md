@@ -230,3 +230,10 @@ PR #123 now preserves imported replay sequence identifiers as well as allocating
 - Code: b293750; regression: 795c24b covers Unix non-UTF8 snapshot filenames.
 - Verified: cargo fmt --all -- --check and git diff --check. Cargo test job d4af3732fc5c941e096255c45a5d315f timed out (-9), no pass claimed.
 - Next: run mk_engine snapshot tests on runner with free memory/swap, then deterministic replay-hash tests.
+
+### 2026-11-23 18:49 NZDT iteration
+- Commit `8d73772`: add digest corruption regression to snapshot loader.
+- Verified: `cargo fmt --all` and `git diff --check` passed; clean tree after commit.
+- Targeted offline Cargo test launched but result not yet verified; check /tmp/maer-snapshot-test-20261123.log and process 3737582 on kubuntux.
+- Next: collect test result, fix build-resource bottleneck, run replay-hash equality and full suite, review CI/PRs.
+- No push/PR/deployment.
