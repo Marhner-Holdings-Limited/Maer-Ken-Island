@@ -24,6 +24,13 @@ pub enum Work {
     FetchWater,
     Build,
     Rest,
+    Farm,
+    Mill,
+    Fish,
+    Hunt,
+    Craft,
+    TendFire,
+    ServeTown,
 }
 
 /// What a person may want to become. Drawn from their personality at
@@ -34,20 +41,54 @@ pub enum Calling {
     Builder,
     Prospector,
     Explorer,
+    Caretaker,
 }
 
 impl Work {
     /// The calling each kind of work answers.
-    fn calling(self) -> Option<Calling> {
+    pub fn calling(self) -> Option<Calling> {
         match self {
-            Work::Fell | Work::Haul | Work::Split | Work::Forage | Work::FetchWater => {
-                Some(Calling::Provider)
-            }
-            Work::Build => Some(Calling::Builder),
+            Work::Fell
+            | Work::Haul
+            | Work::Split
+            | Work::Forage
+            | Work::FetchWater
+            | Work::Farm
+            | Work::Mill
+            | Work::Fish
+            | Work::Hunt => Some(Calling::Provider),
+            Work::Build | Work::Craft => Some(Calling::Builder),
             Work::Pan => Some(Calling::Prospector),
+            Work::TendFire | Work::ServeTown => Some(Calling::Caretaker),
             Work::Rest => None,
         }
     }
+}
+
+/// An enterprise or town job a person may freely take, keep, or leave.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnterpriseJob {
+    /// Identifier of the enterprise or role.
+    pub id: String,
+    /// Kind of work performed in this job.
+    pub work: Work,
+    /// How strongly the offered wage answers their current economic need, 0 to 1.
+    pub wage_need: f64,
+    /// Daily effort demanded by the job, 0 to 1.
+    pub effort: f64,
+    /// Whether the person currently holds this job.
+    pub is_current: bool,
+}
+
+/// A person's free-will decision about enterprise employment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JobDecision {
+    /// Take a new enterprise job with the given id.
+    Take(String),
+    /// Stay at the current enterprise job with the given id.
+    Stay(String),
+    /// Quit the current enterprise job (or decline all offers) and remain free.
+    QuitOrDecline,
 }
 
 /// One thing the person could do now.
@@ -164,6 +205,64 @@ impl Will {
         self.places.insert(place, gave.max(0.0));
     }
 
+    /// How strongly `work` matches the person's callings (0 if none).
+    pub fn calling_affinity(&self, work: Work) -> f64 {
+        work.calling()
+            .and_then(|k| self.callings.get(&k))
+            .copied()
+            .unwrap_or(0.0)
+    }
+
+    /// Combined aspiration and learned liking for `work`.
+    pub fn aspiration_score(&self, work: Work) -> f64 {
+        self.liking.get(&work).copied().unwrap_or(0.0) + self.calling_affinity(work)
+    }
+
+    /// How much the person wants to take or keep `job` given `fatigue` (0 to 1)
+    /// and a personal `noise` draw in [0, 1).
+    pub fn enterprise_job_score(&self, job: &EnterpriseJob, fatigue: f64, noise: f64) -> f64 {
+        let candidate = Candidate {
+            work: job.work,
+            need: job.wage_need.clamp(0.0, 1.0),
+            effort: job.effort.clamp(0.0, 1.0),
+        };
+        let continuity = if job.is_current {
+            0.05 * (1.0 - self.openness)
+        } else {
+            0.0
+        };
+        self.score(&candidate, fatigue.clamp(0.0, 1.0), noise) + continuity
+    }
+
+    /// Freely decide whether to take a job, stay at the current job, or quit/decline
+    /// when no offered job beats `reservation_score` (such as resting or independent work).
+    pub fn choose_enterprise_job(
+        &self,
+        jobs: &[EnterpriseJob],
+        reservation_score: f64,
+        fatigue: f64,
+        noise: &[f64],
+    ) -> JobDecision {
+        let best = jobs
+            .iter()
+            .enumerate()
+            .map(|(i, job)| {
+                let n = noise.get(i).copied().unwrap_or(0.5);
+                (self.enterprise_job_score(job, fatigue, n), job)
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.id.cmp(&a.1.id)));
+        match best {
+            Some((score, job)) if score >= reservation_score => {
+                if job.is_current {
+                    JobDecision::Stay(job.id.clone())
+                } else {
+                    JobDecision::Take(job.id.clone())
+                }
+            }
+            _ => JobDecision::QuitOrDecline,
+        }
+    }
+
     /// What came of doing `work`: `outcome` from -1 (hurt, failed,
     /// exhausted) to 1 (it answered the need and went well).
     pub fn learn(&mut self, work: Work, outcome: f64) {
@@ -172,9 +271,8 @@ impl Will {
         *liking = (*liking + LEARNING * (outcome - *liking)).clamp(-1.0, 1.0);
         if let Some(k) = work.calling() {
             if outcome > 0.0 {
-                if let Some(w) = self.callings.get_mut(&k) {
-                    *w += LEARNING * outcome * (1.0 - *w);
-                }
+                let w = self.callings.entry(k).or_insert(0.0);
+                *w += LEARNING * outcome * (1.0 - *w);
                 let total: f64 = self.callings.values().sum();
                 for w in self.callings.values_mut() {
                     *w /= total;
@@ -315,5 +413,130 @@ mod tests {
         will.liking.insert(Work::Pan, -0.3);
         let noise = [0.0, 0.99, 0.0];
         assert_eq!(will.choose(&options(), 0.0, &noise), Some(Work::Pan));
+    }
+
+    #[test]
+    fn enterprise_work_kinds_map_to_expected_callings() {
+        for work in [Work::Farm, Work::Mill, Work::Fish, Work::Hunt] {
+            assert_eq!(work.calling(), Some(Calling::Provider));
+        }
+        assert_eq!(Work::Craft.calling(), Some(Calling::Builder));
+        assert_eq!(Work::TendFire.calling(), Some(Calling::Caretaker));
+        assert_eq!(Work::ServeTown.calling(), Some(Calling::Caretaker));
+    }
+
+    #[test]
+    fn will_new_preserves_four_draw_backwards_compatibility() {
+        let will = Will::new(0.4, [0.1, 0.2, 0.3, 0.4]);
+        assert_eq!(will.callings.len(), 4);
+        assert!((will.callings[&Calling::Provider] - 0.1).abs() < 1e-12);
+        assert!((will.callings[&Calling::Builder] - 0.2).abs() < 1e-12);
+        assert!((will.callings[&Calling::Prospector] - 0.3).abs() < 1e-12);
+        assert!((will.callings[&Calling::Explorer] - 0.4).abs() < 1e-12);
+
+        let legacy_json = r#"{
+            "liking": {"Fell": 0.25},
+            "callings": {"Provider": 0.5, "Builder": 0.2, "Prospector": 0.2, "Explorer": 0.1},
+            "openness": 0.3
+        }"#;
+        let decoded: Will = serde_json::from_str(legacy_json).expect("legacy Will snapshot loads");
+        assert_eq!(decoded.liking.get(&Work::Fell), Some(&0.25));
+        assert!(decoded.places.is_empty());
+        assert!((decoded.calling_affinity(Work::Farm) - 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn caretaker_calling_grows_from_successful_town_service() {
+        let mut will = Will::new(0.2, [0.25; 4]);
+        will.learn(Work::ServeTown, 1.0);
+        assert!(will.callings[&Calling::Caretaker] > 0.0);
+        let total: f64 = will.callings.values().sum();
+        assert!((total - 1.0).abs() < 1e-12);
+        assert!(will.aspiration_score(Work::ServeTown) > 0.2);
+    }
+
+    #[test]
+    fn enterprise_job_selection_reflects_calling_need_and_fatigue() {
+        let provider = Will::new(0.0, [0.7, 0.1, 0.1, 0.1]);
+        let builder = Will::new(0.0, [0.1, 0.7, 0.1, 0.1]);
+        let jobs = vec![
+            EnterpriseJob {
+                id: "estate-farm".into(),
+                work: Work::Farm,
+                wage_need: 0.4,
+                effort: 0.4,
+                is_current: false,
+            },
+            EnterpriseJob {
+                id: "town-craft".into(),
+                work: Work::Craft,
+                wage_need: 0.4,
+                effort: 0.4,
+                is_current: false,
+            },
+        ];
+        assert_eq!(
+            provider.choose_enterprise_job(&jobs, 0.1, 0.0, &[]),
+            JobDecision::Take("estate-farm".into())
+        );
+        assert_eq!(
+            builder.choose_enterprise_job(&jobs, 0.1, 0.0, &[]),
+            JobDecision::Take("town-craft".into())
+        );
+
+        let rest_score = builder.score(
+            &Candidate {
+                work: Work::Rest,
+                need: 0.0,
+                effort: 0.0,
+            },
+            1.0,
+            0.5,
+        );
+        assert_eq!(
+            builder.choose_enterprise_job(&jobs, rest_score, 1.0, &[]),
+            JobDecision::QuitOrDecline
+        );
+    }
+
+    #[test]
+    fn bad_outcomes_lead_to_quitting_or_switching_enterprise_job() {
+        let mut will = Will::new(0.0, [0.7, 0.1, 0.1, 0.1]);
+        let jobs = vec![
+            EnterpriseJob {
+                id: "town-mill".into(),
+                work: Work::Mill,
+                wage_need: 0.4,
+                effort: 0.5,
+                is_current: true,
+            },
+            EnterpriseJob {
+                id: "river-fish".into(),
+                work: Work::Fish,
+                wage_need: 0.3,
+                effort: 0.5,
+                is_current: false,
+            },
+        ];
+        assert_eq!(
+            will.choose_enterprise_job(&jobs, 0.2, 0.0, &[]),
+            JobDecision::Stay("town-mill".into())
+        );
+
+        for _ in 0..8 {
+            will.learn(Work::Mill, -1.0);
+        }
+        assert_eq!(
+            will.choose_enterprise_job(&jobs, 0.2, 0.0, &[]),
+            JobDecision::Take("river-fish".into())
+        );
+
+        for _ in 0..8 {
+            will.learn(Work::Fish, -1.0);
+        }
+        assert_eq!(
+            will.choose_enterprise_job(&jobs, 0.2, 0.0, &[]),
+            JobDecision::QuitOrDecline
+        );
     }
 }
