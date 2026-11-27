@@ -1,3 +1,8 @@
+## Slice 8 & Swarm Realism/Enterprise Rollup — 28 November 2026
+
+- Landed and verified 8 realism & enterprise modules from the Hydrogen swarm (`b2c37c6..302ceff`, integration fix `034a310`): `HydroPlantState` wear/maintenance/overhaul/flood intake closure, `PetroleumField` rising water cut & blowout spill tracking, detached 2–3 bedroom `StaffCottage` layout, D31 `SoilNutrientState` & `npp_nutrient_modifier`, `FoodTimberEstate` coordinator, R4 `HotWaterCylinder` & outdoor-temp heating demand, R14 free-will enterprise work kinds, and R2 mass-based `PersonalInventory`.
+- Wired opt-in `food_timber: Option<FoodTimberEstate>` and `inventories: BTreeMap<String, PersonalInventory>` into `IslandLife` / `IslandLifeSnapshot` (`enable_food_timber_estate`, `industry_step`, `restore`, conditional `state_digest()` so disabled islands stay bit-identical).
+
 ## Replay PR #75 in-memory preflight — 18 November 2026
 
 - The PR #75 stack now uses the updated PR #74 replay loader and adds canonical scenario digest validation for direct in-memory `replay_island` calls before command scanning or bootstrap. The targeted regression failed before the fix and passed afterward; the valid foreign-island mismatch acceptance and three inherited replay-file boundary tests also passed. See `docs/handoff/REPLAY_INMEMORY_RECONCILIATION_20261118.md`. Exact-head CI is still required before merge.

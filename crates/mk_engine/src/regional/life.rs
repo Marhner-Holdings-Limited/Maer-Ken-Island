@@ -178,6 +178,10 @@ pub enum IslandLifeError {
     Economy(IslandEconomyError),
     /// The learning pack is missing or out of bounds (R11).
     Skills(super::skills::SkillsError),
+    /// The food/timber estate failed to step or check conservation.
+    FoodTimber(super::industry::food_timber_estate::EstateError),
+    /// A required reference pack entry was missing.
+    MissingReference(String),
 }
 
 impl std::fmt::Display for IslandLifeError {
@@ -378,6 +382,12 @@ pub struct IslandLifeSnapshot {
     pub townsfolk: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub money: Option<IslandEconomy>,
+    /// Opt-in food and timber enterprise chain (Task 7b).
+    #[serde(default)]
+    pub food_timber: Option<super::industry::food_timber_estate::FoodTimberEstate>,
+    /// Opt-in mass-based personal inventories per human (R2).
+    #[serde(default)]
+    pub inventories: BTreeMap<String, super::inventory::PersonalInventory>,
 }
 
 pub struct IslandLife {
@@ -509,6 +519,12 @@ pub struct IslandLife {
     /// The founders' money, the bank and the businesses (Phase 4b Task 7,
     /// D61, D62).
     pub money: Option<IslandEconomy>,
+    /// Opt-in food and timber enterprise chain (Task 7b).
+    pub food_timber: Option<super::industry::food_timber_estate::FoodTimberEstate>,
+    /// Cached reference models for `food_timber`.
+    enterprise_models: Option<super::industry::food_timber_estate::EnterpriseModels>,
+    /// Opt-in mass-based personal inventories per human (R2).
+    pub inventories: BTreeMap<String, super::inventory::PersonalInventory>,
     /// Sourced prices, loaded with the books.
     tariffs: Option<Tariffs>,
     topology: GridTopology,
@@ -840,6 +856,9 @@ impl IslandLife {
             townsfolk: Default::default(),
             chain_models: None,
             money: None,
+            food_timber: None,
+            enterprise_models: None,
+            inventories: BTreeMap::new(),
             tariffs: None,
             topology,
             spin_up,
@@ -955,6 +974,8 @@ impl IslandLife {
             town_cell: self.town_cell,
             townsfolk: self.townsfolk.clone(),
             money: self.money.clone(),
+            food_timber: self.food_timber.clone(),
+            inventories: self.inventories.clone(),
         }
     }
 
@@ -1128,6 +1149,9 @@ impl IslandLife {
             townsfolk: snapshot.townsfolk,
             chain_models: None,
             money: snapshot.money,
+            food_timber: snapshot.food_timber,
+            enterprise_models: None,
+            inventories: snapshot.inventories,
             tariffs: None,
             topology,
             spin_up: None,
@@ -1158,6 +1182,13 @@ impl IslandLife {
         if life.ecology.soil.is_none() {
             // Saved before the island had soil carbon.
             life.install_soil()?;
+        }
+        if life.food_timber.is_some() {
+            let models = super::industry::food_timber_estate::EnterpriseModels::from_reference(
+                life.labour.library(),
+            )
+            .map_err(|e| IslandLifeError::MissingReference(e.to_string()))?;
+            life.enterprise_models = Some(models);
         }
         if life.ecology.edible.is_none() {
             // Saved before people ate only what is edible.
@@ -3406,50 +3437,75 @@ impl IslandLife {
         Ok(())
     }
 
+    /// Opt into the food and timber enterprise chain (Task 7b) using
+    /// `config` (such as `MinimalStartConfig::default()`).
+    pub fn enable_food_timber_estate(
+        &mut self,
+        config: super::industry::food_timber_estate::MinimalStartConfig,
+    ) -> Result<(), IslandLifeError> {
+        let models = super::industry::food_timber_estate::EnterpriseModels::from_reference(
+            self.labour.library(),
+        )
+        .map_err(|e| IslandLifeError::MissingReference(e.to_string()))?;
+        let estate =
+            super::industry::food_timber_estate::FoodTimberEstate::minimal_start(&models, config)
+                .map_err(IslandLifeError::FoodTimber)?;
+        self.enterprise_models = Some(models);
+        self.food_timber = Some(estate);
+        Ok(())
+    }
+
     /// The oil chain for `dt_s`: the fields produce and the refinery runs
     /// (D58); then the depot fills the estate's diesel back up to what the
     /// scenario opened with, from the refinery's distillate. That diesel's
     /// carbon stays material until a generator or engine burns it.
     fn industry_step(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
-        if self.industry.as_ref().is_none_or(|c| c.fields.is_empty()) {
-            return Ok(());
-        }
-        // The depot delivers only what the founders can pay for at the pump
-        // price (Task 7); with no books the delivery is not charged.
-        let price = match (self.money.as_ref(), self.tariffs.as_ref()) {
-            (Some(money), Some(tariffs)) => money
-                .diesel_budget()
-                .map(|budget| (budget, tariffs.diesel_cents_per_litre)),
-            _ => None,
-        };
-        let mut delivered_l = 0.0;
-        self.audited(|life, ledger| {
-            let (Some(chain), Some(models)) = (life.industry.as_mut(), life.chain_models.as_ref())
-            else {
-                return;
+        if self.industry.as_ref().is_some_and(|c| !c.fields.is_empty()) {
+            // The depot delivers only what the founders can pay for at the pump
+            // price (Task 7); with no books the delivery is not charged.
+            let price = match (self.money.as_ref(), self.tariffs.as_ref()) {
+                (Some(money), Some(tariffs)) => money
+                    .diesel_budget()
+                    .map(|budget| (budget, tariffs.diesel_cents_per_litre)),
+                _ => None,
             };
-            chain.step(dt_s, models, ledger);
-            let mut wanted_l = (life.scenario.estate_energy.diesel_litres
-                - life.energy.stored_litres(FuelKind::Diesel))
-            .max(0.0);
-            if let Some((budget, cents_per_l)) = price {
-                // Less a cent for the price's rounding.
-                wanted_l = wanted_l.min(((budget - 1).max(0) as f64 / cents_per_l).max(0.0));
+            let mut delivered_l = 0.0;
+            self.audited(|life, ledger| {
+                let (Some(chain), Some(models)) =
+                    (life.industry.as_mut(), life.chain_models.as_ref())
+                else {
+                    return;
+                };
+                chain.step(dt_s, models, ledger);
+                let mut wanted_l = (life.scenario.estate_energy.diesel_litres
+                    - life.energy.stored_litres(FuelKind::Diesel))
+                .max(0.0);
+                if let Some((budget, cents_per_l)) = price {
+                    // Less a cent for the price's rounding.
+                    wanted_l = wanted_l.min(((budget - 1).max(0) as f64 / cents_per_l).max(0.0));
+                }
+                let per_t = 1000.0 / FuelKind::Diesel.kg_per_litre();
+                let (tonnes, kgc) = chain.take(Product::Distillate, wanted_l / per_t);
+                life.energy
+                    .deliver_island_fuel(FuelKind::Diesel, tonnes * per_t, kgc);
+                delivered_l = tonnes * per_t;
+            })?;
+            let now_s = self.sim_time_s;
+            if let (Some(money), Some(tariffs)) = (self.money.as_mut(), self.tariffs.as_ref()) {
+                let cents = tariffs.diesel_price(delivered_l);
+                if cents > 0 {
+                    money
+                        .sell_diesel(now_s, cents)
+                        .map_err(IslandLifeError::Economy)?;
+                }
             }
-            let per_t = 1000.0 / FuelKind::Diesel.kg_per_litre();
-            let (tonnes, kgc) = chain.take(Product::Distillate, wanted_l / per_t);
-            life.energy
-                .deliver_island_fuel(FuelKind::Diesel, tonnes * per_t, kgc);
-            delivered_l = tonnes * per_t;
-        })?;
-        let now_s = self.sim_time_s;
-        if let (Some(money), Some(tariffs)) = (self.money.as_mut(), self.tariffs.as_ref()) {
-            let cents = tariffs.diesel_price(delivered_l);
-            if cents > 0 {
-                money
-                    .sell_diesel(now_s, cents)
-                    .map_err(IslandLifeError::Economy)?;
-            }
+        }
+        if let (Some(estate), Some(models)) =
+            (self.food_timber.as_mut(), self.enterprise_models.as_ref())
+        {
+            estate
+                .step(models, dt_s, 0.0)
+                .map_err(IslandLifeError::FoodTimber)?;
         }
         Ok(())
     }
@@ -4423,6 +4479,12 @@ impl IslandLife {
         h.update(canonical(&self.money).as_bytes());
         h.update(canonical(&self.town_cell).as_bytes());
         h.update(canonical(&self.townsfolk).as_bytes());
+        if let Some(food_timber) = &self.food_timber {
+            h.update(canonical(food_timber).as_bytes());
+        }
+        if !self.inventories.is_empty() {
+            h.update(canonical(&self.inventories).as_bytes());
+        }
         h.update(canonical(&self.sleep_seconds).as_bytes());
         h.update(&self.sim_time_s.to_le_bytes());
         // Deliberately absent, and each for a reason that must stay true:

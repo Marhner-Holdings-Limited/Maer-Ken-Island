@@ -209,3 +209,37 @@ fn refinery_campaigns_pause_when_tanks_are_full_and_expand_from_minimal_capacity
         "refining resumes once tanks are drawn down"
     );
 }
+
+#[test]
+fn food_timber_estate_steps_and_restores_inside_island_life_without_changing_disabled_digest() {
+    use mk_engine::regional::industry::food_timber_estate::MinimalStartConfig;
+
+    let baseline = small_island();
+    let baseline_digest = baseline.state_digest();
+
+    let mut enabled = small_island();
+    assert!(enabled.food_timber.is_none());
+    assert_eq!(enabled.state_digest(), baseline_digest);
+
+    enabled
+        .enable_food_timber_estate(MinimalStartConfig::default())
+        .unwrap();
+    assert_ne!(enabled.state_digest(), baseline_digest);
+
+    for _ in 0..24 {
+        enabled.advance(3_600).unwrap();
+    }
+    let estate_before = enabled.food_timber.as_ref().unwrap();
+    assert!(
+        estate_before.processed_food_kg.values().sum::<f64>() > 0.0
+            || estate_before.raw_logs_m3 > 0.0
+    );
+
+    let digest = enabled.state_digest();
+    let json = serde_json::to_string(&enabled.snapshot()).unwrap();
+    let mut restored = IslandLife::restore(canon(), serde_json::from_str(&json).unwrap()).unwrap();
+    assert_eq!(restored.state_digest(), digest);
+
+    restored.advance(3_600).unwrap();
+    assert_ne!(restored.state_digest(), digest);
+}
