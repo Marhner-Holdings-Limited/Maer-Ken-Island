@@ -353,10 +353,9 @@ mod tests {
     fn occupied_temporary_name_is_never_overwritten() {
         let dir = tempfile::tempdir().unwrap();
         let destination = dir.path().join("collision.snapshot");
-        let occupied = dir.path().join(format!(
-            ".collision.snapshot.tmp-{}-0",
-            std::process::id()
-        ));
+        let occupied = dir
+            .path()
+            .join(format!(".collision.snapshot.tmp-{}-0", std::process::id()));
         std::fs::write(&occupied, b"other writer's data").unwrap();
         save_snapshot(&test_world(), &destination).expect("save must skip occupied temporary path");
         assert_eq!(std::fs::read(&occupied).unwrap(), b"other writer's data");
