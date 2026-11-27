@@ -102,6 +102,84 @@ fn island_economy_runs_fortnightly_payroll_and_bills_household_utilities() {
 }
 
 #[test]
+fn founders_can_sell_homes_and_enterprises_with_optional_mortgages() {
+    use mk_engine::regional::economy::island::{IslandEconomy, FOUNDERS};
+    use mk_engine::regional::town;
+
+    let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
+    let finance = FinanceReference::from_reference(&library).unwrap();
+    let year_s = local_year_s();
+
+    let mut economy = IslandEconomy::open(&finance, year_s, 0, &[town::STORE]).unwrap();
+    economy
+        .ledger
+        .issue(0, Holder::Person("villager-1".into()), 200_000, "savings")
+        .unwrap();
+
+    // Cash sale of a home fails if villager lacks funds without a mortgage.
+    assert!(economy
+        .sell_home_to_villager(10, "villager-1", 500_000, None, &finance, "Town House 0")
+        .is_err());
+    assert_eq!(
+        economy.ledger.balance(&Holder::Person("villager-1".into())),
+        200_000
+    );
+
+    // Mortgage-backed home sale lends the 300,000-cent shortfall and pays founders 50/50.
+    let d_before = economy.ledger.balance(&Holder::Person(FOUNDERS[0].into()));
+    economy
+        .sell_home_to_villager(
+            10,
+            "villager-1",
+            500_000,
+            Some(120),
+            &finance,
+            "Town House 0",
+        )
+        .unwrap();
+    assert_eq!(
+        economy.ledger.balance(&Holder::Person("villager-1".into())),
+        0
+    );
+    assert_eq!(
+        economy.ledger.balance(&Holder::Person(FOUNDERS[0].into())),
+        d_before + 250_000
+    );
+
+    // Sale of an enterprise transfers 100% of future monthly dividends to the buyer.
+    economy
+        .ledger
+        .issue(
+            20,
+            Holder::Person("villager-2".into()),
+            1_000_000,
+            "capital",
+        )
+        .unwrap();
+    economy
+        .sell_enterprise_to_villager(20, town::STORE, "villager-2", 600_000, None, &finance)
+        .unwrap();
+    let store_holder = economy.enterprise(town::STORE).unwrap().holder();
+    economy
+        .ledger
+        .issue(30, store_holder, 10_000, "sales")
+        .unwrap();
+    economy
+        .enterprises
+        .iter_mut()
+        .find(|e| e.name == town::STORE)
+        .unwrap()
+        .book_income(10_000);
+    let closes = economy.advance(economy.month_s).unwrap();
+    let store_close = closes.iter().find(|c| c.enterprise == town::STORE).unwrap();
+    assert_eq!(
+        store_close.dividends,
+        vec![(Holder::Person("villager-2".into()), 5_000)]
+    );
+    economy.ledger.audit().unwrap();
+}
+
+#[test]
 fn a_year_of_the_town_s_money_is_conserved_and_pays_out_by_the_owner_s_rules() {
     let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
     let finance = FinanceReference::from_reference(&library).unwrap();

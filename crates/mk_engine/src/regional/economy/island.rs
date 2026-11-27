@@ -229,6 +229,110 @@ impl IslandEconomy {
         })
     }
 
+    /// Sell a town home from the founders (50/50) to `buyer`. If `buyer` lacks
+    /// the full `price_cents` and `mortgage_months` is `Some(months)` with
+    /// `months > 0`, the bank lends the shortfall at `finance.lending_rate`.
+    pub fn sell_home_to_villager(
+        &mut self,
+        at_s: u64,
+        buyer: &str,
+        price_cents: Cents,
+        mortgage_months: Option<u32>,
+        finance: &FinanceReference,
+        memo: &str,
+    ) -> Result<(), IslandEconomyError> {
+        self.settle_asset_sale(at_s, buyer, price_cents, mortgage_months, finance, memo)?;
+        self.ledger.audit()?;
+        Ok(())
+    }
+
+    /// Sell `enterprise_name` from the founders (50/50) to `buyer`, optionally
+    /// financing any shortfall via a bank loan, and transfer 100% of future
+    /// shareholder dividends to `buyer`.
+    pub fn sell_enterprise_to_villager(
+        &mut self,
+        at_s: u64,
+        enterprise_name: &str,
+        buyer: &str,
+        price_cents: Cents,
+        mortgage_months: Option<u32>,
+        finance: &FinanceReference,
+    ) -> Result<(), IslandEconomyError> {
+        if self.enterprise(enterprise_name).is_none() {
+            return Err(IslandEconomyError::UnknownEnterprise(
+                enterprise_name.to_string(),
+            ));
+        }
+        self.settle_asset_sale(
+            at_s,
+            buyer,
+            price_cents,
+            mortgage_months,
+            finance,
+            enterprise_name,
+        )?;
+        let ent = self
+            .enterprises
+            .iter_mut()
+            .find(|e| e.name == enterprise_name)
+            .expect("checked above");
+        ent.shareholders = vec![(Holder::Person(buyer.to_string()), 1.0)];
+        self.ledger.audit()?;
+        Ok(())
+    }
+
+    fn settle_asset_sale(
+        &mut self,
+        at_s: u64,
+        buyer: &str,
+        price_cents: Cents,
+        mortgage_months: Option<u32>,
+        finance: &FinanceReference,
+        memo: &str,
+    ) -> Result<(), IslandEconomyError> {
+        if price_cents <= 0 {
+            return Err(MoneyError::NotPositive(price_cents).into());
+        }
+        let buyer_holder = Holder::Person(buyer.to_string());
+        let held = self.ledger.balance(&buyer_holder);
+        if held < price_cents {
+            let shortfall = price_cents - held;
+            if let Some(months) = mortgage_months.filter(|&m| m > 0) {
+                self.ledger.lend(
+                    at_s,
+                    buyer_holder.clone(),
+                    shortfall,
+                    finance.lending_rate,
+                    months,
+                )?;
+            } else {
+                return Err(MoneyError::Insufficient {
+                    holder: buyer_holder,
+                    held,
+                    asked: price_cents,
+                }
+                .into());
+            }
+        }
+        for (i, founder) in FOUNDERS.iter().enumerate() {
+            let share = if i == 0 {
+                price_cents - price_cents / 2
+            } else {
+                price_cents / 2
+            };
+            if share > 0 {
+                self.ledger.transfer(
+                    at_s,
+                    &buyer_holder,
+                    &Holder::Person((*founder).to_string()),
+                    share,
+                    memo,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     /// The most the founders' household can pay for diesel: Gem-D pays the
     /// larger half of a price, Gem-K the smaller. `None` when the island has
     /// no petroleum business to buy from.

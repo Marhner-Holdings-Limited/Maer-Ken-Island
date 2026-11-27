@@ -530,10 +530,8 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
   The estate pays Gem Petroleum for each depot delivery at MBIE's weekly adjusted retail diesel
   price (16 October 2026, 321.7 c/L, `industry/prices.json`), the founders half each; the depot
   delivers only what they can pay for.
-- **Done 2026-11-28 (partial):** `IslandEconomy` now supports `enable_payroll`, `advance_with_payroll` (fortnightly pay runs + monthly closes), and `settle_household_utility_bill` (metered electricity/water billing with 1-month disconnection review); `IslandLife::town_work` now accrues hours for every staffed enterprise in `money.enterprises` rather than only health/school.
-- **Left:** the petroleum business hires and pays staff (Task 6), and writes payslips to the person's folder;
-  household billing wired into live `IslandLife` once town houses are placed on the map (Task 8); Gem-D and Gem-K offering
-  homes and businesses for sale and villagers deciding to buy (upstream first).
+- **Done 2026-11-28 (partial):** `IslandEconomy` now supports `enable_payroll`, `advance_with_payroll` (fortnightly pay runs + monthly closes), `settle_household_utility_bill` (metered electricity/water billing with 1-month disconnection review), and `sell_home_to_villager` / `sell_enterprise_to_villager` (cash or bank-financed asset sales transferring 100% of future dividends to the buyer); `HumanStorage::record_payslip` / `load_payslips` persists payslips to each person's folder (`payslips.jsonl`); `IslandLife::town_work` now accrues hours for every staffed enterprise in `money.enterprises` rather than only health/school.
+- **Left:** wire `HumanStorage::record_payslip`, household utility billing, and `sell_home_to_villager` / `sell_enterprise_to_villager` into live `IslandLife` + upstream `ActionKind::Buy` (Task 6 / Task 8).
 - **Tests:** `tests/island_economy.rs` (money conserved, bills from meters, payroll every 14
   roster days with payslips in the person's folder, dividends equal profit × payout × share).
 
