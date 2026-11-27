@@ -4,7 +4,7 @@ use mk_core::flux::{FluxKind, Ledger, Reservoir};
 use mk_engine::conservation::O2_PER_CARBON;
 use mk_engine::regional::industry::petroleum::{PetroleumField, PetroleumModel, BARREL_M3};
 use mk_engine::regional::industry::refinery::{
-    products_kgc, refine, Product, RefineryModel, PRODUCTS,
+    products_kgc, refine, reform_naphtha, Product, RefineryModel, PRODUCTS,
 };
 use mk_engine::validation::{default_reference_dir, ReferenceDomain, ReferenceLibrary};
 
@@ -233,4 +233,23 @@ fn leaked_methane_oxidises_with_its_lifetime() {
     assert!((oxidised + chain.atmos_ch4_kgc - 1_000.0).abs() < 1e-9);
     assert!((net(&ledger, Reservoir::AtmosCH4, FluxKind::Carbon) + oxidised).abs() < 1e-9);
     assert!((net(&ledger, Reservoir::AtmosCO2, FluxKind::Carbon) - oxidised).abs() < 1e-9);
+}
+
+#[test]
+fn catalytic_reformer_upgrades_naphtha_and_conserves_mass_and_carbon() {
+    let m = model();
+    assert!((m.reformate_yield_wt_fraction - 0.84).abs() < 1e-12);
+    let naphtha_t = 12.5;
+    let naphtha_kgc = naphtha_t * 1_000.0 * m.carbon_per_kg(Product::Naphtha);
+    let run = reform_naphtha(&m, naphtha_t, naphtha_kgc);
+    assert!((run.petrol_t - naphtha_t * 0.84).abs() < 1e-12);
+    assert!((run.petrol_t + run.offgas_t - naphtha_t).abs() < 1e-12);
+    assert!((run.petrol_kgc + run.offgas_kgc - naphtha_kgc).abs() < 1e-12);
+    assert!(run.petrol_kgc > 0.0 && run.offgas_kgc > 0.0);
+
+    // Non-positive or non-finite inputs fail closed to zero.
+    assert_eq!(reform_naphtha(&m, 0.0, 10.0).petrol_t, 0.0);
+    assert_eq!(reform_naphtha(&m, -1.0, 10.0).petrol_t, 0.0);
+    assert_eq!(reform_naphtha(&m, f64::NAN, 10.0).petrol_t, 0.0);
+    assert_eq!(reform_naphtha(&m, 5.0, -1.0).petrol_t, 0.0);
 }

@@ -134,3 +134,75 @@ fn an_island_saved_before_the_chain_ran_surveys_it_on_restore() {
     let restored = IslandLife::restore(canon(), serde_json::from_value(json).unwrap()).unwrap();
     assert_eq!(restored.industry, life.industry);
 }
+
+#[test]
+fn refinery_campaigns_pause_when_tanks_are_full_and_expand_from_minimal_capacity() {
+    use mk_core::flux::Ledger;
+    use mk_engine::regional::industry::chain::{ChainModels, DEFAULT_REFINERY_BBL_PER_DAY};
+    use mk_engine::regional::industry::refinery::Product;
+
+    let mut life = small_island();
+    with_a_field(&mut life);
+    let models = ChainModels::load_default().unwrap();
+
+    // Start tiny (50 bbl/day) with tight product tank caps.
+    {
+        let chain = life.industry.as_mut().unwrap();
+        chain.nameplate_bbl_per_day = Some(50.0);
+        chain.max_store_t = Some([1.0, 2.0, 2.0, 2.0]);
+        assert_eq!(chain.effective_nameplate_bbl_per_day(&models), 50.0);
+    }
+
+    let mut paused_once = false;
+    for _ in 0..72 {
+        life.advance(3_600).unwrap();
+        if life.industry.as_ref().unwrap().tanks_full() {
+            paused_once = true;
+            break;
+        }
+    }
+    assert!(paused_once, "tanks should fill at small cap");
+    let refined_at_pause = life.industry.as_ref().unwrap().refined_m3;
+    // Stepping while tanks are full refines nothing.
+    let mut ledger = Ledger::new();
+    let paused_step = life
+        .industry
+        .as_mut()
+        .unwrap()
+        .step(3_600.0, &models, &mut ledger);
+    assert_eq!(paused_step.refined_m3, 0.0);
+    assert_eq!(life.industry.as_ref().unwrap().refined_m3, refined_at_pause);
+
+    // Draw down the full tanks and expand nameplate at founders' expense.
+    {
+        let chain = life.industry.as_mut().unwrap();
+        for p in [
+            Product::RefineryGas,
+            Product::Naphtha,
+            Product::Distillate,
+            Product::Residue,
+        ] {
+            let _ = chain.take(p, 100.0);
+        }
+        assert!(!chain.tanks_full());
+        let expanded = chain.expand_nameplate(100.0, DEFAULT_REFINERY_BBL_PER_DAY);
+        assert_eq!(expanded, 150.0);
+    }
+    if let Some(economy) = life.money.as_mut() {
+        economy.register_enterprise(mk_engine::regional::economy::island::PETROLEUM);
+        economy
+            .fund_capital_expansion(
+                0,
+                mk_engine::regional::economy::island::PETROLEUM,
+                50_000,
+                "refinery expansion",
+            )
+            .unwrap();
+        economy.ledger.audit().unwrap();
+    }
+    life.advance(3_600).unwrap();
+    assert!(
+        life.industry.as_ref().unwrap().refined_m3 > refined_at_pause,
+        "refining resumes once tanks are drawn down"
+    );
+}

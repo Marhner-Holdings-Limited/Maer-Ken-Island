@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::enterprise::{Enterprise, EnterpriseError, MonthClose};
+use super::enterprise::{Enterprise, EnterpriseError, MonthClose, PayReference, Payslip};
 use super::money::{founders_shares, Cents, FinanceReference, Holder, MoneyError, MoneyLedger};
 
 /// The founders, who own every business (the owner, 2026-10-15).
@@ -18,6 +18,7 @@ pub const PETROLEUM: &str = "Gem Petroleum";
 pub enum IslandEconomyError {
     Money(MoneyError),
     Enterprise(EnterpriseError),
+    UnknownEnterprise(String),
 }
 
 impl From<MoneyError> for IslandEconomyError {
@@ -76,6 +77,34 @@ impl IslandEconomy {
         self.enterprises.iter().find(|e| e.name == name)
     }
 
+    /// Idempotently register a 50/50 founder-owned enterprise by name.
+    pub fn register_enterprise(&mut self, name: &str) -> &mut Enterprise {
+        if let Some(pos) = self.enterprises.iter().position(|e| e.name == name) {
+            return &mut self.enterprises[pos];
+        }
+        self.enterprises
+            .push(Enterprise::new(name, founders_shares()));
+        self.enterprises.last_mut().expect("just pushed")
+    }
+
+    /// Run fortnightly payroll across every staffed enterprise on the island
+    /// and audit the money ledger afterward.
+    pub fn run_all_payrolls(
+        &mut self,
+        pay: &PayReference,
+        at_s: u64,
+    ) -> Result<Vec<Payslip>, IslandEconomyError> {
+        let mut slips = Vec::new();
+        for enterprise in &mut self.enterprises {
+            if enterprise.staff.is_empty() {
+                continue;
+            }
+            slips.extend(enterprise.run_payroll(&mut self.ledger, pay, at_s)?);
+        }
+        self.ledger.audit()?;
+        Ok(slips)
+    }
+
     /// The most the founders' household can pay for diesel: Gem-D pays the
     /// larger half of a price, Gem-K the smaller. `None` when the island has
     /// no petroleum business to buy from.
@@ -120,6 +149,51 @@ impl IslandEconomy {
             }
         }
         company.book_income(cents);
+        Ok(())
+    }
+
+    /// Founders fund a capital expansion or renovation for `enterprise_name`,
+    /// paying half each (`Gem-D` pays the larger half of an odd cent).
+    /// Checked atomically before any transfer; booked directly to the
+    /// enterprise's account rather than operating income.
+    pub fn fund_capital_expansion(
+        &mut self,
+        at_s: u64,
+        enterprise_name: &str,
+        cents: Cents,
+        memo: &str,
+    ) -> Result<(), IslandEconomyError> {
+        if cents <= 0 {
+            return Err(MoneyError::NotPositive(cents).into());
+        }
+        let target = self
+            .enterprise(enterprise_name)
+            .ok_or_else(|| IslandEconomyError::UnknownEnterprise(enterprise_name.to_string()))?
+            .holder();
+        let shares: Vec<(Holder, Cents)> = FOUNDERS
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let share = if i == 0 { cents - cents / 2 } else { cents / 2 };
+                (Holder::Person(f.to_string()), share)
+            })
+            .collect();
+        for (buyer, share) in &shares {
+            let held = self.ledger.balance(buyer);
+            if held < *share {
+                return Err(MoneyError::Insufficient {
+                    holder: buyer.clone(),
+                    held,
+                    asked: *share,
+                }
+                .into());
+            }
+        }
+        for (buyer, share) in &shares {
+            if *share > 0 {
+                self.ledger.transfer(at_s, buyer, &target, *share, memo)?;
+            }
+        }
         Ok(())
     }
 
@@ -197,6 +271,56 @@ mod tests {
         assert_eq!(economy.enterprise(PETROLEUM).unwrap().month_income, 1_001);
         economy.ledger.audit().unwrap();
         assert_eq!(economy.next_month_s, 3_000);
+        economy.ledger.audit().unwrap();
+    }
+
+    #[test]
+    fn founders_can_fund_capital_expansion_atomically_without_distorting_profit() {
+        let finance = finance();
+        let mut economy = IslandEconomy::open(&finance, 12 * 1_000, 0, &[PETROLEUM]).unwrap();
+        let d_before = economy.ledger.balance(&Holder::Person("Gem-D".into()));
+        let k_before = economy.ledger.balance(&Holder::Person("Gem-K".into()));
+
+        economy
+            .fund_capital_expansion(100, PETROLEUM, 1_001, "expand refinery")
+            .unwrap();
+        assert_eq!(
+            economy.ledger.balance(&Holder::Person("Gem-D".into())),
+            d_before - 501
+        );
+        assert_eq!(
+            economy.ledger.balance(&Holder::Person("Gem-K".into())),
+            k_before - 500
+        );
+        assert_eq!(
+            economy
+                .ledger
+                .balance(&Holder::Enterprise(PETROLEUM.into())),
+            1_001
+        );
+        // Capital injection is not operating income.
+        assert_eq!(economy.enterprise(PETROLEUM).unwrap().month_income, 0);
+
+        // Insufficient funds or unknown enterprise or non-positive amount fail atomically.
+        let too_much = 2 * d_before + 10;
+        assert!(matches!(
+            economy.fund_capital_expansion(200, PETROLEUM, too_much, "too big"),
+            Err(IslandEconomyError::Money(MoneyError::Insufficient { .. }))
+        ));
+        assert!(matches!(
+            economy.fund_capital_expansion(200, "No Such Co", 100, "unknown"),
+            Err(IslandEconomyError::UnknownEnterprise(_))
+        ));
+        assert!(matches!(
+            economy.fund_capital_expansion(200, PETROLEUM, 0, "zero"),
+            Err(IslandEconomyError::Money(MoneyError::NotPositive(0)))
+        ));
+        assert_eq!(
+            economy
+                .ledger
+                .balance(&Holder::Enterprise(PETROLEUM.into())),
+            1_001
+        );
         economy.ledger.audit().unwrap();
     }
 }
