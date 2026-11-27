@@ -468,7 +468,7 @@ mod tests {
         world.canon_derived = Arc::new(mk_core::canon::CanonDerived::from(&CanonLocked::default()));
         // A digest mismatch must be detected even if the cached derived state
         // was replaced with an otherwise valid but unrelated identity.
-        let mut derived = (*world.canon_derived).clone();
+        let mut derived = *world.canon_derived;
         derived.canon_digest = [0u8; 32];
         world.canon_derived = Arc::new(derived);
         assert!(matches!(
@@ -486,7 +486,7 @@ mod tests {
         save_snapshot(&valid, &path).unwrap();
         let original = std::fs::read(&path).unwrap();
         let mut invalid = test_world();
-        let mut derived = (*invalid.canon_derived).clone();
+        let mut derived = *invalid.canon_derived;
         derived.canon_digest = [0u8; 32];
         invalid.canon_derived = Arc::new(derived);
         assert!(matches!(
