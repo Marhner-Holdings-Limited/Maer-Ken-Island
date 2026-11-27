@@ -1014,7 +1014,7 @@ pub fn place_staff_cottages(
     }
 
     let mut cottages = Vec::with_capacity(plans.len());
-    for ((spec, plan), (dx, dy)) in specs.iter().zip(plans.iter()).zip(placements.into_iter()) {
+    for ((spec, plan), (dx, dy)) in specs.iter().zip(plans.iter()).zip(placements) {
         let first = layout.spaces.len() as u32;
         let mut space_ids = Vec::with_capacity(plan.spaces.len());
         let mut bedroom_spaces = Vec::with_capacity(spec.bedrooms as usize);

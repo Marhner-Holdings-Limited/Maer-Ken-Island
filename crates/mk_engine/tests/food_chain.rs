@@ -71,6 +71,10 @@ fn minimal_start_food_and_fishery_chain_steps_deterministically_and_conserves_ma
     let mut estate_a =
         FoodTimberEstate::minimal_start(&models, config.clone()).expect("valid start");
     let mut estate_b = FoodTimberEstate::minimal_start(&models, config).expect("valid start");
+    // Unexploited stock at carrying capacity has zero surplus growth; set
+    // biomass to 0.5 * K (MSY) to exercise sustainable fishery harvest.
+    estate_a.fishery.as_mut().unwrap().biomass_t = 100.0;
+    estate_b.fishery.as_mut().unwrap().biomass_t = 100.0;
 
     // Minimal start: 1 ha dairy, 1 ha wheat, 2 breeding head each.
     assert_eq!(estate_a.farm.dairy_ha, 1.0);
@@ -78,10 +82,10 @@ fn minimal_start_food_and_fishery_chain_steps_deterministically_and_conserves_ma
     assert_eq!(estate_a.livestock.cows, 2.0);
     assert_eq!(estate_a.livestock.sows, 2.0);
 
-    // Step 2 years in quarterly increments, requesting more fish than MSY so the
-    // fishery caps catch at sustainable surplus.
+    // Step 3 years in quarterly increments so calves reach finishing age,
+    // requesting more fish than MSY so the fishery caps catch at sustainable surplus.
     let quarter_s = YEAR_S / 4.0;
-    for _ in 0..8 {
+    for _ in 0..12 {
         let step_a = estate_a.step(&models, quarter_s, 100.0).expect("step ok");
         let step_b = estate_b.step(&models, quarter_s, 100.0).expect("step ok");
         assert_eq!(step_a, step_b);

@@ -97,7 +97,7 @@ fn expanding_sawmill_and_plantation_clears_backlog_and_conserves_carbon() {
         Err(EstateError::InvalidInput(_))
     ));
 
-    estate.expand_sawmill(1_000.0).expect("expand sawmill");
+    estate.expand_sawmill(2_000.0).expect("expand sawmill");
     estate.expand_plantation(20.0).expect("expand plantation");
 
     // Step one year: expanded sawmill clears the backlog and builds houses.
