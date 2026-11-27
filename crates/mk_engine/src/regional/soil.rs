@@ -312,6 +312,14 @@ impl SoilCarbon {
         self.pools[i].iter().sum()
     }
 
+    /// Nutrient-driven NPP modifier in `[0.0, 1.0]` for cell `i` relative to
+    /// a healthy reference soil organic carbon stock `reference_soc_kgc_m2`.
+    /// Healthy or enriched soil (`total >= reference`) returns `1.0`;
+    /// depleted soil throttles linearly toward `0.0`.
+    pub fn npp_nutrient_modifier(&self, i: usize, reference_soc_kgc_m2: f64) -> f64 {
+        nutrient_modifier_from_ratio(self.total(i), reference_soc_kgc_m2, 0.0)
+    }
+
     /// One step of `dt_years`: inputs arrive, then every compartment
     /// decomposes as RothC says. Returns the carbon respired as CO2 over the
     /// step, summed over cells (kg C m⁻²).
@@ -412,6 +420,100 @@ impl SoilCarbon {
         );
         self.respired_kgc_m2 = cumulative_respired;
         respired
+    }
+}
+
+fn nutrient_modifier_from_ratio(
+    soc_kgc_m2: f64,
+    reference_soc_kgc_m2: f64,
+    min_modifier: f64,
+) -> f64 {
+    assert!(
+        soc_kgc_m2.is_finite() && soc_kgc_m2 >= 0.0,
+        "soil organic carbon must be finite and non-negative"
+    );
+    assert!(
+        reference_soc_kgc_m2.is_finite() && reference_soc_kgc_m2 >= 0.0,
+        "reference soil organic carbon must be finite and non-negative"
+    );
+    assert!(
+        min_modifier.is_finite() && (0.0..=1.0).contains(&min_modifier),
+        "minimum NPP nutrient modifier must be finite and within [0, 1]"
+    );
+    if reference_soc_kgc_m2 <= 0.0 {
+        return 1.0;
+    }
+    let ratio = (soc_kgc_m2 / reference_soc_kgc_m2).clamp(0.0, 1.0);
+    min_modifier + (1.0 - min_modifier) * ratio
+}
+
+/// D31 soil-nutrient state derived from each cell's baseline RothC steady-state
+/// soil organic carbon stock. Healthy soil (`soc >= reference`) returns an NPP
+/// modifier of `1.0`; nutrient-depleted soil throttles NPP toward `min_modifier`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SoilNutrientState {
+    /// Baseline healthy soil organic carbon per cell (kg C m⁻²).
+    pub reference_soc_kgc_m2: Vec<f64>,
+    /// Floor on the NPP modifier when a land cell's soil carbon is depleted
+    /// (`0.0` by default; within `[0.0, 1.0]`).
+    #[serde(default)]
+    pub min_modifier: f64,
+}
+
+impl SoilNutrientState {
+    /// Capture the current `SoilCarbon` totals (typically at RothC steady state)
+    /// as the healthy baseline with `min_modifier = 0.0`.
+    pub fn from_steady_state(soil: &SoilCarbon) -> Self {
+        Self::with_min_modifier(soil, 0.0)
+    }
+
+    /// Capture the current `SoilCarbon` totals as the healthy baseline with an
+    /// explicit minimum NPP modifier in `[0.0, 1.0]`.
+    pub fn with_min_modifier(soil: &SoilCarbon, min_modifier: f64) -> Self {
+        assert!(
+            min_modifier.is_finite() && (0.0..=1.0).contains(&min_modifier),
+            "minimum NPP nutrient modifier must be finite and within [0, 1]"
+        );
+        let reference_soc_kgc_m2 = (0..soil.pools.len())
+            .map(|i| {
+                let total = soil.total(i);
+                assert!(
+                    total.is_finite() && total >= 0.0,
+                    "baseline soil organic carbon must be finite and non-negative"
+                );
+                total
+            })
+            .collect();
+        Self {
+            reference_soc_kgc_m2,
+            min_modifier,
+        }
+    }
+
+    /// Nutrient limitation modifier in `[min_modifier, 1.0]` for `cell`.
+    pub fn npp_nutrient_modifier(&self, soil: &SoilCarbon, cell: usize) -> f64 {
+        assert_eq!(
+            self.reference_soc_kgc_m2.len(),
+            soil.pools.len(),
+            "nutrient baseline and soil pool vectors must have equal lengths"
+        );
+        nutrient_modifier_from_ratio(
+            soil.total(cell),
+            self.reference_soc_kgc_m2[cell],
+            self.min_modifier,
+        )
+    }
+
+    /// Nutrient limitation modifiers for every cell in `soil`.
+    pub fn npp_nutrient_modifiers(&self, soil: &SoilCarbon) -> Vec<f64> {
+        assert_eq!(
+            self.reference_soc_kgc_m2.len(),
+            soil.pools.len(),
+            "nutrient baseline and soil pool vectors must have equal lengths"
+        );
+        (0..soil.pools.len())
+            .map(|i| self.npp_nutrient_modifier(soil, i))
+            .collect()
     }
 }
 
