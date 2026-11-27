@@ -379,3 +379,148 @@ fn slow_a_full_island_survives_a_trip_through_a_file() {
         "the restored island diverged over six hours"
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn island_snapshot_refuses_fifo_without_waiting_for_writer() {
+    use std::os::unix::fs::FileTypeExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("input.pipe");
+    let result = std::process::Command::new("mkfifo")
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(result.success());
+    assert!(std::fs::symlink_metadata(&path)
+        .unwrap()
+        .file_type()
+        .is_fifo());
+    let result = load_island_snapshot(canon(), &path);
+    assert!(matches!(result, Err(IslandSnapshotError::Io(_))));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn island_snapshot_refuses_symlink_without_touching_target() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("target.snapshot");
+    let link = dir.path().join("linked.snapshot");
+    let original = b"external file must not be interpreted as snapshot";
+    std::fs::write(&target, original).unwrap();
+    symlink(&target, &link).unwrap();
+
+    let result = load_island_snapshot(canon(), &link);
+    assert!(matches!(result, Err(IslandSnapshotError::Io(_))));
+    assert_eq!(std::fs::read(&target).unwrap(), original);
+    assert!(std::fs::symlink_metadata(&link)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn island_snapshot_refuses_dangling_symlink() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let absent = dir.path().join("absent.snapshot");
+    let link = dir.path().join("dangling.snapshot");
+    symlink(&absent, &link).unwrap();
+
+    let result = load_island_snapshot(canon(), &link);
+    assert!(matches!(result, Err(IslandSnapshotError::Io(_))));
+    assert!(
+        !absent.exists(),
+        "snapshot reader unexpectedly created the target"
+    );
+    assert!(std::fs::symlink_metadata(&link)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn island_snapshot_refuses_relative_symlink_without_touching_target() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("relative-target.snapshot");
+    let link = dir.path().join("relative-link.snapshot");
+    let original = b"relative target must remain untouched";
+    std::fs::write(&target, original).unwrap();
+    symlink("relative-target.snapshot", &link).unwrap();
+
+    assert!(matches!(
+        load_island_snapshot(canon(), &link),
+        Err(IslandSnapshotError::Io(_))
+    ));
+    assert_eq!(std::fs::read(&target).unwrap(), original);
+    assert_eq!(
+        std::fs::read_link(&link).unwrap(),
+        std::path::PathBuf::from("relative-target.snapshot")
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn island_snapshot_refuses_directory_input_without_modification() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("snapshot-directory");
+    std::fs::create_dir(&input).unwrap();
+    let sentinel = input.join("sentinel.txt");
+    std::fs::write(&sentinel, b"preserve directory contents").unwrap();
+
+    assert!(matches!(
+        load_island_snapshot(canon(), &input),
+        Err(IslandSnapshotError::Io(_))
+    ));
+    assert_eq!(
+        std::fs::read(&sentinel).unwrap(),
+        b"preserve directory contents"
+    );
+    assert!(input.is_dir());
+}
+
+#[test]
+fn island_snapshot_refuses_missing_path_without_creating_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("missing-snapshot.mks");
+    assert!(!path.exists());
+    assert!(matches!(
+        load_island_snapshot(canon(), &path),
+        Err(IslandSnapshotError::Io(_))
+    ));
+    assert!(
+        !path.exists(),
+        "snapshot reader must never create input files"
+    );
+}
+
+#[test]
+fn island_snapshot_refuses_empty_regular_file_without_modifying_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("empty.mks");
+    std::fs::write(&path, b"").unwrap();
+    assert!(load_island_snapshot(canon(), &path).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), b"");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn island_snapshot_refuses_unix_socket_without_removing_it() {
+    use std::os::unix::fs::FileTypeExt;
+    use std::os::unix::net::UnixListener;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("snapshot.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    assert!(matches!(
+        load_island_snapshot(canon(), &path),
+        Err(IslandSnapshotError::Io(_))
+    ));
+    assert!(std::fs::symlink_metadata(&path)
+        .unwrap()
+        .file_type()
+        .is_socket());
+    drop(listener);
+}

@@ -45,6 +45,8 @@ pub struct JsonSnapshot {
 
 /// Length of the BLAKE3 digest prefix written before the serialized state.
 const DIGEST_LEN: usize = 32;
+/// Upper bound on untrusted snapshot input to avoid unbounded memory allocation.
+const MAX_SNAPSHOT_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Serialize `state` as deterministic JSON, prefix the bytes with a BLAKE3
 /// digest of that serialization, and write the result to `path`.
@@ -118,6 +120,7 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
         return Err(SnapshotError::FileError(error.to_string()));
     }
     if let Err(error) = std::fs::rename(&temp_path, path) {
+        // A failed rename must not leave a stale temporary snapshot behind.
         std::fs::remove_file(&temp_path).ok();
         return Err(SnapshotError::FileError(error.to_string()));
     }
@@ -132,14 +135,81 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
             .unwrap_or(Path::new("."));
         std::fs::File::open(parent)
             .and_then(|directory| directory.sync_all())
-            .map_err(|error| SnapshotError::FileError(error.to_string()))?;
+            .map_err(|err| {
+                SnapshotError::FileError(format!("snapshot directory sync failed: {err}"))
+            })?;
     }
 
     Ok(())
 }
 
 pub fn load_snapshot(path: &Path) -> Result<(SnapshotHeader, WorldState), SnapshotError> {
-    let data = std::fs::read(path).map_err(|e| SnapshotError::FileError(e.to_string()))?;
+    // Refuse symlink and non-regular inputs, including FIFOs that could block forever.
+    // O_NOFOLLOW closes the symlink swap race between inspection and opening.
+    #[cfg(target_os = "linux")]
+    let data = {
+        use std::io::Read;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(0o400000 | 0o4000) // Linux O_NOFOLLOW | O_NONBLOCK
+            .open(path)
+            .map_err(|e| SnapshotError::FileError(e.to_string()))?;
+        if !file
+            .metadata()
+            .map_err(|e| SnapshotError::FileError(e.to_string()))?
+            .is_file()
+        {
+            return Err(SnapshotError::FileError(
+                "snapshot input is not a regular file".into(),
+            ));
+        }
+        if file
+            .metadata()
+            .map_err(|e| SnapshotError::FileError(e.to_string()))?
+            .len()
+            > MAX_SNAPSHOT_BYTES
+        {
+            return Err(SnapshotError::FileError(
+                "snapshot exceeds maximum input size".into(),
+            ));
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_SNAPSHOT_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| SnapshotError::FileError(e.to_string()))?;
+        if bytes.len() as u64 > MAX_SNAPSHOT_BYTES {
+            return Err(SnapshotError::FileError(
+                "snapshot exceeds maximum input size".into(),
+            ));
+        }
+        bytes
+    };
+    #[cfg(not(target_os = "linux"))]
+    let data = {
+        use std::io::Read;
+        let file =
+            std::fs::File::open(path).map_err(|e| SnapshotError::FileError(e.to_string()))?;
+        if !file
+            .metadata()
+            .map_err(|e| SnapshotError::FileError(e.to_string()))?
+            .is_file()
+        {
+            return Err(SnapshotError::FileError(
+                "snapshot input is not a regular file".into(),
+            ));
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_SNAPSHOT_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| SnapshotError::FileError(e.to_string()))?;
+        if bytes.len() as u64 > MAX_SNAPSHOT_BYTES {
+            return Err(SnapshotError::FileError(
+                "snapshot exceeds maximum input size".into(),
+            ));
+        }
+        bytes
+    };
 
     // Try JSON format first (verification snapshots are JSON)
     if let Ok(json_snapshot) = serde_json::from_slice::<JsonSnapshot>(&data) {
@@ -204,6 +274,192 @@ mod tests {
 
     fn test_world() -> WorldState {
         WorldState::new(Arc::new(CanonLocked::default()), [7u8; 32])
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn snapshot_loader_rejects_oversized_sparse_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("oversized.snapshot");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(MAX_SNAPSHOT_BYTES + 1).unwrap();
+        assert!(matches!(
+            load_snapshot(&path),
+            Err(SnapshotError::FileError(_))
+        ));
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().len(),
+            MAX_SNAPSHOT_BYTES + 1
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn snapshot_loader_refuses_symlink_without_following_target() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        std::fs::write(&target, b"do not read").unwrap();
+        let link = dir.path().join("snapshot");
+        symlink(&target, &link).unwrap();
+        assert!(matches!(
+            load_snapshot(&link),
+            Err(SnapshotError::FileError(_))
+        ));
+        assert_eq!(std::fs::read(&target).unwrap(), b"do not read");
+    }
+
+    #[test]
+    fn outdated_schema_save_does_not_replace_existing_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("world.snap");
+        let state = test_world();
+        save_snapshot(&state, &path).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let mut outdated = state;
+        outdated.snapshot_schema_version = WORLD_STATE_SNAPSHOT_SCHEMA_VERSION.saturating_add(1);
+        assert!(matches!(
+            save_snapshot(&outdated, &path),
+            Err(SnapshotError::SerializeError(_))
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn failed_rename_cleans_up_temporary_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let destination = dir.path().join("occupied");
+        std::fs::create_dir(&destination).unwrap();
+        let result = save_snapshot(&test_world(), &destination);
+        assert!(matches!(result, Err(SnapshotError::FileError(_))));
+        let leftovers: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".occupied.tmp-")
+            })
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "failed rename left temporary snapshot behind"
+        );
+        assert!(destination.is_dir(), "existing destination was modified");
+    }
+
+    #[test]
+    fn occupied_temporary_name_is_never_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let destination = dir.path().join("collision.snapshot");
+        let sequence = SNAPSHOT_TEMP_SEQUENCE.load(Ordering::Relaxed);
+        let occupied = dir.path().join(format!(
+            ".collision.snapshot.tmp-{}-{sequence}",
+            std::process::id()
+        ));
+        std::fs::write(&occupied, b"other writer's data").unwrap();
+        save_snapshot(&test_world(), &destination).expect("save must skip occupied temporary path");
+        assert_eq!(std::fs::read(&occupied).unwrap(), b"other writer's data");
+        assert!(load_snapshot(&destination).is_ok());
+    }
+
+    #[test]
+    fn repeated_save_of_unchanged_world_produces_identical_bytes() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let destination = dir.path().join("deterministic.snapshot");
+        let world = test_world();
+        save_snapshot(&world, &destination).expect("first save");
+        let first = std::fs::read(&destination).expect("first bytes");
+        save_snapshot(&world, &destination).expect("second save");
+        let second = std::fs::read(&destination).expect("second bytes");
+        assert_eq!(first, second, "unchanged state must serialize identically");
+        let (_, restored) = load_snapshot(&destination).expect("restored world");
+        assert_eq!(restored.tick, world.tick);
+    }
+
+    #[test]
+    fn concurrent_snapshot_saves_leave_no_temporary_files() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let destination = dir.path().join("concurrent.snapshot");
+        let world = test_world();
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for _ in 0..8 {
+                let world = &world;
+                let destination = &destination;
+                handles.push(scope.spawn(move || save_snapshot(world, destination)));
+            }
+            for handle in handles {
+                handle
+                    .join()
+                    .expect("snapshot writer panicked")
+                    .expect("snapshot save");
+            }
+        });
+        let (header, loaded) = load_snapshot(&destination).expect("valid final snapshot");
+        assert_eq!(header.tick, world.tick);
+        assert_eq!(loaded.tick, world.tick);
+        let leftovers: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .filter(|name| name.to_string_lossy().contains(".tmp-"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "temporary files remained: {leftovers:?}"
+        );
+    }
+
+    #[test]
+    fn snapshot_digest_rejects_modified_payload_without_mutating_file() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = dir.path().join("tampered.snapshot");
+        save_snapshot(&test_world(), &path).expect("save snapshot");
+        let mut bytes = std::fs::read(&path).expect("read snapshot");
+        assert!(bytes.len() > DIGEST_LEN);
+        bytes[DIGEST_LEN] ^= 1;
+        std::fs::write(&path, &bytes).expect("write corrupted snapshot");
+        assert!(matches!(
+            load_snapshot(&path),
+            Err(SnapshotError::HashError)
+        ));
+        assert_eq!(std::fs::read(&path).expect("read rejected snapshot"), bytes);
+    }
+
+    #[test]
+    fn snapshot_digest_rejects_truncated_file_without_mutating_it() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = dir.path().join("truncated.snapshot");
+        save_snapshot(&test_world(), &path).expect("save snapshot");
+        let original = std::fs::read(&path).expect("read snapshot");
+        for length in [0, 1, DIGEST_LEN - 1, DIGEST_LEN, DIGEST_LEN + 1] {
+            let truncated = &original[..length];
+            std::fs::write(&path, truncated).expect("truncate snapshot");
+            assert!(
+                matches!(load_snapshot(&path), Err(SnapshotError::HashError)),
+                "unexpected result for length {length}"
+            );
+            assert_eq!(
+                std::fs::read(&path).expect("read rejected snapshot"),
+                truncated
+            );
+        }
+    }
+
+    #[test]
+    fn snapshot_digest_rejects_modified_header_without_mutating_file() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = dir.path().join("header-tampered.snapshot");
+        save_snapshot(&test_world(), &path).expect("save snapshot");
+        let mut bytes = std::fs::read(&path).expect("read snapshot");
+        bytes[0] ^= 0x80;
+        std::fs::write(&path, &bytes).expect("tamper digest");
+        assert!(matches!(
+            load_snapshot(&path),
+            Err(SnapshotError::HashError)
+        ));
+        assert_eq!(std::fs::read(&path).expect("read rejected snapshot"), bytes);
     }
 
     #[test]
