@@ -32,6 +32,76 @@ struct Household {
 }
 
 #[test]
+fn island_economy_runs_fortnightly_payroll_and_bills_household_utilities() {
+    use mk_engine::regional::economy::island::IslandEconomy;
+    use mk_engine::regional::town;
+
+    let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
+    let finance = FinanceReference::from_reference(&library).unwrap();
+    let pay = PayReference::from_reference(&library).unwrap();
+    let tariffs = Tariffs::from_reference(&library).unwrap();
+    let year_s = local_year_s();
+
+    let mut economy =
+        IslandEconomy::open(&finance, year_s, 0, &[town::POWER, town::STORE]).unwrap();
+    economy.enable_payroll(0);
+    economy
+        .fund_capital_expansion(0, town::POWER, 5_000_000, "power float")
+        .unwrap();
+
+    let rate = pay
+        .industry_rate("Electricity, Gas, Water and Waste Services")
+        .unwrap();
+    let power = economy.register_enterprise(town::POWER);
+    power.hire(&pay, "worker-1", rate).unwrap();
+    power.record_hours(&pay, "worker-1", 40.0).unwrap();
+
+    // Advance one fortnightly pay period: worker-1 is paid and receives a payslip.
+    let (slips, _) = economy.advance_with_payroll(PAY_PERIOD_S, &pay).unwrap();
+    assert_eq!(slips.len(), 1);
+    assert!(slips[0].paid > 0);
+    assert!(economy.ledger.balance(&Holder::Person("worker-1".into())) > 0);
+
+    // Household utility billing: partial payments keep supply on, stopping cuts off.
+    let mut meters = Meters::default();
+    let mut power_acct = BillingAccount::new();
+    let mut water_acct = BillingAccount::new();
+    meters.record_electricity(500.0);
+    meters.record_water(10.0);
+
+    let s1 = economy
+        .settle_household_utility_bill(
+            economy.month_s,
+            "worker-1",
+            &mut meters,
+            &tariffs,
+            &mut power_acct,
+            &mut water_acct,
+            town::POWER,
+            town::POWER,
+            Some(1_000),
+        )
+        .unwrap();
+    assert!(s1.power_connected && s1.water_connected);
+
+    let s2 = economy
+        .settle_household_utility_bill(
+            2 * economy.month_s + 1,
+            "worker-1",
+            &mut meters,
+            &tariffs,
+            &mut power_acct,
+            &mut water_acct,
+            town::POWER,
+            town::POWER,
+            Some(0),
+        )
+        .unwrap();
+    assert!(!s2.power_connected && !s2.water_connected);
+    economy.ledger.audit().unwrap();
+}
+
+#[test]
 fn a_year_of_the_town_s_money_is_conserved_and_pays_out_by_the_owner_s_rules() {
     let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
     let finance = FinanceReference::from_reference(&library).unwrap();

@@ -3344,11 +3344,7 @@ impl IslandLife {
             .map(|h| h.agent_id().to_string())
             .collect();
         for id in at_work {
-            for enterprise in money
-                .enterprises
-                .iter_mut()
-                .filter(|e| e.name == town::HEALTH || e.name == town::SCHOOL)
-            {
+            for enterprise in &mut money.enterprises {
                 if enterprise.staff.iter().any(|s| s.person == id) {
                     enterprise
                         .record_hours(&pay, &id, dt_s / 3_600.0)

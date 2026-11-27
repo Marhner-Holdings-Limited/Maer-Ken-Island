@@ -5,8 +5,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::enterprise::{Enterprise, EnterpriseError, MonthClose, PayReference, Payslip};
-use super::money::{founders_shares, Cents, FinanceReference, Holder, MoneyError, MoneyLedger};
+use super::enterprise::{
+    Enterprise, EnterpriseError, MonthClose, PayReference, Payslip, PAY_PERIOD_S,
+};
+use super::market::{MeteredBill, Meters, Tariffs};
+use super::money::{
+    founders_shares, BillingAccount, Cents, FinanceReference, Holder, MoneyError, MoneyLedger,
+};
 
 /// The founders, who own every business (the owner, 2026-10-15).
 pub const FOUNDERS: [&str; 2] = ["Gem-D", "Gem-K"];
@@ -41,6 +46,20 @@ pub struct IslandEconomy {
     /// A month is a twelfth of the local year (D61).
     pub month_s: u64,
     pub next_month_s: u64,
+    /// Next fortnightly payroll run (`PAY_PERIOD_S`), when scheduled.
+    #[serde(default)]
+    pub next_payroll_s: Option<u64>,
+}
+
+/// Result of billing and settling a household's monthly electricity and water
+/// meters.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UtilitySettlement {
+    pub bill: MeteredBill,
+    pub electricity_paid: Cents,
+    pub water_paid: Cents,
+    pub power_connected: bool,
+    pub water_connected: bool,
 }
 
 impl IslandEconomy {
@@ -70,6 +89,7 @@ impl IslandEconomy {
                 .collect(),
             month_s,
             next_month_s: now_s + month_s,
+            next_payroll_s: None,
         })
     }
 
@@ -103,6 +123,110 @@ impl IslandEconomy {
         }
         self.ledger.audit()?;
         Ok(slips)
+    }
+
+    /// Enable fortnightly payroll scheduling starting one `PAY_PERIOD_S` after `now_s`.
+    pub fn enable_payroll(&mut self, now_s: u64) {
+        if self.next_payroll_s.is_none() {
+            self.next_payroll_s = Some(now_s + PAY_PERIOD_S);
+        }
+    }
+
+    /// Advance fortnightly payrolls (when enabled) and monthly loan/dividend
+    /// closes up to `now_s`, auditing the ledger after every step.
+    pub fn advance_with_payroll(
+        &mut self,
+        now_s: u64,
+        pay: &PayReference,
+    ) -> Result<(Vec<Payslip>, Vec<MonthClose>), IslandEconomyError> {
+        let mut slips = Vec::new();
+        while let Some(at_s) = self.next_payroll_s {
+            if now_s < at_s {
+                break;
+            }
+            slips.extend(self.run_all_payrolls(pay, at_s)?);
+            self.next_payroll_s = Some(at_s + PAY_PERIOD_S);
+        }
+        let closes = self.advance(now_s)?;
+        Ok((slips, closes))
+    }
+
+    /// Read `meters`, bill `power_billing` and `water_billing`, pay up to
+    /// `max_payment_cents` (or full balance due if `None` when `payer` has
+    /// funds), transfer to `power_enterprise` and `water_enterprise`, and
+    /// review connection status under the owner's 1-month disconnection rule.
+    #[allow(clippy::too_many_arguments)]
+    pub fn settle_household_utility_bill(
+        &mut self,
+        at_s: u64,
+        payer: &str,
+        meters: &mut Meters,
+        tariffs: &Tariffs,
+        power_billing: &mut BillingAccount,
+        water_billing: &mut BillingAccount,
+        power_enterprise: &str,
+        water_enterprise: &str,
+        max_payment_cents: Option<Cents>,
+    ) -> Result<UtilitySettlement, IslandEconomyError> {
+        let power_holder = self
+            .enterprise(power_enterprise)
+            .ok_or_else(|| IslandEconomyError::UnknownEnterprise(power_enterprise.to_string()))?
+            .holder();
+        let water_holder = self
+            .enterprise(water_enterprise)
+            .ok_or_else(|| IslandEconomyError::UnknownEnterprise(water_enterprise.to_string()))?
+            .holder();
+
+        let bill = meters.read(tariffs);
+        if bill.electricity > 0 {
+            power_billing.bill(at_s, bill.electricity);
+        }
+        if bill.water > 0 {
+            water_billing.bill(at_s, bill.water);
+        }
+
+        let payer_holder = Holder::Person(payer.to_string());
+        let mut budget = max_payment_cents
+            .unwrap_or_else(|| self.ledger.balance(&payer_holder))
+            .min(self.ledger.balance(&payer_holder))
+            .max(0);
+
+        let electricity_paid =
+            power_billing.pay(&mut self.ledger, at_s, &payer_holder, &power_holder, budget)?;
+        if electricity_paid > 0 {
+            if let Some(ent) = self
+                .enterprises
+                .iter_mut()
+                .find(|e| e.name == power_enterprise)
+            {
+                ent.book_income(electricity_paid);
+            }
+            budget -= electricity_paid;
+        }
+
+        let water_paid =
+            water_billing.pay(&mut self.ledger, at_s, &payer_holder, &water_holder, budget)?;
+        if water_paid > 0 {
+            if let Some(ent) = self
+                .enterprises
+                .iter_mut()
+                .find(|e| e.name == water_enterprise)
+            {
+                ent.book_income(water_paid);
+            }
+        }
+
+        let power_connected = power_billing.review(at_s, self.month_s);
+        let water_connected = water_billing.review(at_s, self.month_s);
+        self.ledger.audit()?;
+
+        Ok(UtilitySettlement {
+            bill,
+            electricity_paid,
+            water_paid,
+            power_connected,
+            water_connected,
+        })
     }
 
     /// The most the founders' household can pay for diesel: Gem-D pays the
