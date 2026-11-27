@@ -60,6 +60,9 @@ fn with_a_field(life: &mut IslandLife) {
         blowout_expectation: 0.0,
         blowouts: 0,
         produced_water_m3: 0.0,
+        water_cut_depletion_slope: 0.0,
+        blowout_spill_m3_per_event: 0.0,
+        spill_oil_m3: 0.0,
     });
 }
 

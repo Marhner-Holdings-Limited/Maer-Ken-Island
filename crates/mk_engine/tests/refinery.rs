@@ -133,6 +133,9 @@ fn crude_from_a_field_is_refined_with_its_carbon_accounted() {
         blowout_expectation: 0.0,
         blowouts: 0,
         produced_water_m3: 0.0,
+        water_cut_depletion_slope: 0.0,
+        blowout_spill_m3_per_event: 0.0,
+        spill_oil_m3: 0.0,
     };
     let mut ledger = Ledger::new();
     field.produce(1.0, &petroleum, &mut ledger);
@@ -183,6 +186,9 @@ fn the_chain_s_carbon_changes_by_what_the_ledger_says() {
         blowout_expectation: 0.0,
         blowouts: 0,
         produced_water_m3: 0.0,
+        water_cut_depletion_slope: 0.0,
+        blowout_spill_m3_per_event: 0.0,
+        spill_oil_m3: 0.0,
     });
     let day = 86_400.0;
     for _ in 0..30 {
