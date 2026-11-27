@@ -4,6 +4,7 @@
 - Wired opt-in `food_timber: Option<FoodTimberEstate>` and `inventories: BTreeMap<String, PersonalInventory>` into `IslandLife` / `IslandLifeSnapshot` (`enable_food_timber_estate`, `industry_step`, `restore`, conditional `state_digest()` so disabled islands stay bit-identical).
 - Slice 9: wired opt-in `hot_water: Option<HotWaterCylinder>` and `soil_nutrients: Option<SoilNutrientState>` into `IslandLife` / `IslandLifeSnapshot` + `wood_burner_step`, plus `IslandLife::sell_home_to_villager`, `sell_enterprise_to_villager`, `settle_household_utility_bill`, and `choose_enterprise_job_for`.
 - Slice 10: wired opt-in `staff_cottages: Vec<StaffCottage>`, `hydro_plant_states: Vec<HydroPlantState>` (stepped in `hourly()`), and D31 `SoilNutrientState` NPP coupling inside `RegionalEcologyState::step_with_grazers_and_nutrients` / `six_hourly()`.
+- Slice 11: implemented D3 diurnal sea/land breezes and katabatic/anabatic slope winds (`apply_diurnal_breeze_and_katabatic_winds` in `regional/weather.rs`) and Phase 4b Task 9 multi-enterprise local-year acceptance test (`multi_enterprise_local_year_conserves_money_food_timber_and_hydro` in `tests/island_economy.rs`).
 
 ## Replay PR #75 in-memory preflight — 18 November 2026
 

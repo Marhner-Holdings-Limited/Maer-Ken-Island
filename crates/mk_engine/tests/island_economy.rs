@@ -341,3 +341,109 @@ fn a_year_of_the_town_s_money_is_conserved_and_pays_out_by_the_owner_s_rules() {
     // lines worker's wages: it makes a loss, and pays no dividends.
     assert_eq!(founder_dividends, 0);
 }
+
+#[test]
+fn multi_enterprise_local_year_conserves_money_food_timber_and_hydro() {
+    use mk_engine::regional::economy::island::{IslandEconomy, PETROLEUM};
+    use mk_engine::regional::industry::food_timber_estate::{
+        EnterpriseModels, FoodTimberEstate, MinimalStartConfig,
+    };
+    use mk_engine::regional::industry::hydro::{design_hydro, HydroPlantState};
+    use mk_engine::regional::town;
+
+    let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
+    let finance = FinanceReference::from_reference(&library).unwrap();
+    let pay = PayReference::from_reference(&library).unwrap();
+    let tariffs = Tariffs::from_reference(&library).unwrap();
+    let estate_models = EnterpriseModels::from_reference(&library).unwrap();
+    let year_s = local_year_s();
+
+    let mut economy = IslandEconomy::open(
+        &finance,
+        year_s,
+        0,
+        &[
+            PETROLEUM,
+            town::POWER,
+            town::STORE,
+            town::HEALTH,
+            town::SCHOOL,
+        ],
+    )
+    .unwrap();
+    economy.enable_payroll(0);
+    for ent_name in [
+        PETROLEUM,
+        town::POWER,
+        town::STORE,
+        town::HEALTH,
+        town::SCHOOL,
+    ] {
+        economy
+            .fund_capital_expansion(0, ent_name, 2_000_000, "working capital")
+            .unwrap();
+    }
+
+    let power_rate = pay
+        .industry_rate("Electricity, Gas, Water and Waste Services")
+        .unwrap();
+    economy
+        .register_enterprise(town::POWER)
+        .hire(&pay, "power-worker", power_rate)
+        .unwrap();
+    let farm_rate = pay.industry_rate("Total All Industries").unwrap();
+    economy
+        .register_enterprise("food_farm")
+        .hire(&pay, "farm-worker", farm_rate)
+        .unwrap();
+
+    let mut estate =
+        FoodTimberEstate::minimal_start(&estate_models, MinimalStartConfig::default()).unwrap();
+    let hydro_design = design_hydro(30.0, 40.0, 400.0, &[2.0], 0.3).unwrap();
+    let mut hydro_state = HydroPlantState::new(10_000.0, 20.0, 0.2);
+
+    let mut meters = Meters::default();
+    let mut power_acct = BillingAccount::new();
+    let mut water_acct = BillingAccount::new();
+
+    let steps = 26_usize;
+    let dt_s = year_s as f64 / steps as f64;
+    for step in 1..=steps {
+        let t = ((step as f64) * dt_s).round() as u64;
+        economy
+            .register_enterprise(town::POWER)
+            .record_hours(&pay, "power-worker", 40.0)
+            .unwrap();
+        economy
+            .register_enterprise("food_farm")
+            .record_hours(&pay, "farm-worker", 40.0)
+            .unwrap();
+
+        let kw = hydro_state.step(dt_s / 3_600.0, 2.0, &hydro_design, 0.3);
+        assert!(kw > 0.0);
+        estate.step(&estate_models, dt_s, 0.0).unwrap();
+
+        meters.record_electricity(120.0);
+        meters.record_water(3.0);
+        let _ = economy
+            .settle_household_utility_bill(
+                t,
+                "power-worker",
+                &mut meters,
+                &tariffs,
+                &mut power_acct,
+                &mut water_acct,
+                town::POWER,
+                town::POWER,
+                None,
+            )
+            .unwrap();
+        let _ = economy.advance_with_payroll(t, &pay).unwrap();
+    }
+
+    economy.ledger.audit().unwrap();
+    estate.verify_conservation(&estate_models).unwrap();
+    assert!(hydro_state.operating_hours > 0.0 && hydro_state.wear > 0.0);
+    hydro_state.overhaul();
+    assert_eq!(hydro_state.wear, 0.0);
+}

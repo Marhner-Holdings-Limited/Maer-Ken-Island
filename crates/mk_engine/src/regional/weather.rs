@@ -361,3 +361,316 @@ fn carry_vapour(
         condensed,
     }
 }
+
+/// Parameters for D3 diurnal sea/land breezes and katabatic/anabatic slope winds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DiurnalWindConfig {
+    /// Coastal breeze speed per kelvin of land-sea surface temperature contrast (m s⁻¹ K⁻¹).
+    pub sea_breeze_gain_m_s_per_k: f64,
+    /// Maximum sea/land breeze speed magnitude (m s⁻¹).
+    pub max_breeze_m_s: f64,
+    /// Slope-wind speed factor per kelvin of surface-air thermal anomaly (m s⁻¹ K⁻¹).
+    pub katabatic_gain_m_s_per_k: f64,
+    /// Maximum katabatic/anabatic slope wind magnitude (m s⁻¹).
+    pub max_katabatic_m_s: f64,
+}
+
+impl Default for DiurnalWindConfig {
+    fn default() -> Self {
+        Self {
+            sea_breeze_gain_m_s_per_k: 0.6,
+            max_breeze_m_s: 8.0,
+            katabatic_gain_m_s_per_k: 15.0,
+            max_katabatic_m_s: 10.0,
+        }
+    }
+}
+
+impl DiurnalWindConfig {
+    fn is_valid(&self) -> bool {
+        self.sea_breeze_gain_m_s_per_k.is_finite()
+            && self.sea_breeze_gain_m_s_per_k >= 0.0
+            && self.max_breeze_m_s.is_finite()
+            && self.max_breeze_m_s >= 0.0
+            && self.katabatic_gain_m_s_per_k.is_finite()
+            && self.katabatic_gain_m_s_per_k >= 0.0
+            && self.max_katabatic_m_s.is_finite()
+            && self.max_katabatic_m_s >= 0.0
+    }
+}
+
+/// Apply D3 diurnal coastal sea/land breezes and terrain-driven katabatic/anabatic
+/// winds as an opt-in perturbation to `weather.wind`.
+///
+/// - **Sea/land breeze:** Onshore when adjacent land is warmer than sea,
+///   offshore when land is cooler than sea.
+/// - **Katabatic/anabatic wind:** Downslope (`-∇z`) when surface temperature is
+///   below `ambient_land_temp_k` (nocturnal drainage), upslope when warmer.
+pub fn apply_diurnal_breeze_and_katabatic_winds(
+    weather: &mut WeatherState,
+    surface_temp_k: &Grid2<f64>,
+    elevation_m: &Grid2<f64>,
+    domain: &IslandDomain,
+    ambient_land_temp_k: f64,
+    config: &DiurnalWindConfig,
+) {
+    if !ambient_land_temp_k.is_finite() || !config.is_valid() {
+        return;
+    }
+    let coarse = DomainLevel::Coarse;
+    let spec = domain.storage_spec(coarse);
+    let (rows, cols) = (spec.nlat, spec.nlon);
+    let len = rows * cols;
+    let cell_m = domain.cell_size_m(coarse);
+    if rows == 0
+        || cols == 0
+        || !(cell_m.is_finite() && cell_m > 0.0)
+        || weather.wind.data().len() != len
+        || surface_temp_k.data().len() != len
+        || elevation_m.data().len() != len
+    {
+        return;
+    }
+
+    let elev = elevation_m.data();
+    let temp = surface_temp_k.data();
+    let mut delta_u = vec![0.0; len];
+    let mut delta_v = vec![0.0; len];
+
+    for r in 0..rows {
+        let (rs, rn) = (r.saturating_sub(1), (r + 1).min(rows - 1));
+        for c in 0..cols {
+            let idx = r * cols + c;
+            let t_here = temp[idx];
+            let z_here = elev[idx];
+            if !t_here.is_finite() || !z_here.is_finite() {
+                continue;
+            }
+            let is_land = z_here > 0.0;
+            let (cw, ce) = (c.saturating_sub(1), (c + 1).min(cols - 1));
+
+            // 1. Coastal sea/land breeze from neighboring land-sea thermal contrast.
+            let mut inland_x: f64 = 0.0;
+            let mut inland_y: f64 = 0.0;
+            let mut contrast_sum = 0.0;
+            let mut contrast_count = 0usize;
+            for (nr, nc, dx, dy) in [
+                (r, ce, 1.0, 0.0),
+                (r, cw, -1.0, 0.0),
+                (rn, c, 0.0, 1.0),
+                (rs, c, 0.0, -1.0),
+            ] {
+                if nr == r && nc == c {
+                    continue;
+                }
+                let n_idx = nr * cols + nc;
+                let n_elev = elev[n_idx];
+                let n_temp = temp[n_idx];
+                if !n_elev.is_finite() || !n_temp.is_finite() {
+                    continue;
+                }
+                let n_land = n_elev > 0.0;
+                if is_land != n_land {
+                    // Vector pointing from sea toward land.
+                    if n_land {
+                        inland_x += dx;
+                        inland_y += dy;
+                        contrast_sum += n_temp - t_here;
+                    } else {
+                        inland_x -= dx;
+                        inland_y -= dy;
+                        contrast_sum += t_here - n_temp;
+                    }
+                    contrast_count += 1;
+                }
+            }
+            if contrast_count > 0 {
+                let norm = inland_x.hypot(inland_y);
+                if norm > f64::EPSILON {
+                    let mean_dt = contrast_sum / contrast_count as f64;
+                    let raw_speed = config.sea_breeze_gain_m_s_per_k * mean_dt;
+                    let clamped = raw_speed.clamp(-config.max_breeze_m_s, config.max_breeze_m_s);
+                    delta_u[idx] += clamped * (inland_x / norm);
+                    delta_v[idx] += clamped * (inland_y / norm);
+                }
+            }
+
+            // 2. Katabatic (downslope on cooling) / anabatic (upslope on heating) flow.
+            if is_land {
+                let (zw, ze, zs, zn) = (
+                    elev[r * cols + cw],
+                    elev[r * cols + ce],
+                    elev[rs * cols + c],
+                    elev[rn * cols + c],
+                );
+                if zw.is_finite() && ze.is_finite() && zs.is_finite() && zn.is_finite() {
+                    let dh_dx = (ze - zw) / ((ce - cw).max(1) as f64 * cell_m);
+                    let dh_dy = (zn - zs) / ((rn - rs).max(1) as f64 * cell_m);
+                    let slope = dh_dx.hypot(dh_dy);
+                    if slope > f64::EPSILON {
+                        // Positive `cooling` -> flow downslope (-dh/dx, -dh/dy).
+                        let cooling = ambient_land_temp_k - t_here;
+                        let ku = -config.katabatic_gain_m_s_per_k * cooling * dh_dx;
+                        let kv = -config.katabatic_gain_m_s_per_k * cooling * dh_dy;
+                        let kspeed = ku.hypot(kv);
+                        if kspeed > config.max_katabatic_m_s && kspeed > f64::EPSILON {
+                            let scale = config.max_katabatic_m_s / kspeed;
+                            delta_u[idx] += ku * scale;
+                            delta_v[idx] += kv * scale;
+                        } else {
+                            delta_u[idx] += ku;
+                            delta_v[idx] += kv;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for (idx, w) in weather.wind.data_mut().iter_mut().enumerate() {
+        w.u_east += delta_u[idx];
+        w.v_north += delta_v[idx];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::weather::WeatherState;
+    use mk_island::IslandProfile;
+
+    fn test_domain() -> IslandDomain {
+        IslandDomain::from_profile(IslandProfile::test_small()).unwrap()
+    }
+
+    fn empty_weather(domain: &IslandDomain) -> WeatherState {
+        let spec = domain.storage_spec(DomainLevel::Coarse);
+        WeatherState {
+            wind: Grid2::from_data(
+                &spec,
+                vec![
+                    WindVector {
+                        u_east: 0.0,
+                        v_north: 0.0
+                    };
+                    spec.nlat * spec.nlon
+                ],
+            ),
+            moisture: Grid2::from_data(&spec, vec![0.0; spec.nlat * spec.nlon]),
+            precipitation: Grid2::from_data(&spec, vec![0.0; spec.nlat * spec.nlon]),
+        }
+    }
+
+    #[test]
+    fn diurnal_sea_and_land_breezes_reverse_with_thermal_contrast() {
+        let domain = test_domain();
+        let spec = domain.storage_spec(DomainLevel::Coarse);
+        let (rows, cols) = (spec.nlat, spec.nlon);
+        let mid_c = cols / 2;
+        let mid_r = rows / 2;
+        // West half sea (0 m), east half flat land (10 m).
+        let mut elev = vec![0.0; rows * cols];
+        for r in 0..rows {
+            for c in mid_c..cols {
+                elev[r * cols + c] = 10.0;
+            }
+        }
+        let elev_grid = Grid2::from_data(&spec, elev);
+
+        // Daytime: land warmer than sea -> onshore (+east) breeze at coast.
+        let mut temp_day = vec![288.0; rows * cols];
+        for r in 0..rows {
+            for c in mid_c..cols {
+                temp_day[r * cols + c] = 294.0;
+            }
+        }
+        let mut weather_day = empty_weather(&domain);
+        apply_diurnal_breeze_and_katabatic_winds(
+            &mut weather_day,
+            &Grid2::from_data(&spec, temp_day),
+            &elev_grid,
+            &domain,
+            294.0,
+            &DiurnalWindConfig::default(),
+        );
+        assert!(weather_day.wind.get(mid_r, mid_c).u_east > 0.0);
+
+        // Nighttime: land cooler than sea -> offshore (-east) breeze at coast.
+        let mut temp_night = vec![288.0; rows * cols];
+        for r in 0..rows {
+            for c in mid_c..cols {
+                temp_night[r * cols + c] = 282.0;
+            }
+        }
+        let mut weather_night = empty_weather(&domain);
+        apply_diurnal_breeze_and_katabatic_winds(
+            &mut weather_night,
+            &Grid2::from_data(&spec, temp_night),
+            &elev_grid,
+            &domain,
+            282.0,
+            &DiurnalWindConfig::default(),
+        );
+        assert!(weather_night.wind.get(mid_r, mid_c).u_east < 0.0);
+    }
+
+    #[test]
+    fn nocturnal_cooling_drives_downslope_katabatic_wind_and_flat_isothermal_is_zero() {
+        let domain = test_domain();
+        let spec = domain.storage_spec(DomainLevel::Coarse);
+        let (rows, cols) = (spec.nlat, spec.nlon);
+        let (mid_r, mid_c) = (rows / 2, cols / 2);
+        // Elevation rises monotonically toward east.
+        let mut elev = vec![0.0; rows * cols];
+        for r in 0..rows {
+            for c in 0..cols {
+                elev[r * cols + c] = 100.0 * (c as f64 + 1.0);
+            }
+        }
+        let elev_grid = Grid2::from_data(&spec, elev);
+        let cool_temp = Grid2::from_data(&spec, vec![278.0; rows * cols]);
+        let mut weather = empty_weather(&domain);
+        apply_diurnal_breeze_and_katabatic_winds(
+            &mut weather,
+            &cool_temp,
+            &elev_grid,
+            &domain,
+            285.0,
+            &DiurnalWindConfig::default(),
+        );
+        // Downslope is westward (negative u_east).
+        assert!(weather.wind.get(mid_r, mid_c).u_east < 0.0);
+        assert_eq!(weather.wind.get(mid_r, mid_c).v_north, 0.0);
+
+        // Flat isothermal land -> zero perturbation; non-finite input -> safe no-op.
+        let flat = Grid2::from_data(&spec, vec![50.0; rows * cols]);
+        let mut flat_weather = empty_weather(&domain);
+        apply_diurnal_breeze_and_katabatic_winds(
+            &mut flat_weather,
+            &cool_temp,
+            &flat,
+            &domain,
+            278.0,
+            &DiurnalWindConfig::default(),
+        );
+        assert!(flat_weather
+            .wind
+            .data()
+            .iter()
+            .all(|w| w.u_east == 0.0 && w.v_north == 0.0));
+
+        apply_diurnal_breeze_and_katabatic_winds(
+            &mut flat_weather,
+            &cool_temp,
+            &flat,
+            &domain,
+            f64::NAN,
+            &DiurnalWindConfig::default(),
+        );
+        assert!(flat_weather
+            .wind
+            .data()
+            .iter()
+            .all(|w| w.u_east.is_finite() && w.v_north.is_finite()));
+    }
+}
