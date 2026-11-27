@@ -243,3 +243,93 @@ fn food_timber_estate_steps_and_restores_inside_island_life_without_changing_dis
     restored.advance(3_600).unwrap();
     assert_ne!(restored.state_digest(), digest);
 }
+
+#[test]
+fn slice_9_hot_water_soil_nutrients_economy_and_job_choice_preserve_disabled_digest() {
+    use mk_engine::regional::choice::{EnterpriseJob, JobDecision, Work};
+    use mk_engine::regional::economy::market::Meters;
+    use mk_engine::regional::economy::money::{BillingAccount, Holder};
+    use mk_engine::regional::town;
+    use mk_engine::regional::wood_burner::HotWaterCylinder;
+
+    let baseline = small_island();
+    let baseline_digest = baseline.state_digest();
+
+    let mut life = small_island();
+    assert!(life.hot_water.is_none());
+    assert!(life.soil_nutrients.is_none());
+    assert_eq!(life.state_digest(), baseline_digest);
+
+    life.enable_hot_water_cylinder(
+        HotWaterCylinder::new(180.0, 20.0, 15.0, 85.0, 18.0, 1.5).unwrap(),
+    );
+    life.enable_soil_nutrients(0.1).unwrap();
+    assert_ne!(life.state_digest(), baseline_digest);
+
+    // Register power & water enterprises, fund buyer, settle utility bill & home sale.
+    let buyer = life
+        .humans
+        .registry
+        .iter()
+        .next()
+        .unwrap()
+        .agent_id()
+        .to_string();
+    {
+        let money = life.money.as_mut().unwrap();
+        money.register_enterprise(town::POWER);
+        money.register_enterprise("water");
+        if buyer != "gem-d" {
+            money
+                .ledger
+                .issue(0, Holder::Person(buyer.clone()), 100_000, "initial balance")
+                .unwrap();
+        }
+    }
+    let mut meters = Meters::default();
+    meters.record_electricity(10.0);
+    meters.record_water(2.0);
+    let mut power_bill = BillingAccount::new();
+    let mut water_bill = BillingAccount::new();
+    let settlement = life
+        .settle_household_utility_bill(
+            &buyer,
+            &mut meters,
+            &mut power_bill,
+            &mut water_bill,
+            town::POWER,
+            "water",
+            None,
+        )
+        .unwrap();
+    assert!(settlement.electricity_paid + settlement.water_paid > 0);
+    life.sell_home_to_villager(&buyer, 10_000, None, "cottage purchase")
+        .unwrap();
+
+    // Advance one hour so hot-water & wills are exercised, then evaluate a job choice.
+    life.advance(3_600).unwrap();
+    let worker = life
+        .wills
+        .0
+        .keys()
+        .next()
+        .cloned()
+        .unwrap_or_else(|| buyer.clone());
+    let decision = life.choose_enterprise_job_for(
+        &worker,
+        &[EnterpriseJob {
+            id: "power-op".into(),
+            work: Work::ServeTown,
+            wage_need: 0.8,
+            effort: 0.2,
+            is_current: false,
+        }],
+        -10.0,
+    );
+    assert!(matches!(decision, Some(JobDecision::Take(_))));
+
+    let digest = life.state_digest();
+    let json = serde_json::to_string(&life.snapshot()).unwrap();
+    let restored = IslandLife::restore(canon(), serde_json::from_str(&json).unwrap()).unwrap();
+    assert_eq!(restored.state_digest(), digest);
+}

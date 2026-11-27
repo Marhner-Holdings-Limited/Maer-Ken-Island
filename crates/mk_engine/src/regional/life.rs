@@ -388,6 +388,12 @@ pub struct IslandLifeSnapshot {
     /// Opt-in mass-based personal inventories per human (R2).
     #[serde(default)]
     pub inventories: BTreeMap<String, super::inventory::PersonalInventory>,
+    /// Opt-in wetback hot-water cylinder (R4).
+    #[serde(default)]
+    pub hot_water: Option<super::wood_burner::HotWaterCylinder>,
+    /// Opt-in D31 soil-nutrient limitation baseline.
+    #[serde(default)]
+    pub soil_nutrients: Option<super::soil::SoilNutrientState>,
 }
 
 pub struct IslandLife {
@@ -525,6 +531,10 @@ pub struct IslandLife {
     enterprise_models: Option<super::industry::food_timber_estate::EnterpriseModels>,
     /// Opt-in mass-based personal inventories per human (R2).
     pub inventories: BTreeMap<String, super::inventory::PersonalInventory>,
+    /// Opt-in wetback hot-water cylinder (R4).
+    pub hot_water: Option<super::wood_burner::HotWaterCylinder>,
+    /// Opt-in D31 soil-nutrient limitation baseline.
+    pub soil_nutrients: Option<super::soil::SoilNutrientState>,
     /// Sourced prices, loaded with the books.
     tariffs: Option<Tariffs>,
     topology: GridTopology,
@@ -859,6 +869,8 @@ impl IslandLife {
             food_timber: None,
             enterprise_models: None,
             inventories: BTreeMap::new(),
+            hot_water: None,
+            soil_nutrients: None,
             tariffs: None,
             topology,
             spin_up,
@@ -976,6 +988,8 @@ impl IslandLife {
             money: self.money.clone(),
             food_timber: self.food_timber.clone(),
             inventories: self.inventories.clone(),
+            hot_water: self.hot_water.clone(),
+            soil_nutrients: self.soil_nutrients.clone(),
         }
     }
 
@@ -1152,6 +1166,8 @@ impl IslandLife {
             food_timber: snapshot.food_timber,
             enterprise_models: None,
             inventories: snapshot.inventories,
+            hot_water: snapshot.hot_water,
+            soil_nutrients: snapshot.soil_nutrients,
             tariffs: None,
             topology,
             spin_up: None,
@@ -3194,6 +3210,24 @@ impl IslandLife {
     /// the house and the hot water through its wetback at the rates HEEP
     /// measured, from wood someone has split (D63), its carbon to the air
     /// (D59). With no split wood the burner is cold.
+    /// Opt into a wetback-heated hot-water cylinder (R4).
+    pub fn enable_hot_water_cylinder(&mut self, cylinder: super::wood_burner::HotWaterCylinder) {
+        self.hot_water = Some(cylinder);
+    }
+
+    /// Opt into D31 soil-nutrient baseline tracking from the island's soil
+    /// carbon state.
+    pub fn enable_soil_nutrients(&mut self, min_modifier: f64) -> Result<(), IslandLifeError> {
+        let soil = self.ecology.soil.as_ref().ok_or_else(|| {
+            IslandLifeError::MissingReference("soil state not initialized".into())
+        })?;
+        self.soil_nutrients = Some(super::soil::SoilNutrientState::with_min_modifier(
+            soil,
+            min_modifier,
+        ));
+        Ok(())
+    }
+
     fn wood_burner_step(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
         let Some(burner) = self.wood_burner.as_ref() else {
             return Ok(());
@@ -3214,8 +3248,15 @@ impl IslandLife {
                     .expect("no more than the store holds");
                 life.split_wood_kg = (have - burned).max(0.0);
             }
+            let wetback_kwh = life
+                .wood_burner
+                .as_ref()
+                .map_or(0.0, |b| b.spec.wetback_heat_kwh(wanted, burned, dt_s));
             if let Some(burner) = life.wood_burner.as_mut() {
                 burner.record(wanted, burned, dt_s);
+            }
+            if let Some(cyl) = life.hot_water.as_mut() {
+                let _ = cyl.step(wetback_kwh, 0.0, dt_s);
             }
         })
     }
@@ -3418,6 +3459,111 @@ impl IslandLife {
             economy.advance(now_s).map_err(IslandLifeError::Economy)?;
         }
         Ok(())
+    }
+
+    /// Sell a town home from the founders to `buyer` using the island's bank
+    /// terms when `mortgage_months` is provided (Task 7 / Task 8).
+    pub fn sell_home_to_villager(
+        &mut self,
+        buyer: &str,
+        price_cents: i64,
+        mortgage_months: Option<u32>,
+        memo: &str,
+    ) -> Result<(), IslandLifeError> {
+        let finance = FinanceReference::from_reference(self.labour.library()).map_err(|e| {
+            IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
+        })?;
+        let now_s = self.sim_time_s;
+        let money = self
+            .money
+            .as_mut()
+            .ok_or_else(|| IslandLifeError::MissingReference("economy not opened".into()))?;
+        money
+            .sell_home_to_villager(now_s, buyer, price_cents, mortgage_months, &finance, memo)
+            .map_err(IslandLifeError::Economy)
+    }
+
+    /// Sell `enterprise_name` from the founders to `buyer` (Task 7).
+    pub fn sell_enterprise_to_villager(
+        &mut self,
+        enterprise_name: &str,
+        buyer: &str,
+        price_cents: i64,
+        mortgage_months: Option<u32>,
+    ) -> Result<(), IslandLifeError> {
+        let finance = FinanceReference::from_reference(self.labour.library()).map_err(|e| {
+            IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
+        })?;
+        let now_s = self.sim_time_s;
+        let money = self
+            .money
+            .as_mut()
+            .ok_or_else(|| IslandLifeError::MissingReference("economy not opened".into()))?;
+        money
+            .sell_enterprise_to_villager(
+                now_s,
+                enterprise_name,
+                buyer,
+                price_cents,
+                mortgage_months,
+                &finance,
+            )
+            .map_err(IslandLifeError::Economy)
+    }
+
+    /// Settle a household's electricity and water utility meters using the
+    /// island's tariffs and books (Task 7).
+    #[allow(clippy::too_many_arguments)]
+    pub fn settle_household_utility_bill(
+        &mut self,
+        payer: &str,
+        meters: &mut super::economy::market::Meters,
+        power_billing: &mut super::economy::money::BillingAccount,
+        water_billing: &mut super::economy::money::BillingAccount,
+        power_enterprise: &str,
+        water_enterprise: &str,
+        max_payment_cents: Option<i64>,
+    ) -> Result<super::economy::island::UtilitySettlement, IslandLifeError> {
+        let now_s = self.sim_time_s;
+        let tariffs = self
+            .tariffs
+            .as_ref()
+            .ok_or_else(|| IslandLifeError::MissingReference("tariffs not loaded".into()))?;
+        let money = self
+            .money
+            .as_mut()
+            .ok_or_else(|| IslandLifeError::MissingReference("economy not opened".into()))?;
+        money
+            .settle_household_utility_bill(
+                now_s,
+                payer,
+                meters,
+                tariffs,
+                power_billing,
+                water_billing,
+                power_enterprise,
+                water_enterprise,
+                max_payment_cents,
+            )
+            .map_err(IslandLifeError::Economy)
+    }
+
+    /// Let `person_id` freely choose among offered enterprise jobs using their
+    /// `Will` and current fatigue (R14).
+    pub fn choose_enterprise_job_for(
+        &self,
+        person_id: &str,
+        jobs: &[super::choice::EnterpriseJob],
+        reservation_score: f64,
+    ) -> Option<super::choice::JobDecision> {
+        let will = self.wills.0.get(person_id)?;
+        let fatigue = self
+            .humans
+            .registry
+            .iter()
+            .find(|h| h.agent_id() == person_id)
+            .map_or(0.0, |h| h.needs.fatigue);
+        Some(will.choose_enterprise_job(jobs, reservation_score, fatigue, &[]))
     }
 
     /// Load the oil chain's models, and survey the island's petroleum
@@ -4484,6 +4630,12 @@ impl IslandLife {
         }
         if !self.inventories.is_empty() {
             h.update(canonical(&self.inventories).as_bytes());
+        }
+        if let Some(hot_water) = &self.hot_water {
+            h.update(canonical(hot_water).as_bytes());
+        }
+        if let Some(soil_nutrients) = &self.soil_nutrients {
+            h.update(canonical(soil_nutrients).as_bytes());
         }
         h.update(canonical(&self.sleep_seconds).as_bytes());
         h.update(&self.sim_time_s.to_le_bytes());
