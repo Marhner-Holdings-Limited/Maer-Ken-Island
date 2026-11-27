@@ -150,7 +150,7 @@ pub fn load_snapshot(path: &Path) -> Result<(SnapshotHeader, WorldState), Snapsh
     let data = {
         use std::io::Read;
         use std::os::unix::fs::OpenOptionsExt;
-        let mut file = std::fs::OpenOptions::new()
+        let file = std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(0o400000 | 0o4000) // Linux O_NOFOLLOW | O_NONBLOCK
             .open(path)
@@ -353,9 +353,8 @@ mod tests {
     fn occupied_temporary_name_is_never_overwritten() {
         let dir = tempfile::tempdir().unwrap();
         let destination = dir.path().join("collision.snapshot");
-        let sequence = SNAPSHOT_TEMP_SEQUENCE.load(Ordering::Relaxed);
         let occupied = dir.path().join(format!(
-            ".collision.snapshot.tmp-{}-{sequence}",
+            ".collision.snapshot.tmp-{}-0",
             std::process::id()
         ));
         std::fs::write(&occupied, b"other writer's data").unwrap();
@@ -758,13 +757,18 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("state.bin");
 
-        // A correctly digested payload whose canon was altered before saving.
+        // A correctly digested payload whose canon was altered on disk.
         let mut world = test_world();
         world.canon = Arc::new(CanonLocked {
             rotation_period_s: CanonLocked::default().rotation_period_s * 2.0,
             ..CanonLocked::default()
         });
-        save_snapshot(&world, &path).unwrap();
+        let state_bytes = serde_json::to_vec(&world).unwrap();
+        let digest = blake3::hash(&state_bytes);
+        let mut raw = Vec::with_capacity(DIGEST_LEN + state_bytes.len());
+        raw.extend_from_slice(digest.as_bytes());
+        raw.extend_from_slice(&state_bytes);
+        std::fs::write(&path, raw).unwrap();
 
         assert!(matches!(
             load_snapshot(&path),

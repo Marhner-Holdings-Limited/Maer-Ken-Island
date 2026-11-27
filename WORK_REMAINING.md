@@ -470,7 +470,7 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
   at Kupe's 90,000 t of LPG per 20 PJ of sales gas; carbon closes on IPCC contents, scaled once.
   The products wait in `IndustryChain::gas`. The diesel depot and its payment are done (D58, Task 7).
 - **Left:** a reformer for petrol (needs a cited reformate yield); campaigns that stop on full
-  tanks. The plant's LPG is a product for sale, never delivered to homes on its own (the owner,
+  tanks; starting minimal (just enough for the town to survive) and renovating/expanding power, oil/gas, and refinery capacity later at the founders' expense as the town grows (owner, 2026-11-28). The plant's LPG is a product for sale, never delivered to homes on its own (the owner,
   2026-10-23: homes start with a log burner and wetback, and a villager who wants gas buys a stove
   and bottles themselves, through upstream buying).
 
