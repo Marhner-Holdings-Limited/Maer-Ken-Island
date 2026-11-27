@@ -363,7 +363,7 @@ fn carry_vapour(
 }
 
 /// Parameters for D3 diurnal sea/land breezes and katabatic/anabatic slope winds.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DiurnalWindConfig {
     /// Coastal breeze speed per kelvin of land-sea surface temperature contrast (m s⁻¹ K⁻¹).
     pub sea_breeze_gain_m_s_per_k: f64,

@@ -367,3 +367,40 @@ fn slice_10_hydro_states_staff_cottages_and_soil_nutrient_npp_preserve_disabled_
     let restored = IslandLife::restore(canon(), serde_json::from_str(&json).unwrap()).unwrap();
     assert_eq!(restored.state_digest(), digest);
 }
+
+#[test]
+fn slice_13_diurnal_wind_and_energy_ledger_preserve_disabled_digest() {
+    use mk_engine::regional::energy::EnergyStep;
+    use mk_engine::regional::weather::DiurnalWindConfig;
+
+    let baseline = small_island();
+    let baseline_digest = baseline.state_digest();
+
+    let mut life = small_island();
+    assert!(life.diurnal_wind.is_none());
+    assert_eq!(life.state_digest(), baseline_digest);
+
+    life.enable_diurnal_winds(DiurnalWindConfig::default());
+    assert_ne!(life.state_digest(), baseline_digest);
+
+    life.advance(3_600).unwrap();
+    let digest = life.state_digest();
+    let json = serde_json::to_string(&life.snapshot()).unwrap();
+    let restored = IslandLife::restore(canon(), serde_json::from_str(&json).unwrap()).unwrap();
+    assert_eq!(restored.state_digest(), digest);
+
+    let step = EnergyStep {
+        demand_kwh: 5.0,
+        hydro_used_kwh: 3.0,
+        hydro_dumped_kwh: 1.0,
+        line_loss_kwh: 0.2,
+        solar_used_kwh: 2.0,
+        solar_curtailed_kwh: 0.5,
+        battery_discharged_kwh: 0.0,
+        generator_kwh: 0.0,
+        fuel_burned_litres: 0.0,
+        unmet_kwh: 0.0,
+    };
+    let ledger = life.audit_energy_step(2.5, &step, 3_600.0).unwrap();
+    assert!(ledger.total_residual_j().abs() < 1e-6);
+}

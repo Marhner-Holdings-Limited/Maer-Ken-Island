@@ -400,6 +400,9 @@ pub struct IslandLifeSnapshot {
     /// Opt-in hydro plant wear/overhaul/flood states matching `energy.hydro`.
     #[serde(default)]
     pub hydro_plant_states: Vec<super::industry::hydro::HydroPlantState>,
+    /// Opt-in D3 diurnal sea/land breeze and katabatic wind configuration.
+    #[serde(default)]
+    pub diurnal_wind: Option<super::weather::DiurnalWindConfig>,
 }
 
 pub struct IslandLife {
@@ -545,6 +548,8 @@ pub struct IslandLife {
     pub staff_cottages: Vec<super::estate_layout::StaffCottage>,
     /// Opt-in hydro plant wear/overhaul/flood states matching `energy.hydro`.
     pub hydro_plant_states: Vec<super::industry::hydro::HydroPlantState>,
+    /// Opt-in D3 diurnal sea/land breeze and katabatic wind configuration.
+    pub diurnal_wind: Option<super::weather::DiurnalWindConfig>,
     /// Sourced prices, loaded with the books.
     tariffs: Option<Tariffs>,
     topology: GridTopology,
@@ -883,6 +888,7 @@ impl IslandLife {
             soil_nutrients: None,
             staff_cottages: Vec::new(),
             hydro_plant_states: Vec::new(),
+            diurnal_wind: None,
             tariffs: None,
             topology,
             spin_up,
@@ -1004,6 +1010,7 @@ impl IslandLife {
             soil_nutrients: self.soil_nutrients.clone(),
             staff_cottages: self.staff_cottages.clone(),
             hydro_plant_states: self.hydro_plant_states.clone(),
+            diurnal_wind: self.diurnal_wind,
         }
     }
 
@@ -1184,6 +1191,7 @@ impl IslandLife {
             soil_nutrients: snapshot.soil_nutrients,
             staff_cottages: snapshot.staff_cottages,
             hydro_plant_states: snapshot.hydro_plant_states,
+            diurnal_wind: snapshot.diurnal_wind,
             tariffs: None,
             topology,
             spin_up: None,
@@ -1501,6 +1509,30 @@ impl IslandLife {
                 self.scenario.cadences.weather_ocean_seconds,
             )
             .map_err(IslandLifeError::Physical)?;
+        if let Some(cfg) = self.diurnal_wind {
+            let elev = self.physical.elevation_coarse_m().clone();
+            let temp = self.physical.climate.surface_temperature.clone();
+            let (mut sum_t, mut count) = (0.0, 0usize);
+            for (z, t) in elev.data().iter().zip(temp.data().iter()) {
+                if *z > 0.0 && t.is_finite() {
+                    sum_t += *t;
+                    count += 1;
+                }
+            }
+            let ambient_land_temp_k = if count > 0 {
+                sum_t / count as f64
+            } else {
+                288.0
+            };
+            super::weather::apply_diurnal_breeze_and_katabatic_winds(
+                &mut self.physical.weather,
+                &temp,
+                &elev,
+                &self.domain,
+                ambient_land_temp_k,
+                &cfg,
+            );
+        }
         let size = self.domain.cell_size_m(DomainLevel::Medium);
         let coarse = self.domain.cell_size_m(DomainLevel::Coarse);
         let (row, col) = self.placed.location;
@@ -3295,6 +3327,48 @@ impl IslandLife {
             .collect();
     }
 
+    /// Opt into D3 diurnal sea/land breezes and katabatic slope winds during
+    /// hourly weather updates.
+    pub fn enable_diurnal_winds(&mut self, config: super::weather::DiurnalWindConfig) {
+        self.diurnal_wind = Some(config);
+    }
+
+    /// Build and audit a per-module D29 [`EnergyLedger`] for one [`EnergyStep`]
+    /// over `dt_s` seconds at `solar_kw`.
+    pub fn audit_energy_step(
+        &self,
+        solar_kw: f64,
+        step: &super::energy::EnergyStep,
+        dt_s: f64,
+    ) -> Result<super::energy::EnergyLedger, super::energy::EnergyAuditError> {
+        const J_PER_KWH: f64 = 3_600_000.0;
+        let mut ledger = super::energy::EnergyLedger::new();
+        let solar_in_j = solar_kw * dt_s * 1_000.0;
+        let solar_used_j = step.solar_used_kwh * J_PER_KWH;
+        let solar_curtailed_j = step.solar_curtailed_kwh * J_PER_KWH;
+        ledger.record("solar_array", solar_in_j, solar_used_j, solar_curtailed_j)?;
+
+        let hydro_used_j = step.hydro_used_kwh * J_PER_KWH;
+        let hydro_dumped_j = step.hydro_dumped_kwh * J_PER_KWH;
+        let line_loss_j = step.line_loss_kwh * J_PER_KWH;
+        ledger.record(
+            "hydro_plant",
+            hydro_used_j + hydro_dumped_j + line_loss_j,
+            hydro_used_j + line_loss_j,
+            hydro_dumped_j,
+        )?;
+
+        let bus_in_j = (step.solar_used_kwh
+            + step.hydro_used_kwh
+            + step.battery_discharged_kwh
+            + step.generator_kwh)
+            * J_PER_KWH;
+        let served_j = (step.demand_kwh - step.unmet_kwh) * J_PER_KWH;
+        ledger.record("estate_bus", bus_in_j, served_j, bus_in_j - served_j)?;
+        ledger.audit(1.0)?;
+        Ok(ledger)
+    }
+
     fn wood_burner_step(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
         let Some(burner) = self.wood_burner.as_ref() else {
             return Ok(());
@@ -4713,6 +4787,9 @@ impl IslandLife {
         }
         if !self.hydro_plant_states.is_empty() {
             h.update(canonical(&self.hydro_plant_states).as_bytes());
+        }
+        if let Some(diurnal_wind) = &self.diurnal_wind {
+            h.update(canonical(diurnal_wind).as_bytes());
         }
         h.update(canonical(&self.sleep_seconds).as_bytes());
         h.update(&self.sim_time_s.to_le_bytes());
