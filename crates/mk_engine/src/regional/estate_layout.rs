@@ -838,3 +838,222 @@ pub fn layout_estate(
         yard,
     })
 }
+
+/// Specification for one detached 2–3 bedroom estate staff cottage
+/// (owner rule 2026-10-13: staff never live in the founders' house).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StaffCottageSpec {
+    /// Display label for the cottage (e.g. `"Supervisor's Cottage"`).
+    pub label: String,
+    /// Staff / household member ids who sleep in this cottage.
+    /// Each gets a room labeled `"<id>'s Bedroom"`.
+    pub occupant_ids: Vec<String>,
+    /// Number of bedrooms in the cottage (must be 2 or 3).
+    pub bedrooms: u8,
+}
+
+/// A detached 2–3 bedroom staff cottage placed on buildable estate ground
+/// clear of the founders' house and existing buildings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StaffCottage {
+    pub building_id: u64,
+    pub label: String,
+    pub bedrooms: u8,
+    pub rect_m: Rect,
+    pub hall_space: SpaceId,
+    pub bedroom_spaces: Vec<SpaceId>,
+    pub spaces: Vec<SpaceId>,
+}
+
+fn cottage_plan(spec: &StaffCottageSpec, building_id: u64) -> Result<Plan, EstateLayoutError> {
+    if !(2..=3).contains(&spec.bedrooms) {
+        return Err(EstateLayoutError::InvalidProperty(format!(
+            "staff cottage '{}' must have 2 or 3 bedrooms, got {}",
+            spec.label, spec.bedrooms
+        )));
+    }
+    if spec.occupant_ids.len() > spec.bedrooms as usize {
+        return Err(EstateLayoutError::InvalidProperty(format!(
+            "staff cottage '{}' has {} occupants for {} bedrooms",
+            spec.label,
+            spec.occupant_ids.len(),
+            spec.bedrooms
+        )));
+    }
+
+    let mut rooms: Vec<String> = Vec::with_capacity(spec.bedrooms as usize + 1);
+    for i in 0..spec.bedrooms as usize {
+        if let Some(id) = spec.occupant_ids.get(i) {
+            rooms.push(format!("{id}'s Bedroom"));
+        } else {
+            rooms.push(format!("{} Bedroom {}", spec.label, i + 1));
+        }
+    }
+    rooms.push(format!("{} Living", spec.label));
+
+    let per_row = rooms.len().div_ceil(2);
+    let width = per_row as f64 * ROOM_WIDTH_M;
+    let depth = 2.0 * ROOM_DEPTH_M + HALL_DEPTH_M;
+    let mut spaces = vec![(
+        format!("{} Hall", spec.label),
+        building_id,
+        SpaceKind::Zone,
+        Rect::new(0.0, ROOM_DEPTH_M, width, HALL_DEPTH_M),
+    )];
+    let mut doors = vec![(None, Some(0), (0.0, ROOM_DEPTH_M + 0.5 * HALL_DEPTH_M))];
+    for (i, label) in rooms.into_iter().enumerate() {
+        let (slot, north) = (i % per_row, i >= per_row);
+        let x0 = slot as f64 * ROOM_WIDTH_M;
+        let y0 = if north {
+            ROOM_DEPTH_M + HALL_DEPTH_M
+        } else {
+            0.0
+        };
+        spaces.push((
+            label,
+            building_id,
+            SpaceKind::Room,
+            Rect::new(x0, y0, ROOM_WIDTH_M, ROOM_DEPTH_M),
+        ));
+        let door_y = if north { y0 } else { y0 + ROOM_DEPTH_M };
+        doors.push((
+            Some(spaces.len() - 1),
+            Some(0),
+            (x0 + 0.5 * ROOM_WIDTH_M, door_y),
+        ));
+    }
+
+    Ok(Plan {
+        building_id,
+        kind: PropertyBuildingKind::House,
+        width,
+        depth,
+        spaces,
+        doors,
+    })
+}
+
+/// Place detached 2–3 bedroom staff cottages on buildable ground clear of the
+/// founders' house, existing buildings, and each other.
+///
+/// Cottage spaces and doors are appended to `layout` so `is_house_space`,
+/// `spaces_outside_house`, `space_at`, and `route` work uniformly, while
+/// `layout_estate` itself remains unchanged.
+pub fn place_staff_cottages(
+    layout: &mut EstateLayout,
+    physical: &RegionalPhysicalState,
+    domain: &IslandDomain,
+    specs: &[StaffCottageSpec],
+) -> Result<Vec<StaffCottage>, EstateLayoutError> {
+    if specs.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let next_building_id_base = layout
+        .buildings
+        .iter()
+        .map(|b| b.building_id)
+        .chain(layout.spaces.iter().map(|s| s.building_id))
+        .max()
+        .unwrap_or(0)
+        + 1;
+
+    let mut plans = Vec::with_capacity(specs.len());
+    for (i, spec) in specs.iter().enumerate() {
+        plans.push(cottage_plan(spec, next_building_id_base + i as u64)?);
+    }
+
+    let ok = buildable_cells(physical, domain, &layout.patch, &layout.terrain_m);
+    let unbuildable = Unbuildable::new(&ok, layout.patch.rows, layout.patch.cols);
+
+    // Anchor search around the founders' house (or yard centre) so cottages sit
+    // on the estate near the rest of the buildings.
+    let anchor = layout
+        .buildings
+        .iter()
+        .find(|b| b.kind == PropertyBuildingKind::House)
+        .map(|b| b.rect_m)
+        .unwrap_or(layout.yard);
+    let (ax, ay) = (0.5 * (anchor.x0 + anchor.x1), 0.5 * (anchor.y0 + anchor.y1));
+
+    let mut occupied: Vec<Rect> = layout.buildings.iter().map(|b| b.rect_m).collect();
+    for s in &layout.spaces {
+        if !occupied.iter().any(|r| r.contains_rect(&s.rect_m)) {
+            occupied.push(s.rect_m);
+        }
+    }
+
+    // Resolve all placements before mutating `layout` so errors are atomic.
+    let mut placements: Vec<(f64, f64)> = Vec::with_capacity(plans.len());
+    for plan in &plans {
+        let mut best: Option<(f64, f64, f64)> = None;
+        for r in 0..layout.patch.rows {
+            let oy = layout.patch.origin_y_m + r as f64 * layout.patch.cell_size_m;
+            for c in 0..layout.patch.cols {
+                let ox = layout.patch.origin_x_m + c as f64 * layout.patch.cell_size_m;
+                let distance = (ox + 0.5 * plan.width - ax).hypot(oy + 0.5 * plan.depth - ay);
+                if best.is_some_and(|(d, _, _)| distance >= d) {
+                    continue;
+                }
+                let candidate = Rect::new(ox, oy, plan.width, plan.depth);
+                if !unbuildable.rect_is_clear(&layout.patch, &candidate.expanded(SITE_MARGIN_M)) {
+                    continue;
+                }
+                if occupied
+                    .iter()
+                    .any(|occ| occ.expanded(BUILDING_GAP_M).intersects(&candidate))
+                {
+                    continue;
+                }
+                best = Some((distance, ox, oy));
+            }
+        }
+        let (_, ox, oy) = best.ok_or(EstateLayoutError::NoBuildableSite)?;
+        occupied.push(Rect::new(ox, oy, plan.width, plan.depth));
+        placements.push((ox, oy));
+    }
+
+    let mut cottages = Vec::with_capacity(plans.len());
+    for ((spec, plan), (dx, dy)) in specs.iter().zip(plans.iter()).zip(placements.into_iter()) {
+        let first = layout.spaces.len() as u32;
+        let mut space_ids = Vec::with_capacity(plan.spaces.len());
+        let mut bedroom_spaces = Vec::with_capacity(spec.bedrooms as usize);
+        for (j, (label, owner, kind, rect)) in plan.spaces.iter().enumerate() {
+            let id = SpaceId(first + j as u32);
+            layout.spaces.push(SpaceLayout {
+                id,
+                building_id: *owner,
+                label: label.clone(),
+                kind: *kind,
+                rect_m: rect.translated(dx, dy),
+            });
+            space_ids.push(id);
+            if (1..=spec.bedrooms as usize).contains(&j) {
+                bedroom_spaces.push(id);
+            }
+        }
+        let to_space = |k: Option<usize>| {
+            k.map_or(Space::Outdoors, |j| {
+                Space::Inside(SpaceId(first + j as u32))
+            })
+        };
+        for (a, b, (px, py)) in &plan.doors {
+            layout.doors.push(Door {
+                a: to_space(*a),
+                b: to_space(*b),
+                position_m: (dx + px, dy + py),
+            });
+        }
+        cottages.push(StaffCottage {
+            building_id: plan.building_id,
+            label: spec.label.clone(),
+            bedrooms: spec.bedrooms,
+            rect_m: Rect::new(dx, dy, plan.width, plan.depth),
+            hall_space: space_ids[0],
+            bedroom_spaces,
+            spaces: space_ids,
+        });
+    }
+
+    Ok(cottages)
+}

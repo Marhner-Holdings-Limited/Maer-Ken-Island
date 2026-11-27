@@ -6,8 +6,8 @@ use std::sync::{Arc, OnceLock};
 use mk_core::canon::CanonLocked;
 use mk_engine::organisms::property::{PropertyBuildingKind, StarterProperty};
 use mk_engine::regional::estate_layout::{
-    layout_estate, EstateLayout, EstateLayoutError, Space, SpaceKind, MAX_SLOPE,
-    MIN_BUILDABLE_ELEVATION_M,
+    layout_estate, place_staff_cottages, EstateLayout, EstateLayoutError, Space, SpaceKind,
+    StaffCottageSpec, MAX_SLOPE, MIN_BUILDABLE_ELEVATION_M,
 };
 use mk_engine::regional::physical::RegionalPhysicalState;
 use mk_island::{DomainLevel, IslandDomain, IslandProfile, LocalPatchSpec};
@@ -413,4 +413,235 @@ fn the_house_is_its_own_rooms_and_nothing_else_on_the_estate() {
         }
     }
     assert!(outside > 0, "somewhere on the estate is not the house");
+}
+
+#[test]
+fn staff_cottages_are_buildable_clear_of_house_and_buildings_routable_and_deterministic() {
+    let b = base();
+    let specs = vec![
+        StaffCottageSpec {
+            label: "Maid's Cottage".into(),
+            occupant_ids: vec!["maid".into()],
+            bedrooms: 2,
+        },
+        StaffCottageSpec {
+            label: "Supervisor's Cottage".into(),
+            occupant_ids: vec!["supervisor".into(), "supervisor_wife".into()],
+            bedrooms: 3,
+        },
+        StaffCottageSpec {
+            label: "Farm Hands' Cottage".into(),
+            occupant_ids: vec!["farm_hand_1".into(), "farm_hand_2".into()],
+            bedrooms: 2,
+        },
+    ];
+
+    let mut layout_a = b.layout.clone();
+    let cottages_a = place_staff_cottages(&mut layout_a, &b.physical, &b.domain, &specs).unwrap();
+
+    let mut layout_b = b.layout.clone();
+    let cottages_b = place_staff_cottages(&mut layout_b, &b.physical, &b.domain, &specs).unwrap();
+
+    // Deterministic placement and layout mutation.
+    assert_eq!(cottages_a, cottages_b);
+    assert_eq!(
+        serde_json::to_string(&layout_a).unwrap(),
+        serde_json::to_string(&layout_b).unwrap()
+    );
+    assert_eq!(cottages_a.len(), 3);
+
+    // Every cottage has 2-3 bedrooms labeled cleanly, is outside the house, and is routable.
+    for (spec, cottage) in specs.iter().zip(cottages_a.iter()) {
+        assert!((2..=3).contains(&cottage.bedrooms));
+        assert_eq!(cottage.bedroom_spaces.len(), spec.bedrooms as usize);
+        for id in &spec.occupant_ids {
+            let expected_label = format!("{id}'s Bedroom");
+            let room = layout_a
+                .spaces
+                .iter()
+                .find(|s| s.label == expected_label)
+                .expect("occupant bedroom exists");
+            assert!(cottage.bedroom_spaces.contains(&room.id));
+            assert!(!layout_a.is_house_space(room.id));
+        }
+        for &sid in &cottage.spaces {
+            assert!(
+                !layout_a.is_house_space(sid),
+                "cottage space {sid:?} must not be in the founders' house"
+            );
+            assert!(
+                layout_a
+                    .route(Space::Outdoors, Space::Inside(sid))
+                    .is_some(),
+                "cottage space {sid:?} must be routable from outdoors"
+            );
+            let space = layout_a.spaces.iter().find(|s| s.id == sid).unwrap();
+            assert!(cottage.rect_m.contains_rect(&space.rect_m));
+        }
+    }
+
+    // No overlap with existing estate buildings or between cottages.
+    for cottage in &cottages_a {
+        for building in &layout_a.buildings {
+            assert!(
+                !cottage.rect_m.intersects(&building.rect_m),
+                "{} overlaps {:?}",
+                cottage.label,
+                building.kind
+            );
+        }
+    }
+    for (i, c1) in cottages_a.iter().enumerate() {
+        for c2 in &cottages_a[i + 1..] {
+            assert!(
+                !c1.rect_m.intersects(&c2.rect_m),
+                "{} overlaps {}",
+                c1.label,
+                c2.label
+            );
+        }
+    }
+
+    // Every cottage stands on buildable ground (dry land, within slope limit).
+    let patch = &layout_a.patch;
+    for cottage in &cottages_a {
+        for r in 0..patch.rows {
+            for c in 0..patch.cols {
+                let (x, y) = patch.cell_center_m(r, c);
+                if !cottage.rect_m.contains(x, y) {
+                    continue;
+                }
+                let h = *layout_a.terrain_m.get(r, c);
+                assert!(h >= MIN_BUILDABLE_ELEVATION_M, "{} on {h} m", cottage.label);
+                for (dr, dc) in [(0i64, 1i64), (1, 0)] {
+                    let (nr, nc) = (r as i64 + dr, c as i64 + dc);
+                    if (nr as usize) < patch.rows && (nc as usize) < patch.cols {
+                        let slope = (layout_a.terrain_m.get(nr as usize, nc as usize) - h).abs()
+                            / patch.cell_size_m;
+                        assert!(
+                            slope <= MAX_SLOPE + 1e-12,
+                            "{} slope {slope}",
+                            cottage.label
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn staff_cottages_avoid_rivers_and_reject_invalid_bedroom_counts() {
+    use mk_engine::regional::ecology::river_width_m;
+    use mk_engine::regional::estate_layout::ESPLANADE_RESERVE_M;
+    use mk_engine::regional::hydrology::{discharge_m3_s, RIVER_MIN_DISCHARGE_M3_S};
+
+    let b = base();
+    // Invalid bedroom counts (1 or 4) and too many occupants are rejected atomically.
+    let mut layout = b.layout.clone();
+    let orig_spaces = layout.spaces.len();
+    let orig_doors = layout.doors.len();
+    assert!(matches!(
+        place_staff_cottages(
+            &mut layout,
+            &b.physical,
+            &b.domain,
+            &[StaffCottageSpec {
+                label: "Too Small".into(),
+                occupant_ids: vec!["a".into()],
+                bedrooms: 1,
+            }],
+        ),
+        Err(EstateLayoutError::InvalidProperty(_))
+    ));
+    assert!(matches!(
+        place_staff_cottages(
+            &mut layout,
+            &b.physical,
+            &b.domain,
+            &[StaffCottageSpec {
+                label: "Too Big".into(),
+                occupant_ids: vec!["a".into()],
+                bedrooms: 4,
+            }],
+        ),
+        Err(EstateLayoutError::InvalidProperty(_))
+    ));
+    assert_eq!(layout.spaces.len(), orig_spaces);
+    assert_eq!(layout.doors.len(), orig_doors);
+
+    // On a river-crossed lowland patch, placed cottages stay out of the river's channel+esplanade.
+    let size = b.domain.cell_size_m(M);
+    let elev = &b.physical.geophysics.elevation_m;
+    let (rows, cols) = (b.domain.rows(M), b.domain.cols(M));
+    let mut checked = 0;
+    for (r, c) in (3..rows - 3)
+        .step_by(4)
+        .flat_map(|r| (3..cols - 3).step_by(4).map(move |c| (r, c)))
+    {
+        let h = *elev.get(r, c);
+        let q = discharge_m3_s(&b.physical.hydrology, &b.domain, r, c);
+        if !(5.0..300.0).contains(&h) || q < RIVER_MIN_DISCHARGE_M3_S {
+            continue;
+        }
+        let (x, y) = b.domain.cell_center_m(M, r, c);
+        let Some(patch) = patch_at(&b.domain, x, y) else {
+            continue;
+        };
+        let Ok(mut river_layout) = layout_estate(&b.property, &b.physical, &b.domain, &patch, SEED)
+        else {
+            continue;
+        };
+        let Ok(cottages) = place_staff_cottages(
+            &mut river_layout,
+            &b.physical,
+            &b.domain,
+            &[StaffCottageSpec {
+                label: "Riverbank Cottage".into(),
+                occupant_ids: vec!["kitchen_1".into()],
+                bedrooms: 2,
+            }],
+        ) else {
+            continue;
+        };
+        let mut by_cell: std::collections::BTreeMap<(usize, usize), Vec<f64>> =
+            std::collections::BTreeMap::new();
+        for pr in 0..patch.rows {
+            for pc in 0..patch.cols {
+                let (px, py) = patch.cell_center_m(pr, pc);
+                by_cell
+                    .entry(((py / size) as usize, (px / size) as usize))
+                    .or_default()
+                    .push(*river_layout.terrain_m.get(pr, pc));
+            }
+        }
+        for cottage in &cottages {
+            for pr in 0..patch.rows {
+                for pc in 0..patch.cols {
+                    let (px, py) = patch.cell_center_m(pr, pc);
+                    if !cottage.rect_m.contains(px, py) {
+                        continue;
+                    }
+                    let (mr, mc) = ((py / size) as usize, (px / size) as usize);
+                    let q = discharge_m3_s(&b.physical.hydrology, &b.domain, mr, mc);
+                    if q < RIVER_MIN_DISCHARGE_M3_S {
+                        continue;
+                    }
+                    let mut heights = by_cell[&(mr, mc)].clone();
+                    heights.sort_by(f64::total_cmp);
+                    let share = ((river_width_m(q) + 2.0 * ESPLANADE_RESERVE_M) / size).min(1.0);
+                    let taken = (heights.len() as f64 * share).ceil() as usize;
+                    let channel_top = heights[taken.saturating_sub(1).min(heights.len() - 1)];
+                    assert!(
+                        *river_layout.terrain_m.get(pr, pc) >= channel_top,
+                        "{} stands in a river's strip",
+                        cottage.label
+                    );
+                }
+            }
+        }
+        checked += 1;
+        break;
+    }
+    assert!(checked > 0, "checked at least one river-crossed patch");
 }
