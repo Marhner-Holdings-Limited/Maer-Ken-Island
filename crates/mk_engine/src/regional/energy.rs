@@ -1049,4 +1049,96 @@ mod lighting_tests {
         let old: EstateEnergy = serde_json::from_value(json).unwrap();
         assert!(old.lighting.is_empty());
     }
+
+    #[test]
+    fn energy_ledger_audits_per_module_conservation() {
+        let mut ledger = EnergyLedger::new();
+        ledger
+            .record("solar_array", 10_000.0, 1_800.0, 8_200.0)
+            .unwrap();
+        ledger
+            .record("hydro_plant", 50_000.0, 40_000.0, 10_000.0)
+            .unwrap();
+        ledger.audit(1e-6).unwrap();
+
+        ledger.record("leaky_module", 1_000.0, 500.0, 0.0).unwrap();
+        assert!(ledger.audit(1e-6).is_err());
+    }
+}
+
+/// One module's energy balance entry in Joules (D29):
+/// `input_j == output_j + stored_delta_j` within tolerance.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EnergyAuditEntry {
+    pub module: String,
+    pub input_j: f64,
+    pub output_j: f64,
+    pub stored_delta_j: f64,
+}
+
+impl EnergyAuditEntry {
+    pub fn residual_j(&self) -> f64 {
+        self.input_j - self.output_j - self.stored_delta_j
+    }
+}
+
+/// Errors returned by [`EnergyLedger::record`] or [`EnergyLedger::audit`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum EnergyAuditError {
+    NonFinite { module: String },
+    Imbalance { module: String, residual_j: f64 },
+}
+
+/// Per-module energy conservation ledger (D29).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct EnergyLedger {
+    entries: Vec<EnergyAuditEntry>,
+}
+
+impl EnergyLedger {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn record(
+        &mut self,
+        module: impl Into<String>,
+        input_j: f64,
+        output_j: f64,
+        stored_delta_j: f64,
+    ) -> Result<(), EnergyAuditError> {
+        let module = module.into();
+        if !input_j.is_finite() || !output_j.is_finite() || !stored_delta_j.is_finite() {
+            return Err(EnergyAuditError::NonFinite { module });
+        }
+        self.entries.push(EnergyAuditEntry {
+            module,
+            input_j,
+            output_j,
+            stored_delta_j,
+        });
+        Ok(())
+    }
+
+    pub fn entries(&self) -> &[EnergyAuditEntry] {
+        &self.entries
+    }
+
+    pub fn total_residual_j(&self) -> f64 {
+        self.entries.iter().map(EnergyAuditEntry::residual_j).sum()
+    }
+
+    pub fn audit(&self, tolerance_j: f64) -> Result<(), EnergyAuditError> {
+        let tol = tolerance_j.abs();
+        for entry in &self.entries {
+            let residual_j = entry.residual_j();
+            if !residual_j.is_finite() || residual_j.abs() > tol {
+                return Err(EnergyAuditError::Imbalance {
+                    module: entry.module.clone(),
+                    residual_j,
+                });
+            }
+        }
+        Ok(())
+    }
 }
