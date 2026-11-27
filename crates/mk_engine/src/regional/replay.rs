@@ -332,6 +332,11 @@ impl IslandReplayLog {
             ));
         }
 
+        if let Err(error) = file.sync_all() {
+            drop(file);
+            std::fs::remove_file(&temp).ok();
+            return Err(IslandReplayError::Io(path.display().to_string(), error));
+        }
         drop(file);
         if let Err(error) = std::fs::rename(&temp, path) {
             std::fs::remove_file(&temp).ok();

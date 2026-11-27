@@ -237,3 +237,36 @@ Remaining: complete all required jobs, review the exact-head test result, then m
 ## Latest replay work — 7 November 2026
 
 PR #123 now preserves imported replay sequence identifiers as well as allocating live per-tick sequences in O(log distinct ticks). Replay accepts sparse strictly increasing identifiers, rejects backwards identifiers before mutation, and returns a replay log with the original identifiers intact. Regression: `replay_preserves_sparse_recorded_sequence_numbers`. See `docs/handoff/REPLAY_RECORD_SEQUENCE_MONOTONIC_20261107.md`. The latest source/test commits require fresh exact-head CI; do not merge until all required jobs pass.
+
+## 2026-11-23 snapshot temporary-file durability
+- Commit `74c392d` replaces clobber-prone process-ID temp writes with exclusive creation, collision retries, sync and failure cleanup; adds collision regression.
+- `rustfmt` and `git diff --check` passed. Targeted offline Cargo test submitted; collect its final result before claiming pass.
+- Next: confirm targeted test, replay hash suite, exact-head CI, and upstream reconciliation. No push/PR/deployment.
+
+
+## 2026-11-23 Snapshot directory durability iteration
+- Commit `6f1d00d`: after snapshot atomic rename, fsync the parent directory on Unix and surface sync errors; preserves exclusive temporary-file behavior.
+- Verified: `cargo fmt --all -- --check` and `git diff --check` passed. Runtime Cargo tests not completed due to previous host resource/timeouts; no replay-hash pass claimed.
+- Next: run constrained isolated Cargo snapshot and replay tests with sufficient memory; add power-loss/fault-injection coverage and inspect CI/PRs and architecture records. No push/PR/deployment.
+
+## 2026-11-23 verification slice
+- Engineering commits 04c62a7 and formatting follow-up: test all 16 snapshot temporary names occupied without clobbering files.
+- Verified git diff --check and pinned rustfmt --check; Cargo tests not passed due to resource pressure.
+- Next: run targeted Cargo test and replay-hash tests with adequate memory.
+
+## 2026-11-23 follow-up
+- Code: b293750; regression: 795c24b covers Unix non-UTF8 snapshot filenames.
+- Verified: cargo fmt --all -- --check and git diff --check. Cargo test job d4af3732fc5c941e096255c45a5d315f timed out (-9), no pass claimed.
+- Next: run mk_engine snapshot tests on runner with free memory/swap, then deterministic replay-hash tests.
+
+### 2026-11-23 18:49 NZDT iteration
+- Commit `8d73772`: add digest corruption regression to snapshot loader.
+- Verified: `cargo fmt --all` and `git diff --check` passed; clean tree after commit.
+- Targeted offline Cargo test launched but result not yet verified; check /tmp/maer-snapshot-test-20261123.log and process 3737582 on kubuntux.
+- Next: collect test result, fix build-resource bottleneck, run replay-hash equality and full suite, review CI/PRs.
+- No push/PR/deployment.
+
+### 2026-11-23 19:43 NZDT
+- Commit `e2109e3`: regression for digest-short snapshot rejection.
+- Verified `git diff --check`, `cargo fmt --all -- --check`. Targeted offline Cargo test timed out after 12 seconds during compilation (exit 124); no runtime pass claimed.
+- Next: use sufficiently resourced runner for snapshot and replay-hash suites, then reconcile CI and PRs. No push/PR/deployment.

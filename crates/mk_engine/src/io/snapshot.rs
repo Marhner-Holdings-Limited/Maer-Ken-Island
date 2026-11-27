@@ -1,5 +1,7 @@
 use crate::world_integration::{WorldState, WORLD_STATE_SNAPSHOT_SCHEMA_VERSION};
 use serde::{Deserialize, Serialize};
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::Path;
 
 #[derive(Debug)]
@@ -63,6 +65,14 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
             state.snapshot_schema_version, WORLD_STATE_SNAPSHOT_SCHEMA_VERSION
         )));
     }
+    // Refuse to persist a world whose physical canon is invalid or whose
+    // cached derived identity no longer matches its source parameters.
+    mk_core::canon::validator::validate_canon(&state.canon).map_err(SnapshotError::InvalidCanon)?;
+    if state.canon_derived.canon_digest
+        != mk_core::canon::CanonDerived::from(&state.canon).canon_digest
+    {
+        return Err(SnapshotError::CanonMismatch);
+    }
     let state_bytes =
         serde_json::to_vec(state).map_err(|e| SnapshotError::SerializeError(e.to_string()))?;
 
@@ -72,15 +82,58 @@ pub fn save_snapshot(state: &WorldState, path: &Path) -> Result<(), SnapshotErro
     out.extend_from_slice(digest.as_bytes());
     out.extend_from_slice(&state_bytes);
 
-    let temp_path = path.with_file_name(format!(
-        ".{}.tmp-{}",
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("snapshot"),
-        std::process::id()
-    ));
-    std::fs::write(&temp_path, out).map_err(|e| SnapshotError::FileError(e.to_string()))?;
-    std::fs::rename(&temp_path, path).map_err(|e| SnapshotError::FileError(e.to_string()))?;
+    // Exclusive creation prevents concurrent writers from clobbering one another's
+    // temporary snapshots. Never overwrite an existing temporary file.
+    let mut temporary = None;
+    for attempt in 0..16u32 {
+        // Preserve non-UTF8 filename bytes rather than collapsing distinct
+        // snapshot names to the same fallback temporary-file prefix.
+        let mut temp_name = std::ffi::OsString::from(".");
+        temp_name.push(
+            path.file_name()
+                .unwrap_or_else(|| std::ffi::OsStr::new("snapshot")),
+        );
+        temp_name.push(format!(".tmp-{}-{attempt}", std::process::id()));
+        let candidate = path.with_file_name(temp_name);
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => {
+                temporary = Some((candidate, file));
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(SnapshotError::FileError(error.to_string())),
+        }
+    }
+    let (temp_path, mut file) = temporary.ok_or_else(|| {
+        SnapshotError::FileError("all snapshot temporary names are occupied".to_string())
+    })?;
+    let result = file.write_all(&out).and_then(|_| file.sync_all());
+    drop(file);
+    if let Err(error) = result {
+        std::fs::remove_file(&temp_path).ok();
+        return Err(SnapshotError::FileError(error.to_string()));
+    }
+    if let Err(error) = std::fs::rename(&temp_path, path) {
+        std::fs::remove_file(&temp_path).ok();
+        return Err(SnapshotError::FileError(error.to_string()));
+    }
+
+    // Persist the directory entry as well as the file contents. A successful
+    // rename alone does not guarantee the new name survives sudden power loss.
+    #[cfg(unix)]
+    {
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        std::fs::File::open(parent)
+            .and_then(|directory| directory.sync_all())
+            .map_err(|error| SnapshotError::FileError(error.to_string()))?;
+    }
 
     Ok(())
 }
@@ -151,6 +204,126 @@ mod tests {
 
     fn test_world() -> WorldState {
         WorldState::new(Arc::new(CanonLocked::default()), [7u8; 32])
+    }
+
+    #[test]
+    fn save_rejects_mismatched_canon_without_creating_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("invalid-canon.bin");
+        let mut world = test_world();
+        world.canon_derived = Arc::new(mk_core::canon::CanonDerived::from(&CanonLocked::default()));
+        // A digest mismatch must be detected even if the cached derived state
+        // was replaced with an otherwise valid but unrelated identity.
+        let mut derived = (*world.canon_derived).clone();
+        derived.canon_digest = [0u8; 32];
+        world.canon_derived = Arc::new(derived);
+        assert!(matches!(
+            save_snapshot(&world, &path),
+            Err(SnapshotError::CanonMismatch)
+        ));
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn invalid_canon_does_not_replace_existing_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("existing.bin");
+        let valid = test_world();
+        save_snapshot(&valid, &path).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let mut invalid = test_world();
+        let mut derived = (*invalid.canon_derived).clone();
+        derived.canon_digest = [0u8; 32];
+        invalid.canon_derived = Arc::new(derived);
+        assert!(matches!(
+            save_snapshot(&invalid, &path),
+            Err(SnapshotError::CanonMismatch)
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert_eq!(load_snapshot(&path).unwrap().1.tick, valid.tick);
+    }
+
+    #[test]
+    fn truncated_snapshot_digest_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truncated.bin");
+        std::fs::write(&path, [0u8; DIGEST_LEN - 1]).unwrap();
+        assert!(matches!(
+            load_snapshot(&path),
+            Err(SnapshotError::HashError)
+        ));
+    }
+
+    #[test]
+    fn corrupted_snapshot_payload_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("corrupted.bin");
+        save_snapshot(&test_world(), &path).unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 1;
+        std::fs::write(&path, bytes).unwrap();
+        assert!(matches!(
+            load_snapshot(&path),
+            Err(SnapshotError::HashError)
+        ));
+    }
+
+    #[test]
+    fn occupied_temporary_snapshot_is_preserved() {
+        let dir =
+            std::env::temp_dir().join(format!("mk_snapshot_temp_collision_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.bin");
+        let occupied = dir.join(format!(".state.bin.tmp-{}-0", std::process::id()));
+        std::fs::write(&occupied, b"existing temporary data").unwrap();
+        save_snapshot(&test_world(), &path).unwrap();
+        assert_eq!(
+            std::fs::read(&occupied).unwrap(),
+            b"existing temporary data"
+        );
+        load_snapshot(&path).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn exhausted_temporary_names_do_not_replace_existing_snapshot() {
+        let dir = std::env::temp_dir().join(format!(
+            "mk_snapshot_exhausted_names_{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.bin");
+        std::fs::write(&path, b"existing snapshot").unwrap();
+        for attempt in 0..16 {
+            let occupied = dir.join(format!(".state.bin.tmp-{}-{attempt}", std::process::id()));
+            std::fs::write(occupied, b"reserved").unwrap();
+        }
+        assert!(matches!(
+            save_snapshot(&test_world(), &path),
+            Err(SnapshotError::FileError(_))
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), b"existing snapshot");
+        for attempt in 0..16 {
+            let occupied = dir.join(format!(".state.bin.tmp-{}-{attempt}", std::process::id()));
+            assert_eq!(std::fs::read(occupied).unwrap(), b"reserved");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_utf8_snapshot_filename_round_trips() {
+        use std::os::unix::ffi::OsStringExt;
+
+        let dir = std::env::temp_dir().join(format!("mk_snapshot_non_utf8_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = std::ffi::OsString::from_vec(b"state_\xff.bin".to_vec());
+        let path = dir.join(name);
+        save_snapshot(&test_world(), &path).unwrap();
+        let (_, loaded) = load_snapshot(&path).unwrap();
+        assert_eq!(loaded.tick, test_world().tick);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
