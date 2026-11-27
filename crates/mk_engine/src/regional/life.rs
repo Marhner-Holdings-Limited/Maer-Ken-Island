@@ -3358,10 +3358,32 @@ impl IslandLife {
     }
 
     /// The month's money, once a month has ended: loan instalments, each
-    /// business's close and dividends, and the money audit.
+    /// business's close and dividends, and the money audit. When fortnightly
+    /// payroll is enabled, also runs due payrolls and writes payslips to
+    /// attached human folders.
     fn economy_step(&mut self) -> Result<(), IslandLifeError> {
         let now_s = self.sim_time_s;
-        if let Some(economy) = self.money.as_mut() {
+        let has_payroll = self
+            .money
+            .as_ref()
+            .is_some_and(|e| e.next_payroll_s.is_some());
+        if has_payroll {
+            let pay = PayReference::from_reference(self.labour.library()).map_err(|e| {
+                IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
+            })?;
+            let slips = {
+                let economy = self.money.as_mut().expect("checked above");
+                economy
+                    .advance_with_payroll(now_s, &pay)
+                    .map_err(IslandLifeError::Economy)?
+                    .0
+            };
+            if let Some(store) = self.human_store.as_mut() {
+                for slip in &slips {
+                    store.record_payslip(slip);
+                }
+            }
+        } else if let Some(economy) = self.money.as_mut() {
             economy.advance(now_s).map_err(IslandLifeError::Economy)?;
         }
         Ok(())
