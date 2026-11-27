@@ -394,6 +394,12 @@ pub struct IslandLifeSnapshot {
     /// Opt-in D31 soil-nutrient limitation baseline.
     #[serde(default)]
     pub soil_nutrients: Option<super::soil::SoilNutrientState>,
+    /// Opt-in detached staff cottages placed on the estate.
+    #[serde(default)]
+    pub staff_cottages: Vec<super::estate_layout::StaffCottage>,
+    /// Opt-in hydro plant wear/overhaul/flood states matching `energy.hydro`.
+    #[serde(default)]
+    pub hydro_plant_states: Vec<super::industry::hydro::HydroPlantState>,
 }
 
 pub struct IslandLife {
@@ -535,6 +541,10 @@ pub struct IslandLife {
     pub hot_water: Option<super::wood_burner::HotWaterCylinder>,
     /// Opt-in D31 soil-nutrient limitation baseline.
     pub soil_nutrients: Option<super::soil::SoilNutrientState>,
+    /// Opt-in detached staff cottages placed on the estate.
+    pub staff_cottages: Vec<super::estate_layout::StaffCottage>,
+    /// Opt-in hydro plant wear/overhaul/flood states matching `energy.hydro`.
+    pub hydro_plant_states: Vec<super::industry::hydro::HydroPlantState>,
     /// Sourced prices, loaded with the books.
     tariffs: Option<Tariffs>,
     topology: GridTopology,
@@ -871,6 +881,8 @@ impl IslandLife {
             inventories: BTreeMap::new(),
             hot_water: None,
             soil_nutrients: None,
+            staff_cottages: Vec::new(),
+            hydro_plant_states: Vec::new(),
             tariffs: None,
             topology,
             spin_up,
@@ -990,6 +1002,8 @@ impl IslandLife {
             inventories: self.inventories.clone(),
             hot_water: self.hot_water.clone(),
             soil_nutrients: self.soil_nutrients.clone(),
+            staff_cottages: self.staff_cottages.clone(),
+            hydro_plant_states: self.hydro_plant_states.clone(),
         }
     }
 
@@ -1168,6 +1182,8 @@ impl IslandLife {
             inventories: snapshot.inventories,
             hot_water: snapshot.hot_water,
             soil_nutrients: snapshot.soil_nutrients,
+            staff_cottages: snapshot.staff_cottages,
+            hydro_plant_states: snapshot.hydro_plant_states,
             tariffs: None,
             topology,
             spin_up: None,
@@ -1549,13 +1565,28 @@ impl IslandLife {
             .map_err(IslandLifeError::Labour)?;
         // Each plant runs on the river's present flow at its intake.
         let cols = self.domain.cols(DomainLevel::Medium);
-        for plant in &mut self.energy.hydro {
+        for (i, plant) in self.energy.hydro.iter_mut().enumerate() {
             let (r, c) = plant.site.intake_cell;
-            plant.river_m3_s = if r * cols + c < self.physical.hydrology.runoff.data().len() {
+            let river = if r * cols + c < self.physical.hydrology.runoff.data().len() {
                 super::hydrology::discharge_m3_s(&self.physical.hydrology, &self.domain, r, c)
             } else {
                 0.0
             };
+            if let Some(state) = self.hydro_plant_states.get_mut(i) {
+                state.step(
+                    dt_physical as f64 / 3_600.0,
+                    river,
+                    &plant.site.design,
+                    plant.site.environmental_flow_m3_s,
+                );
+                plant.river_m3_s = if state.intake_closed || !state.available {
+                    0.0
+                } else {
+                    river
+                };
+            } else {
+                plant.river_m3_s = river;
+            }
         }
         self.audited(|life, ledger| {
             life.energy.step(dt_physical as f64, solar_kw, ledger);
@@ -3228,6 +3259,42 @@ impl IslandLife {
         Ok(())
     }
 
+    /// Place detached staff cottages on the estate using `specs` and record
+    /// them on the island.
+    pub fn place_staff_cottages(
+        &mut self,
+        specs: &[super::estate_layout::StaffCottageSpec],
+    ) -> Result<(), IslandLifeError> {
+        let placed = super::estate_layout::place_staff_cottages(
+            &mut self.placed.layout,
+            &self.physical,
+            &self.domain,
+            specs,
+        )
+        .map_err(|e| IslandLifeError::MissingReference(format!("{e:?}")))?;
+        self.staff_cottages.extend(placed);
+        Ok(())
+    }
+
+    /// Opt into wear, overhaul, and flood-intake tracking for each hydro plant
+    /// currently installed on the island.
+    pub fn enable_hydro_plant_states(
+        &mut self,
+        overhaul_interval_hours: f64,
+        max_safe_flow_m3_s: f64,
+        max_wear_derating: f64,
+    ) {
+        self.hydro_plant_states = (0..self.energy.hydro.len())
+            .map(|_| {
+                super::industry::hydro::HydroPlantState::new(
+                    overhaul_interval_hours,
+                    max_safe_flow_m3_s,
+                    max_wear_derating,
+                )
+            })
+            .collect();
+    }
+
     fn wood_burner_step(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
         let Some(burner) = self.wood_burner.as_ref() else {
             return Ok(());
@@ -4208,7 +4275,11 @@ impl IslandLife {
     fn six_hourly(&mut self) -> Result<(), IslandLifeError> {
         let dt_ecology = self.scenario.cadences.hydrology_ecology_resource_seconds;
         let cell_area = self.domain.cell_area_m2(DomainLevel::Medium);
-        self.ecology.step_with_grazers(dt_ecology as f64, cell_area);
+        self.ecology.step_with_grazers_and_nutrients(
+            dt_ecology as f64,
+            cell_area,
+            self.soil_nutrients.as_ref(),
+        );
         self.vegetation.step(&self.ecology, dt_ecology);
         Ok(())
     }
@@ -4636,6 +4707,12 @@ impl IslandLife {
         }
         if let Some(soil_nutrients) = &self.soil_nutrients {
             h.update(canonical(soil_nutrients).as_bytes());
+        }
+        if !self.staff_cottages.is_empty() {
+            h.update(canonical(&self.staff_cottages).as_bytes());
+        }
+        if !self.hydro_plant_states.is_empty() {
+            h.update(canonical(&self.hydro_plant_states).as_bytes());
         }
         h.update(canonical(&self.sleep_seconds).as_bytes());
         h.update(&self.sim_time_s.to_le_bytes());

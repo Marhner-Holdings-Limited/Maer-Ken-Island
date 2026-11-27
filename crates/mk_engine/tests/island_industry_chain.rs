@@ -333,3 +333,37 @@ fn slice_9_hot_water_soil_nutrients_economy_and_job_choice_preserve_disabled_dig
     let restored = IslandLife::restore(canon(), serde_json::from_str(&json).unwrap()).unwrap();
     assert_eq!(restored.state_digest(), digest);
 }
+
+#[test]
+fn slice_10_hydro_states_staff_cottages_and_soil_nutrient_npp_preserve_disabled_digest() {
+    use mk_engine::regional::estate_layout::StaffCottageSpec;
+
+    let baseline = small_island();
+    let baseline_digest = baseline.state_digest();
+
+    let mut life = small_island();
+    assert!(life.staff_cottages.is_empty());
+    assert!(life.hydro_plant_states.is_empty());
+    assert_eq!(life.state_digest(), baseline_digest);
+
+    life.enable_soil_nutrients(0.1).unwrap();
+    life.enable_hydro_plant_states(10_000.0, 50.0, 0.25);
+    life.place_staff_cottages(&[StaffCottageSpec {
+        label: "Cottage 1".into(),
+        bedrooms: 2,
+        occupant_ids: vec!["worker-1".into()],
+    }])
+    .unwrap();
+    assert_eq!(life.staff_cottages.len(), 1);
+    assert_eq!(life.hydro_plant_states.len(), life.energy.hydro.len());
+    assert_ne!(life.state_digest(), baseline_digest);
+
+    // Advance 6 hours so both hourly hydro state stepping and 6-hourly
+    // soil-nutrient NPP coupling execute.
+    life.advance(21_600).unwrap();
+
+    let digest = life.state_digest();
+    let json = serde_json::to_string(&life.snapshot()).unwrap();
+    let restored = IslandLife::restore(canon(), serde_json::from_str(&json).unwrap()).unwrap();
+    assert_eq!(restored.state_digest(), digest);
+}
