@@ -1,5 +1,5 @@
 //! Local, transactional command journal. The trusted caller supplies actor IDs.
-use crate::{valid, Error, JobView, World};
+use crate::{valid, Error, JobView, ParcelView, PhysicalView, Position, Resource, World};
 use rand::{rngs::OsRng, RngCore};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -30,10 +30,45 @@ pub enum Command {
         employer: String,
         job: String,
     },
+    Move {
+        actor: String,
+        position: Position,
+    },
+    Harvest {
+        actor: String,
+        resource: Resource,
+        amount: u32,
+    },
+    GiveMaterial {
+        actor: String,
+        to: String,
+        resource: Resource,
+        amount: u32,
+    },
+    BuyLand {
+        actor: String,
+    },
+    Build {
+        actor: String,
+    },
 }
 impl Command {
     fn apply(&self, w: &mut World) -> Result<(), Error> {
         match self {
+            Self::Move { actor, position } => w.move_to(actor, *position),
+            Self::Harvest {
+                actor,
+                resource,
+                amount,
+            } => w.harvest(actor, *resource, *amount),
+            Self::GiveMaterial {
+                actor,
+                to,
+                resource,
+                amount,
+            } => w.give_material(actor, to, *resource, *amount),
+            Self::BuyLand { actor } => w.buy_land(actor),
+            Self::Build { actor } => w.build(actor),
             Self::Admit { owner, agent } => w.admit(owner, agent),
             Self::Transfer { from, to, amount } => w.transfer(from, to, *amount),
             Self::PostJob {
@@ -83,7 +118,7 @@ fn replay(db: &Connection, treasury: u64, starter: u64) -> Result<World, StoreEr
         let command: Command = serde_json::from_str(&row?)?;
         command.apply(&mut world).map_err(|_| StoreError::Corrupt)?;
     }
-    if !world.conserved() {
+    if !world.conserved() || !world.materials_conserved() {
         return Err(StoreError::Corrupt);
     }
     Ok(world)
@@ -148,7 +183,7 @@ impl Store {
             }
         } else {
             command.apply(&mut world).map_err(StoreError::Domain)?;
-            if !world.conserved() {
+            if !world.conserved() || !world.materials_conserved() {
                 return Err(StoreError::Corrupt);
             }
             tx.execute(
@@ -165,15 +200,57 @@ impl Store {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AgentAction {
-    Transfer { to: String, amount: u64 },
-    PostJob { job: String, reward: u64 },
-    ClaimJob { job: String },
-    SettleJob { job: String },
+    Transfer {
+        to: String,
+        amount: u64,
+    },
+    PostJob {
+        job: String,
+        reward: u64,
+    },
+    ClaimJob {
+        job: String,
+    },
+    SettleJob {
+        job: String,
+    },
+    Move {
+        position: Position,
+    },
+    Harvest {
+        resource: Resource,
+        amount: u32,
+    },
+    GiveMaterial {
+        to: String,
+        resource: Resource,
+        amount: u32,
+    },
+    BuyLand,
+    Build,
 }
 
 impl AgentAction {
     fn command(self, actor: String) -> Command {
         match self {
+            Self::Move { position } => Command::Move { actor, position },
+            Self::Harvest { resource, amount } => Command::Harvest {
+                actor,
+                resource,
+                amount,
+            },
+            Self::GiveMaterial {
+                to,
+                resource,
+                amount,
+            } => Command::GiveMaterial {
+                actor,
+                to,
+                resource,
+                amount,
+            },
+            Self::BuyLand => Command::BuyLand { actor },
+            Self::Build => Command::Build { actor },
             Self::Transfer { to, amount } => Command::Transfer {
                 from: actor,
                 to,
@@ -198,6 +275,8 @@ pub struct AgentView {
     pub agent: String,
     pub balance: u64,
     pub open_jobs: Vec<JobView>,
+    pub physical: PhysicalView,
+    pub parcels: Vec<ParcelView>,
 }
 
 fn authenticate(db: &Connection, token: &str) -> Result<String, StoreError> {
@@ -263,12 +342,16 @@ impl Store {
         let world = replay(&tx, self.treasury, self.starter)?;
         let balance = world.balance(&agent).ok_or(StoreError::Corrupt)?;
         let open_jobs = world.open_jobs();
+        let physical = world.physical_view(&agent).ok_or(StoreError::Corrupt)?;
+        let parcels = world.parcels();
         tx.commit()?;
         self.world = world;
         Ok(AgentView {
             agent,
             balance,
             open_jobs,
+            physical,
+            parcels,
         })
     }
 
@@ -303,7 +386,7 @@ impl Store {
             }
         } else {
             command.apply(&mut world).map_err(StoreError::Domain)?;
-            if !world.conserved() {
+            if !world.conserved() || !world.materials_conserved() {
                 return Err(StoreError::Corrupt);
             }
             tx.execute(

@@ -42,3 +42,11 @@ and a loopback-only HTTP gateway. Nine civilisation tests and a separate
 two-client HTTP integration test pass. See GATEWAY.md for the verified contract.
 The next work is actual island resource/position integration, physical work
 verification, bounded replay and public-facing security controls.
+
+## Physical prototype slice
+Implemented the 25-parcel deterministic settlement with movement, ownership,
+finite timber/stone, inventories, transfers and workshop construction.
+All physical actions are authenticated, journalled and replayed. Twelve crate
+tests and the two-client HTTP smoke test pass, including persistent construction.
+This is an isolated prototype, not yet the regional island runtime.
+See PHYSICAL_WORLD.md.

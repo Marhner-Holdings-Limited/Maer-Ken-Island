@@ -65,16 +65,35 @@ with tempfile.TemporaryDirectory() as tmp:
         assert act(a, "3", "transfer", **{"from":"bob","to":"alice","amount":1}) == 400
         assert req("/v1/me", a)[1]["balance"] == 700
         assert req("/v1/me", b)[1]["balance"] == 1300
+        forest = {"x":1,"y":0}
+        quarry = {"x":2,"y":0}
+        plot = {"x":2,"y":1}
+        assert act(a,"p1","move",position=forest) == 200
+        assert act(a,"p2","harvest",resource="timber",amount=10) == 200
+        assert act(b,"p1","move",position=forest) == 200
+        assert act(a,"p3","give_material",to="bob",resource="timber",amount=10) == 200
+        assert act(b,"p2","move",position=quarry) == 200
+        assert act(b,"p3","harvest",resource="stone",amount=5) == 200
+        assert act(b,"p4","move",position=plot) == 200
+        assert act(b,"p5","buy_land") == 200
+        assert act(b,"p6","build") == 200
+        assert act(b,"p6","build") == 200
+        view = req("/v1/me",b)[1]
+        assert view["balance"] == 1100
+        assert view["physical"]["inventory"] == {"timber":0,"stone":0}
+        assert any(p["position"] == plot and p["owner"] == "bob" and p["building"] == "workshop" for p in view["parcels"])
     finally:
         proc.terminate()
         proc.wait(timeout=5)
     proc = start()
     try:
-        assert req("/v1/me", b)[1]["balance"] == 1300
+        view = req("/v1/me",b)[1]
+        assert view["balance"] == 1100
+        assert any(p["owner"] == "bob" and p["building"] == "workshop" for p in view["parcels"])
         subprocess.check_call(base + ["revoke", "bob"], stdout=subprocess.DEVNULL)
         assert req("/v1/me", b)[0] == 401
         assert req("/v1/me", a)[0] == 200
     finally:
         proc.terminate()
         proc.wait(timeout=5)
-print("PASS: two authenticated HTTP clients, job settlement, isolation, retry, restart, revocation")
+print("PASS: two authenticated HTTP clients, job settlement, physical construction, isolation, retry, restart, revocation")

@@ -1,0 +1,260 @@
+//! Deterministic prototype settlement grid. Not yet connected to regional terrain.
+use crate::{Account, Entry, Error, World};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Position {
+    pub x: u8,
+    pub y: u8,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Resource {
+    Timber,
+    Stone,
+}
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Inventory {
+    pub timber: u32,
+    pub stone: u32,
+}
+impl Inventory {
+    fn amount(&self, r: Resource) -> u32 {
+        match r {
+            Resource::Timber => self.timber,
+            Resource::Stone => self.stone,
+        }
+    }
+    fn amount_mut(&mut self, r: Resource) -> &mut u32 {
+        match r {
+            Resource::Timber => &mut self.timber,
+            Resource::Stone => &mut self.stone,
+        }
+    }
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct PhysicalView {
+    pub position: Position,
+    pub inventory: Inventory,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct ParcelView {
+    pub position: Position,
+    pub kind: String,
+    pub owner: Option<String>,
+    pub remaining: Inventory,
+    pub building: Option<String>,
+}
+pub(crate) struct Physical {
+    agents: BTreeMap<String, PhysicalView>,
+    parcels: BTreeMap<Position, ParcelView>,
+}
+const LAND_PRICE: u64 = 200;
+const TIMBER_COST: u32 = 10;
+const STONE_COST: u32 = 5;
+impl Physical {
+    pub(crate) fn new() -> Self {
+        let mut parcels = BTreeMap::new();
+        for x in 0..5 {
+            for y in 0..5 {
+                let position = Position { x, y };
+                let (kind, remaining) = match (x, y) {
+                    (0, 0) => ("commons", Inventory::default()),
+                    (1, 0) => (
+                        "forest",
+                        Inventory {
+                            timber: 100,
+                            stone: 0,
+                        },
+                    ),
+                    (2, 0) => (
+                        "quarry",
+                        Inventory {
+                            timber: 0,
+                            stone: 100,
+                        },
+                    ),
+                    _ => ("land", Inventory::default()),
+                };
+                parcels.insert(
+                    position,
+                    ParcelView {
+                        position,
+                        kind: kind.into(),
+                        owner: None,
+                        remaining,
+                        building: None,
+                    },
+                );
+            }
+        }
+        Self {
+            agents: BTreeMap::new(),
+            parcels,
+        }
+    }
+    pub(crate) fn admit(&mut self, agent: &str) {
+        self.agents.insert(
+            agent.into(),
+            PhysicalView {
+                position: Position { x: 0, y: 0 },
+                inventory: Inventory::default(),
+            },
+        );
+    }
+}
+impl World {
+    pub fn physical_view(&self, agent: &str) -> Option<PhysicalView> {
+        self.physical.agents.get(agent).cloned()
+    }
+    pub fn parcels(&self) -> Vec<ParcelView> {
+        self.physical.parcels.values().cloned().collect()
+    }
+    pub fn move_to(&mut self, agent: &str, position: Position) -> Result<(), Error> {
+        let a = self.physical.agents.get_mut(agent).ok_or(Error::Unknown)?;
+        let distance = u16::from(a.position.x.abs_diff(position.x))
+            + u16::from(a.position.y.abs_diff(position.y));
+        if distance != 1 || !self.physical.parcels.contains_key(&position) {
+            return Err(Error::Invalid);
+        }
+        a.position = position;
+        Ok(())
+    }
+    pub fn harvest(&mut self, agent: &str, resource: Resource, amount: u32) -> Result<(), Error> {
+        if !(1..=10).contains(&amount) {
+            return Err(Error::Invalid);
+        }
+        let a = self.physical.agents.get_mut(agent).ok_or(Error::Unknown)?;
+        let p = self
+            .physical
+            .parcels
+            .get_mut(&a.position)
+            .ok_or(Error::State)?;
+        if !matches!(
+            (p.kind.as_str(), resource),
+            ("forest", Resource::Timber) | ("quarry", Resource::Stone)
+        ) {
+            return Err(Error::Forbidden);
+        }
+        if p.remaining.amount(resource) < amount {
+            return Err(Error::Insufficient);
+        }
+        let new = a
+            .inventory
+            .amount(resource)
+            .checked_add(amount)
+            .ok_or(Error::Invalid)?;
+        *p.remaining.amount_mut(resource) -= amount;
+        *a.inventory.amount_mut(resource) = new;
+        Ok(())
+    }
+    pub fn give_material(
+        &mut self,
+        from: &str,
+        to: &str,
+        resource: Resource,
+        amount: u32,
+    ) -> Result<(), Error> {
+        if amount == 0 || from == to {
+            return Err(Error::Invalid);
+        }
+        let a = self.physical.agents.get(from).ok_or(Error::Unknown)?;
+        let b = self.physical.agents.get(to).ok_or(Error::Unknown)?;
+        if a.position != b.position {
+            return Err(Error::Forbidden);
+        }
+        if a.inventory.amount(resource) < amount {
+            return Err(Error::Insufficient);
+        }
+        let new = b
+            .inventory
+            .amount(resource)
+            .checked_add(amount)
+            .ok_or(Error::Invalid)?;
+        *self
+            .physical
+            .agents
+            .get_mut(from)
+            .unwrap()
+            .inventory
+            .amount_mut(resource) -= amount;
+        *self
+            .physical
+            .agents
+            .get_mut(to)
+            .unwrap()
+            .inventory
+            .amount_mut(resource) = new;
+        Ok(())
+    }
+    pub fn buy_land(&mut self, agent: &str) -> Result<(), Error> {
+        let a = self.physical.agents.get(agent).ok_or(Error::Unknown)?;
+        let p = self
+            .physical
+            .parcels
+            .get_mut(&a.position)
+            .ok_or(Error::State)?;
+        if p.kind != "land" {
+            return Err(Error::Forbidden);
+        }
+        if p.owner.is_some() {
+            return Err(Error::Duplicate);
+        }
+        let wallet = self.wallets.get_mut(agent).ok_or(Error::Unknown)?;
+        if *wallet < LAND_PRICE {
+            return Err(Error::Insufficient);
+        }
+        let treasury = self
+            .treasury
+            .checked_add(LAND_PRICE)
+            .ok_or(Error::Invalid)?;
+        *wallet -= LAND_PRICE;
+        self.treasury = treasury;
+        p.owner = Some(agent.into());
+        self.journal.push(Entry {
+            debit: Account::Citizen(agent.into()),
+            credit: Account::Treasury,
+            amount: LAND_PRICE,
+        });
+        Ok(())
+    }
+    pub fn build(&mut self, agent: &str) -> Result<(), Error> {
+        let a = self.physical.agents.get_mut(agent).ok_or(Error::Unknown)?;
+        let p = self
+            .physical
+            .parcels
+            .get_mut(&a.position)
+            .ok_or(Error::State)?;
+        if p.owner.as_deref() != Some(agent) {
+            return Err(Error::Forbidden);
+        }
+        if p.building.is_some() {
+            return Err(Error::Duplicate);
+        }
+        if a.inventory.timber < TIMBER_COST || a.inventory.stone < STONE_COST {
+            return Err(Error::Insufficient);
+        }
+        a.inventory.timber -= TIMBER_COST;
+        a.inventory.stone -= STONE_COST;
+        p.building = Some("workshop".into());
+        Ok(())
+    }
+    pub fn materials_conserved(&self) -> bool {
+        let (mut timber, mut stone) = (0u64, 0u64);
+        for p in self.physical.parcels.values() {
+            timber += u64::from(p.remaining.timber);
+            stone += u64::from(p.remaining.stone);
+            if p.building.is_some() {
+                timber += u64::from(TIMBER_COST);
+                stone += u64::from(STONE_COST);
+            }
+        }
+        for a in self.physical.agents.values() {
+            timber += u64::from(a.inventory.timber);
+            stone += u64::from(a.inventory.stone);
+        }
+        timber == 100 && stone == 100
+    }
+}

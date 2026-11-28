@@ -41,6 +41,7 @@ pub struct World {
     wallets: BTreeMap<String, u64>,
     jobs: BTreeMap<String, Job>,
     journal: Vec<Entry>,
+    physical: Physical,
 }
 
 fn valid(id: &str) -> bool {
@@ -61,6 +62,7 @@ impl World {
             wallets: BTreeMap::new(),
             jobs: BTreeMap::new(),
             journal: Vec::new(),
+            physical: Physical::new(),
         }
     }
 
@@ -77,6 +79,7 @@ impl World {
         self.treasury -= self.starter;
         self.owners.insert(owner.into());
         self.wallets.insert(agent.into(), self.starter);
+        self.physical.admit(agent);
         self.journal.push(Entry {
             debit: Account::Treasury,
             credit: Account::Citizen(agent.into()),
@@ -230,3 +233,7 @@ impl World {
         self.wallets.keys().cloned().collect()
     }
 }
+
+mod physical;
+use physical::Physical;
+pub use physical::{Inventory, ParcelView, PhysicalView, Position, Resource};
