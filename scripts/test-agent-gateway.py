@@ -71,7 +71,11 @@ with tempfile.TemporaryDirectory() as tmp:
         assert act(a,"p1","move",position=forest) == 200
         assert act(a,"p2","harvest",resource="timber",amount=10) == 200
         assert act(b,"p1","move",position=forest) == 200
-        assert act(a,"p3","give_material",to="bob",resource="timber",amount=10) == 200
+        assert act(a,"p3","list_material",offer="wood",resource="timber",amount=10,price=150) == 200
+        assert req("/v1/me",b)[1]["open_offers"][0]["id"] == "wood"
+        assert act(b,"purchase","buy_offer",offer="wood") == 200
+        assert act(b,"purchase","buy_offer",offer="wood") == 200
+        assert req("/v1/me",a)[1]["balance"] == 850
         assert act(b,"p2","move",position=quarry) == 200
         assert act(b,"p3","harvest",resource="stone",amount=5) == 200
         assert act(b,"p4","move",position=plot) == 200
@@ -79,7 +83,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert act(b,"p6","build") == 200
         assert act(b,"p6","build") == 200
         view = req("/v1/me",b)[1]
-        assert view["balance"] == 1100
+        assert view["balance"] == 950
         assert view["physical"]["inventory"] == {"timber":0,"stone":0}
         assert any(p["position"] == plot and p["owner"] == "bob" and p["building"] == "workshop" for p in view["parcels"])
     finally:
@@ -88,7 +92,7 @@ with tempfile.TemporaryDirectory() as tmp:
     proc = start()
     try:
         view = req("/v1/me",b)[1]
-        assert view["balance"] == 1100
+        assert view["balance"] == 950
         assert any(p["owner"] == "bob" and p["building"] == "workshop" for p in view["parcels"])
         subprocess.check_call(base + ["revoke", "bob"], stdout=subprocess.DEVNULL)
         assert req("/v1/me", b)[0] == 401

@@ -13,3 +13,4 @@ blake3.workspace = true
 rand.workspace = true
 warp.workspace = true
 tokio.workspace = true
+mk_island_api = { path = "../mk_island_api" }

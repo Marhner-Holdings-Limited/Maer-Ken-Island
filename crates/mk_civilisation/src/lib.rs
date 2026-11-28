@@ -236,4 +236,9 @@ impl World {
 
 mod physical;
 use physical::Physical;
-pub use physical::{Inventory, ParcelView, PhysicalView, Position, Resource};
+pub use physical::{
+    Inventory, OfferStatus, OfferView, ParcelView, PhysicalView, Position, Resource,
+};
+
+mod terrain_bridge;
+pub use terrain_bridge::{LocatedParcel, TerrainOverlay};

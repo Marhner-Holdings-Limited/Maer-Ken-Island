@@ -50,3 +50,11 @@ All physical actions are authenticated, journalled and replayed. Twelve crate
 tests and the two-client HTTP smoke test pass, including persistent construction.
 This is an isolated prototype, not yet the regional island runtime.
 See PHYSICAL_WORLD.md.
+
+## Commercial and terrain bridge slice
+Material listing, escrow, purchase and cancellation are implemented and tested.
+The canonical MKIE terrain overlay exporter maps the prototype settlement
+onto validated original-island cell coordinates, without mutating the legacy
+simulation. The next gate is binding geography into persistent genesis and
+integrating authoritative regional resources and construction. See
+MARKET_AND_TERRAIN.md.

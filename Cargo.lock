@@ -3230,6 +3230,7 @@ name = "mk_civilisation"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "mk_island_api",
  "rand 0.8.8",
  "rusqlite",
  "serde",

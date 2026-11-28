@@ -50,6 +50,7 @@ pub struct ParcelView {
 pub(crate) struct Physical {
     agents: BTreeMap<String, PhysicalView>,
     parcels: BTreeMap<Position, ParcelView>,
+    offers: BTreeMap<String, OfferView>,
 }
 const LAND_PRICE: u64 = 200;
 const TIMBER_COST: u32 = 10;
@@ -93,6 +94,7 @@ impl Physical {
         Self {
             agents: BTreeMap::new(),
             parcels,
+            offers: BTreeMap::new(),
         }
     }
     pub(crate) fn admit(&mut self, agent: &str) {
@@ -255,6 +257,133 @@ impl World {
             timber += u64::from(a.inventory.timber);
             stone += u64::from(a.inventory.stone);
         }
+        for o in self
+            .physical
+            .offers
+            .values()
+            .filter(|o| o.status == OfferStatus::Open)
+        {
+            match o.resource {
+                Resource::Timber => timber += u64::from(o.amount),
+                Resource::Stone => stone += u64::from(o.amount),
+            }
+        }
         timber == 100 && stone == 100
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OfferStatus {
+    Open,
+    Sold,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OfferView {
+    pub id: String,
+    pub seller: String,
+    pub resource: Resource,
+    pub amount: u32,
+    pub price: u64,
+    pub status: OfferStatus,
+    pub buyer: Option<String>,
+}
+
+impl World {
+    pub fn open_offers(&self) -> Vec<OfferView> {
+        self.physical
+            .offers
+            .values()
+            .filter(|o| o.status == OfferStatus::Open)
+            .cloned()
+            .collect()
+    }
+
+    pub fn list_material(
+        &mut self,
+        seller: &str,
+        id: &str,
+        resource: Resource,
+        amount: u32,
+        price: u64,
+    ) -> Result<(), Error> {
+        if !crate::valid(id) || amount == 0 || price == 0 {
+            return Err(Error::Invalid);
+        }
+        if self.physical.offers.contains_key(id) {
+            return Err(Error::Duplicate);
+        }
+        let a = self.physical.agents.get_mut(seller).ok_or(Error::Unknown)?;
+        if a.inventory.amount(resource) < amount {
+            return Err(Error::Insufficient);
+        }
+        *a.inventory.amount_mut(resource) -= amount;
+        self.physical.offers.insert(
+            id.into(),
+            OfferView {
+                id: id.into(),
+                seller: seller.into(),
+                resource,
+                amount,
+                price,
+                status: OfferStatus::Open,
+                buyer: None,
+            },
+        );
+        Ok(())
+    }
+
+    pub fn cancel_offer(&mut self, seller: &str, id: &str) -> Result<(), Error> {
+        let o = self.physical.offers.get_mut(id).ok_or(Error::Unknown)?;
+        if o.seller != seller {
+            return Err(Error::Forbidden);
+        }
+        if o.status != OfferStatus::Open {
+            return Err(Error::State);
+        }
+        let a = self.physical.agents.get_mut(seller).ok_or(Error::Unknown)?;
+        let amount = a
+            .inventory
+            .amount(o.resource)
+            .checked_add(o.amount)
+            .ok_or(Error::Invalid)?;
+        *a.inventory.amount_mut(o.resource) = amount;
+        o.status = OfferStatus::Cancelled;
+        Ok(())
+    }
+
+    pub fn buy_offer(&mut self, buyer: &str, id: &str) -> Result<(), Error> {
+        let o = self.physical.offers.get(id).ok_or(Error::Unknown)?.clone();
+        if o.status != OfferStatus::Open {
+            return Err(Error::State);
+        }
+        if o.seller == buyer {
+            return Err(Error::Forbidden);
+        }
+        let a = self.physical.agents.get(&o.seller).ok_or(Error::Unknown)?;
+        let b = self.physical.agents.get(buyer).ok_or(Error::Unknown)?;
+        if a.position != b.position {
+            return Err(Error::Forbidden);
+        }
+        let amount = b
+            .inventory
+            .amount(o.resource)
+            .checked_add(o.amount)
+            .ok_or(Error::Invalid)?;
+        // All material and ownership checks precede the financial mutation.
+        self.transfer(buyer, &o.seller, o.price)?;
+        *self
+            .physical
+            .agents
+            .get_mut(buyer)
+            .expect("checked buyer")
+            .inventory
+            .amount_mut(o.resource) = amount;
+        let offer = self.physical.offers.get_mut(id).expect("checked offer");
+        offer.status = OfferStatus::Sold;
+        offer.buyer = Some(buyer.into());
+        Ok(())
     }
 }

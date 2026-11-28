@@ -1,5 +1,7 @@
 //! Local, transactional command journal. The trusted caller supplies actor IDs.
-use crate::{valid, Error, JobView, ParcelView, PhysicalView, Position, Resource, World};
+use crate::{
+    valid, Error, JobView, OfferView, ParcelView, PhysicalView, Position, Resource, World,
+};
 use rand::{rngs::OsRng, RngCore};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -51,10 +53,34 @@ pub enum Command {
     Build {
         actor: String,
     },
+    ListMaterial {
+        actor: String,
+        offer: String,
+        resource: Resource,
+        amount: u32,
+        price: u64,
+    },
+    BuyOffer {
+        actor: String,
+        offer: String,
+    },
+    CancelOffer {
+        actor: String,
+        offer: String,
+    },
 }
 impl Command {
     fn apply(&self, w: &mut World) -> Result<(), Error> {
         match self {
+            Self::ListMaterial {
+                actor,
+                offer,
+                resource,
+                amount,
+                price,
+            } => w.list_material(actor, offer, *resource, *amount, *price),
+            Self::BuyOffer { actor, offer } => w.buy_offer(actor, offer),
+            Self::CancelOffer { actor, offer } => w.cancel_offer(actor, offer),
             Self::Move { actor, position } => w.move_to(actor, *position),
             Self::Harvest {
                 actor,
@@ -228,11 +254,37 @@ pub enum AgentAction {
     },
     BuyLand,
     Build,
+    ListMaterial {
+        offer: String,
+        resource: Resource,
+        amount: u32,
+        price: u64,
+    },
+    BuyOffer {
+        offer: String,
+    },
+    CancelOffer {
+        offer: String,
+    },
 }
 
 impl AgentAction {
     fn command(self, actor: String) -> Command {
         match self {
+            Self::ListMaterial {
+                offer,
+                resource,
+                amount,
+                price,
+            } => Command::ListMaterial {
+                actor,
+                offer,
+                resource,
+                amount,
+                price,
+            },
+            Self::BuyOffer { offer } => Command::BuyOffer { actor, offer },
+            Self::CancelOffer { offer } => Command::CancelOffer { actor, offer },
             Self::Move { position } => Command::Move { actor, position },
             Self::Harvest { resource, amount } => Command::Harvest {
                 actor,
@@ -277,6 +329,7 @@ pub struct AgentView {
     pub open_jobs: Vec<JobView>,
     pub physical: PhysicalView,
     pub parcels: Vec<ParcelView>,
+    pub open_offers: Vec<OfferView>,
 }
 
 fn authenticate(db: &Connection, token: &str) -> Result<String, StoreError> {
@@ -344,6 +397,7 @@ impl Store {
         let open_jobs = world.open_jobs();
         let physical = world.physical_view(&agent).ok_or(StoreError::Corrupt)?;
         let parcels = world.parcels();
+        let open_offers = world.open_offers();
         tx.commit()?;
         self.world = world;
         Ok(AgentView {
@@ -352,6 +406,7 @@ impl Store {
             open_jobs,
             physical,
             parcels,
+            open_offers,
         })
     }
 
