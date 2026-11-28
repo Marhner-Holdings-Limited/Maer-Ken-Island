@@ -3689,6 +3689,75 @@ impl IslandLife {
             .map_err(IslandLifeError::Economy)
     }
 
+    /// Settle a tenant household's monthly rent and utility bills, evicting
+    /// the tenant if they stop paying for a month.
+    #[allow(clippy::too_many_arguments)]
+    pub fn settle_household_rent_and_bills(
+        &mut self,
+        tenancy: &mut super::economy::island::Tenancy,
+        meters: &mut super::economy::market::Meters,
+        power_billing: &mut super::economy::money::BillingAccount,
+        water_billing: &mut super::economy::money::BillingAccount,
+        housing_enterprise: &str,
+        power_enterprise: &str,
+        water_enterprise: &str,
+        max_payment_cents: Option<i64>,
+    ) -> Result<super::economy::island::RentSettlement, IslandLifeError> {
+        let now_s = self.sim_time_s;
+        let tariffs = self
+            .tariffs
+            .as_ref()
+            .ok_or_else(|| IslandLifeError::MissingReference("tariffs not loaded".into()))?;
+        let money = self
+            .money
+            .as_mut()
+            .ok_or_else(|| IslandLifeError::MissingReference("economy not opened".into()))?;
+        money
+            .settle_household_rent_and_bills(
+                now_s,
+                tenancy,
+                meters,
+                tariffs,
+                power_billing,
+                water_billing,
+                housing_enterprise,
+                power_enterprise,
+                water_enterprise,
+                max_payment_cents,
+            )
+            .map_err(IslandLifeError::Economy)
+    }
+
+    /// Have a human accountant document unpaid rent/utilities for `tenancy`.
+    pub fn document_delinquency(
+        &self,
+        accountant_id: &str,
+        tenancy: &super::economy::island::Tenancy,
+        power_billing: &super::economy::money::BillingAccount,
+        water_billing: &super::economy::money::BillingAccount,
+    ) -> Option<super::economy::island::DelinquencyNotice> {
+        self.money.as_ref()?.document_delinquency(
+            self.sim_time_s,
+            accountant_id,
+            tenancy,
+            power_billing,
+            water_billing,
+        )
+    }
+
+    /// Have a human housing manager execute an eviction from a documented
+    /// [`DelinquencyNotice`].
+    pub fn execute_eviction(
+        &self,
+        housing_manager_id: &str,
+        notice: &super::economy::island::DelinquencyNotice,
+        tenancy: &mut super::economy::island::Tenancy,
+    ) -> bool {
+        self.money
+            .as_ref()
+            .is_some_and(|m| m.execute_eviction(housing_manager_id, notice, tenancy))
+    }
+
     /// Let `person_id` freely choose among offered enterprise jobs using their
     /// `Will` and current fatigue (R14).
     pub fn choose_enterprise_job_for(
@@ -4846,6 +4915,7 @@ fn is_working(kind: crate::humans::ActionKind) -> bool {
             | crate::humans::ActionKind::Craft
             | crate::humans::ActionKind::Transfer
             | crate::humans::ActionKind::Code
+            | crate::humans::ActionKind::Work
     )
 }
 

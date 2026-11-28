@@ -7,6 +7,7 @@
 - Slice 11: implemented D3 diurnal sea/land breezes and katabatic/anabatic slope winds (`apply_diurnal_breeze_and_katabatic_winds` in `regional/weather.rs`) and Phase 4b Task 9 multi-enterprise local-year acceptance test (`multi_enterprise_local_year_conserves_money_food_timber_and_hydro` in `tests/island_economy.rs`).
 - Slice 12: implemented D40 terrain-aware routing (`terrain_route` + `haul_plans_routed` in `regional/timber.rs`) and D29 per-module `EnergyLedger` (`regional/energy.rs`).
 - Slice 13: wired opt-in `diurnal_wind: Option<DiurnalWindConfig>` (hourly D3 breeze/katabatic perturbation) and `audit_energy_step` (`EnergyLedger` verification) into `IslandLife`.
+- Slice 14: hardcoded `ActionKind::Work` and `ActionKind::Buy` into the human mind (`agents` + `humans`), and added human-operated accounting & housing eviction (`DelinquencyNotice`, `document_delinquency` by accountant, `execute_eviction` by housing manager; no automatic world eviction).
 
 ## Replay PR #75 in-memory preflight — 18 November 2026
 

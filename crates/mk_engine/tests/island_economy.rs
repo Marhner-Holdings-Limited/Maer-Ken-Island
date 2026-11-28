@@ -447,3 +447,116 @@ fn multi_enterprise_local_year_conserves_money_food_timber_and_hydro() {
     hydro_state.overhaul();
     assert_eq!(hydro_state.wear, 0.0);
 }
+
+#[test]
+fn nonpaying_tenant_is_evicted_while_paying_tenant_keeps_house() {
+    use mk_engine::regional::economy::island::{IslandEconomy, Tenancy};
+    use mk_engine::regional::town;
+
+    let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
+    let finance = FinanceReference::from_reference(&library).unwrap();
+    let tariffs = Tariffs::from_reference(&library).unwrap();
+    let year_s = local_year_s();
+
+    let mut economy = IslandEconomy::open(&finance, year_s, 0, &[town::POWER]).unwrap();
+    economy.register_enterprise("housing");
+    economy
+        .ledger
+        .issue(0, Holder::Person("paying".into()), 200_000, "savings")
+        .unwrap();
+    economy
+        .ledger
+        .issue(0, Holder::Person("nonpaying".into()), 1, "pin")
+        .unwrap();
+
+    let mut paying_tenancy = Tenancy::new("House 1", "paying", 20_000);
+    let mut nonpaying_tenancy = Tenancy::new("House 2", "nonpaying", 20_000);
+    let mut meters_a = Meters::default();
+    let mut meters_b = Meters::default();
+    let (mut p_a, mut w_a) = (BillingAccount::new(), BillingAccount::new());
+    let (mut p_b, mut w_b) = (BillingAccount::new(), BillingAccount::new());
+
+    meters_a.record_electricity(50.0);
+    meters_b.record_electricity(50.0);
+
+    // Month 1: paying tenant pays rent & utilities; nonpaying tenant pays 0.
+    let r_a1 = economy
+        .settle_household_rent_and_bills(
+            economy.month_s,
+            &mut paying_tenancy,
+            &mut meters_a,
+            &tariffs,
+            &mut p_a,
+            &mut w_a,
+            "housing",
+            town::POWER,
+            town::POWER,
+            None,
+        )
+        .unwrap();
+    assert!(!r_a1.evicted && r_a1.rent_paid == 20_000);
+
+    let r_b1 = economy
+        .settle_household_rent_and_bills(
+            economy.month_s,
+            &mut nonpaying_tenancy,
+            &mut meters_b,
+            &tariffs,
+            &mut p_b,
+            &mut w_b,
+            "housing",
+            town::POWER,
+            town::POWER,
+            Some(0),
+        )
+        .unwrap();
+    assert!(!r_b1.evicted);
+
+    // Month 2: nonpaying tenant has gone over a month without paying, yet the
+    // world itself does NOT auto-evict — an accountant must document it and a
+    // housing manager must execute the eviction.
+    let r_b2 = economy
+        .settle_household_rent_and_bills(
+            2 * economy.month_s + 1,
+            &mut nonpaying_tenancy,
+            &mut meters_b,
+            &tariffs,
+            &mut p_b,
+            &mut w_b,
+            "housing",
+            town::POWER,
+            town::POWER,
+            Some(0),
+        )
+        .unwrap();
+    assert!(!r_b2.evicted && !nonpaying_tenancy.evicted);
+    assert!(!r_b2.power_connected && !r_b2.water_connected);
+
+    assert!(economy
+        .document_delinquency(
+            2 * economy.month_s + 1,
+            "accountant-1",
+            &paying_tenancy,
+            &p_a,
+            &w_a,
+        )
+        .is_none());
+    let notice = economy
+        .document_delinquency(
+            2 * economy.month_s + 1,
+            "accountant-1",
+            &nonpaying_tenancy,
+            &p_b,
+            &w_b,
+        )
+        .expect("accountant documents unpaid bills");
+    assert_eq!(notice.documented_by, "accountant-1");
+    assert!(economy.execute_eviction("housing-mgr-1", &notice, &mut nonpaying_tenancy));
+    assert!(nonpaying_tenancy.evicted);
+    assert_eq!(
+        nonpaying_tenancy.evicted_by.as_deref(),
+        Some("housing-mgr-1")
+    );
+    assert!(!paying_tenancy.evicted);
+    economy.ledger.audit().unwrap();
+}

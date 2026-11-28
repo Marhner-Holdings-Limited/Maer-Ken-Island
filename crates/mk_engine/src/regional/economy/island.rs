@@ -62,6 +62,62 @@ pub struct UtilitySettlement {
     pub water_connected: bool,
 }
 
+/// Signed record of unpaid housing rent or utility bills, documented by an
+/// accountant before a housing manager may evict a tenant.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DelinquencyNotice {
+    pub house_label: String,
+    pub tenant: String,
+    pub documented_by: String,
+    pub at_s: u64,
+    pub rent_owed: Cents,
+    pub utilities_disconnected: bool,
+}
+
+/// A town tenant's housing lease and rent billing ledger.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Tenancy {
+    pub house_label: String,
+    pub tenant: String,
+    pub rent_cents_per_month: Cents,
+    pub rent_billing: BillingAccount,
+    pub evicted: bool,
+    #[serde(default)]
+    pub evicted_by: Option<String>,
+    #[serde(default)]
+    pub arrears_notice: Option<DelinquencyNotice>,
+}
+
+impl Tenancy {
+    pub fn new(
+        house_label: impl Into<String>,
+        tenant: impl Into<String>,
+        rent_cents_per_month: Cents,
+    ) -> Self {
+        Self {
+            house_label: house_label.into(),
+            tenant: tenant.into(),
+            rent_cents_per_month: rent_cents_per_month.max(0),
+            rent_billing: BillingAccount::new(),
+            evicted: false,
+            evicted_by: None,
+            arrears_notice: None,
+        }
+    }
+}
+
+/// Result of billing and settling a household's monthly rent and utilities.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RentSettlement {
+    pub rent_billed: Cents,
+    pub rent_paid: Cents,
+    pub electricity_paid: Cents,
+    pub water_paid: Cents,
+    pub power_connected: bool,
+    pub water_connected: bool,
+    pub evicted: bool,
+}
+
 impl IslandEconomy {
     /// Open the books at `now_s`: each founder's sourced opening deposit, and
     /// the named businesses, owned 50/50 by the founders.
@@ -227,6 +283,146 @@ impl IslandEconomy {
             power_connected,
             water_connected,
         })
+    }
+
+    /// Bill monthly rent and metered utilities for `tenancy`. Tenants who stop
+    /// paying for a month (no payment since oldest unpaid bill + 1 month) are
+    /// evicted from their house; regular partial payments keep tenancy while
+    /// catching up.
+    #[allow(clippy::too_many_arguments)]
+    pub fn settle_household_rent_and_bills(
+        &mut self,
+        at_s: u64,
+        tenancy: &mut Tenancy,
+        meters: &mut Meters,
+        tariffs: &Tariffs,
+        power_billing: &mut BillingAccount,
+        water_billing: &mut BillingAccount,
+        housing_enterprise: &str,
+        power_enterprise: &str,
+        water_enterprise: &str,
+        max_payment_cents: Option<Cents>,
+    ) -> Result<RentSettlement, IslandEconomyError> {
+        if tenancy.evicted {
+            return Ok(RentSettlement {
+                rent_billed: 0,
+                rent_paid: 0,
+                electricity_paid: 0,
+                water_paid: 0,
+                power_connected: false,
+                water_connected: false,
+                evicted: true,
+            });
+        }
+        let housing_holder = self
+            .enterprise(housing_enterprise)
+            .ok_or_else(|| IslandEconomyError::UnknownEnterprise(housing_enterprise.to_string()))?
+            .holder();
+        let rent_billed = tenancy.rent_cents_per_month.max(0);
+        if rent_billed > 0 {
+            tenancy.rent_billing.bill(at_s, rent_billed);
+        }
+        let tenant_holder = Holder::Person(tenancy.tenant.clone());
+        let budget = max_payment_cents
+            .unwrap_or_else(|| self.ledger.balance(&tenant_holder))
+            .min(self.ledger.balance(&tenant_holder))
+            .max(0);
+        let rent_paid = tenancy.rent_billing.pay(
+            &mut self.ledger,
+            at_s,
+            &tenant_holder,
+            &housing_holder,
+            budget,
+        )?;
+        if rent_paid > 0 {
+            if let Some(ent) = self
+                .enterprises
+                .iter_mut()
+                .find(|e| e.name == housing_enterprise)
+            {
+                ent.book_income(rent_paid);
+            }
+        }
+        let remaining_budget = max_payment_cents.map(|m| (m - rent_paid).max(0));
+        let util = self.settle_household_utility_bill(
+            at_s,
+            &tenancy.tenant,
+            meters,
+            tariffs,
+            power_billing,
+            water_billing,
+            power_enterprise,
+            water_enterprise,
+            remaining_budget,
+        )?;
+        let _ = tenancy.rent_billing.review(at_s, self.month_s);
+        self.ledger.audit()?;
+        Ok(RentSettlement {
+            rent_billed,
+            rent_paid,
+            electricity_paid: util.electricity_paid,
+            water_paid: util.water_paid,
+            power_connected: util.power_connected,
+            water_connected: util.water_connected,
+            evicted: tenancy.evicted,
+        })
+    }
+
+    /// Have a human accountant (`accountant_id`) inspect a tenant's rent and
+    /// utility billing accounts and document a formal [`DelinquencyNotice`]
+    /// if rent is unpaid past 1 month or both utilities are disconnected.
+    pub fn document_delinquency(
+        &self,
+        at_s: u64,
+        accountant_id: &str,
+        tenancy: &Tenancy,
+        power_billing: &BillingAccount,
+        water_billing: &BillingAccount,
+    ) -> Option<DelinquencyNotice> {
+        if tenancy.evicted {
+            return None;
+        }
+        let rent_overdue = tenancy.rent_billing.owed > 0
+            && tenancy.rent_billing.owed_since_s.is_some_and(|since| {
+                let last = tenancy
+                    .rent_billing
+                    .last_payment_s
+                    .map_or(since, |p| p.max(since));
+                at_s.saturating_sub(last) >= self.month_s
+            });
+        let utilities_disconnected = !power_billing.connected && !water_billing.connected;
+        if rent_overdue || utilities_disconnected {
+            Some(DelinquencyNotice {
+                house_label: tenancy.house_label.clone(),
+                tenant: tenancy.tenant.clone(),
+                documented_by: accountant_id.to_string(),
+                at_s,
+                rent_owed: tenancy.rent_billing.owed,
+                utilities_disconnected,
+            })
+        } else {
+            None
+        }
+    }
+
+    /// Have a human housing manager (`housing_manager_id`) execute an eviction
+    /// using an accountant's [`DelinquencyNotice`]. The world never auto-evicts.
+    pub fn execute_eviction(
+        &self,
+        housing_manager_id: &str,
+        notice: &DelinquencyNotice,
+        tenancy: &mut Tenancy,
+    ) -> bool {
+        if tenancy.evicted
+            || notice.tenant != tenancy.tenant
+            || notice.house_label != tenancy.house_label
+        {
+            return false;
+        }
+        tenancy.evicted = true;
+        tenancy.evicted_by = Some(housing_manager_id.to_string());
+        tenancy.arrears_notice = Some(notice.clone());
+        true
     }
 
     /// Sell a town home from the founders (50/50) to `buyer`. If `buyer` lacks
