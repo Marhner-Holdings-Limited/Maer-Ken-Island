@@ -333,3 +333,73 @@ fn positive_infinite_offtake_cap_matches_unbounded_production() {
     assert_eq!(explicit, unbounded);
     assert_eq!(explicit_ledger.entries(), unbounded_ledger.entries());
 }
+
+#[test]
+fn rising_water_cut_increases_monotonically_with_oil_depletion() {
+    let m = &base().model;
+    let mut field = fields()
+        .into_iter()
+        .find(|f| f.ultimate_oil_m3 > 0.0)
+        .expect("the island should contain an oil-bearing field");
+    field.water_cut_depletion_slope = 2.0;
+
+    let initial_wor = field.effective_water_oil_ratio(m);
+    let initial_cut = field.water_cut(m);
+    assert!((initial_wor - m.water_oil_ratio).abs() < 1e-12);
+    assert!((initial_cut - m.water_oil_ratio / (1.0 + m.water_oil_ratio)).abs() < 1e-12);
+
+    let mut prev_cut = initial_cut;
+    let mut prev_water = 0.0;
+    let mut ledger = Ledger::new();
+    for _ in 0..10 {
+        let p = field.produce(5.0, m, &mut ledger);
+        assert!(p.oil_m3 > 0.0);
+        let cut = field.water_cut(m);
+        assert!(cut > prev_cut && cut < 1.0);
+        let step_water = field.produced_water_m3 - prev_water;
+        assert!(step_water > p.oil_m3 * m.water_oil_ratio);
+        prev_cut = cut;
+        prev_water = field.produced_water_m3;
+    }
+}
+
+#[test]
+fn blowout_spill_accounting_tracks_events_and_defaults_to_zero() {
+    let m = &base().model;
+    let mut default_field = fields().into_iter().next().unwrap();
+    default_field.drill_for(29.0 * 10.0, 2_000.0, m);
+    assert!(default_field.blowouts >= 1);
+    assert_eq!(default_field.spill_oil_m3, 0.0);
+
+    let mut tracked = fields().into_iter().next().unwrap();
+    tracked.blowout_spill_m3_per_event = 50.0;
+    tracked.drill_for(29.0 * 10.0, 2_000.0, m);
+    assert!(tracked.blowouts >= 1);
+    assert!((tracked.spill_oil_m3 - f64::from(tracked.blowouts) * 50.0).abs() < 1e-12);
+
+    let extra = tracked.record_blowout_spill(2);
+    assert!((extra - 100.0).abs() < 1e-12);
+    assert!((tracked.spill_oil_m3 - f64::from(tracked.blowouts + 2) * 50.0).abs() < 1e-12);
+
+    // Invalid or zero spill calls are no-ops.
+    assert_eq!(tracked.record_blowout_spill(0), 0.0);
+    tracked.blowout_spill_m3_per_event = -10.0;
+    assert_eq!(tracked.record_blowout_spill(1), 0.0);
+}
+
+#[test]
+fn petroleum_field_serde_is_backwards_compatible_with_legacy_json() {
+    let field = fields().into_iter().next().unwrap();
+    let mut value = serde_json::to_value(&field).unwrap();
+    let obj = value.as_object_mut().unwrap();
+    obj.remove("water_cut_depletion_slope");
+    obj.remove("blowout_spill_m3_per_event");
+    obj.remove("spill_oil_m3");
+
+    let legacy_json = serde_json::to_string(&value).unwrap();
+    let decoded: PetroleumField = serde_json::from_str(&legacy_json).unwrap();
+    assert_eq!(decoded.water_cut_depletion_slope, 0.0);
+    assert_eq!(decoded.blowout_spill_m3_per_event, 0.0);
+    assert_eq!(decoded.spill_oil_m3, 0.0);
+    assert_eq!(decoded, field);
+}

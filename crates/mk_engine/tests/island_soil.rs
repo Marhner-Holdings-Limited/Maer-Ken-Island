@@ -8,6 +8,7 @@ use std::sync::Arc;
 use mk_core::biomes::BiomeType;
 use mk_core::canon::CanonLocked;
 use mk_engine::regional::life::IslandLife;
+use mk_engine::regional::soil::{SoilInputs, SoilNutrientState};
 use mk_engine::validation::{default_reference_dir, ReferenceDomain, ReferenceLibrary};
 use mk_island::IslandScenario;
 
@@ -96,4 +97,55 @@ fn the_island_has_soil_that_takes_what_falls_and_breathes_it_out() {
         "a day: soil {:.6e} -> {:.6e} kgC/m² summed, respired {:.6e}",
         start, end, after.respired_kgc_m2
     );
+}
+
+#[test]
+fn depleted_soil_throttles_npp_while_healthy_soil_returns_one() {
+    let scenario = IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
+    let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
+    let life = IslandLife::bootstrap(scenario, canon).unwrap();
+    let mut soil = life.ecology.soil.clone().expect("the island has soil");
+    let biomes = life.ecology.biome_grid.data().to_vec();
+
+    let nutrients = SoilNutrientState::from_steady_state(&soil);
+    let land_cell = biomes
+        .iter()
+        .enumerate()
+        .find(|(i, b)| {
+            matches!(b, BiomeType::TemperateForest | BiomeType::Grassland) && soil.total(*i) > 0.0
+        })
+        .map(|(i, _)| i)
+        .expect("island has a vegetated land cell with soil");
+
+    // Healthy steady-state soil returns 1.0, and the convenience method agrees.
+    assert_eq!(nutrients.npp_nutrient_modifier(&soil, land_cell), 1.0);
+    assert_eq!(
+        soil.npp_nutrient_modifier(land_cell, nutrients.reference_soc_kgc_m2[land_cell]),
+        1.0
+    );
+
+    // Deplete soil by stepping without any carbon inputs: modifier drops monotonically below 1.0.
+    let zero_inputs = vec![SoilInputs::default(); biomes.len()];
+    let bare = vec![false; biomes.len()];
+    let mut prev = nutrients.npp_nutrient_modifier(&soil, land_cell);
+    for _ in 0..10 {
+        soil.step(1.0, &biomes, &zero_inputs, &bare);
+        let now = nutrients.npp_nutrient_modifier(&soil, land_cell);
+        assert!(now < prev, "expected depletion {now} < {prev}");
+        assert!((0.0..1.0).contains(&now));
+        prev = now;
+    }
+
+    // With an explicit floor, completely zeroed pools return min_modifier.
+    let floored = SoilNutrientState::with_min_modifier(
+        life.ecology.soil.as_ref().expect("the island has soil"),
+        0.2,
+    );
+    soil.pools[land_cell] = [0.0; 4];
+    assert_eq!(floored.npp_nutrient_modifier(&soil, land_cell), 0.2);
+
+    // Serialization round-trip preserves SoilNutrientState cleanly.
+    let roundtrip: SoilNutrientState =
+        serde_json::from_str(&serde_json::to_string(&floored).unwrap()).unwrap();
+    assert_eq!(roundtrip, floored);
 }

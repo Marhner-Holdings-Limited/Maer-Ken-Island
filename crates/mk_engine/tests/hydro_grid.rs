@@ -14,7 +14,7 @@ use mk_engine::regional::hydrology::{
     step_regional_hydrology_diverted, step_regional_hydrology_on, Diversion, FlowNetwork, Receiver,
 };
 use mk_engine::regional::industry::grid::Line;
-use mk_engine::regional::industry::hydro::{design_hydro, WATER_DENSITY_KG_M3};
+use mk_engine::regional::industry::hydro::{design_hydro, HydroPlantState, WATER_DENSITY_KG_M3};
 use mk_engine::regional::industry::hydro_sites::HydroSite;
 use mk_engine::weather::WeatherState;
 use mk_island::{DomainLevel, EstateEnergyConfig, IslandDomain, IslandProfile};
@@ -259,4 +259,108 @@ fn the_plant_and_line_use_the_reference_pack_values() {
     for ((name, ohm), (code, r)) in acsr.iter().zip(grid::ACSR_CONDUCTORS) {
         assert_eq!((*name, *ohm), (code, r));
     }
+}
+
+#[test]
+fn flood_intake_closure_stops_diversion_and_reopens_after_flood() {
+    let s = site();
+    let max_safe_flow = 1.5;
+    let mut state = HydroPlantState::new(2_000.0, max_safe_flow, 0.25);
+
+    // Normal high flow within safe limit generates rated output.
+    let normal_kw = state.step(10.0, 1.0, &s.design, s.environmental_flow_m3_s);
+    assert!(!state.intake_closed);
+    assert!(normal_kw > 0.0);
+    assert!((state.operating_hours - 10.0).abs() < 1e-12);
+
+    // Flood above threshold closes intake safely, zeroes diversion/output,
+    // and does not advance operating hours or wear.
+    let wear_before_flood = state.wear;
+    let flood_kw = state.step(24.0, 2.5, &s.design, s.environmental_flow_m3_s);
+    assert!(state.intake_closed);
+    assert_eq!(flood_kw, 0.0);
+    assert_eq!(
+        state.diverted_m3_s(&s.design, 2.5, s.environmental_flow_m3_s),
+        0.0
+    );
+    assert_eq!(
+        s.design
+            .effective_output_kw(&state, 2.5, s.environmental_flow_m3_s),
+        0.0
+    );
+    assert!((state.operating_hours - 10.0).abs() < 1e-12);
+    assert!((state.wear - wear_before_flood).abs() < 1e-12);
+
+    // Once the river recedes below max_safe_flow_m3_s, intake reopens cleanly.
+    let resumed_kw = state.step(5.0, 1.0, &s.design, s.environmental_flow_m3_s);
+    assert!(!state.intake_closed);
+    assert!(resumed_kw > 0.0);
+    assert!((state.operating_hours - 15.0).abs() < 1e-12);
+}
+
+#[test]
+fn wear_progression_maintenance_and_overhaul_restoration() {
+    let s = site();
+    let overhaul_interval = 1_000.0;
+    let max_derating = 0.20;
+    let mut state = HydroPlantState::new(overhaul_interval, 3.0, max_derating);
+
+    let initial_kw = state.effective_output_kw(&s.design, 1.0, s.environmental_flow_m3_s);
+    assert!((initial_kw - s.design.rated_kw).abs() < 1e-9);
+
+    // Step 500 hours -> wear = 0.5, output derated by 10%.
+    for _ in 0..10 {
+        state.step(50.0, 1.0, &s.design, s.environmental_flow_m3_s);
+    }
+    assert!((state.operating_hours - 500.0).abs() < 1e-12);
+    assert!((state.hours_since_overhaul - 500.0).abs() < 1e-12);
+    assert!((state.wear - 0.5).abs() < 1e-12);
+    assert!(!state.needs_overhaul());
+    let mid_kw = state.effective_output_kw(&s.design, 1.0, s.environmental_flow_m3_s);
+    assert!((mid_kw - initial_kw * (1.0 - 0.5 * max_derating)).abs() < 1e-9);
+
+    // Routine maintenance partially restores wear without resetting overhaul hours.
+    state.perform_maintenance(0.25);
+    assert!((state.wear - 0.25).abs() < 1e-12);
+    assert!((state.hours_since_overhaul - 500.0).abs() < 1e-12);
+    let maintained_kw = state.effective_output_kw(&s.design, 1.0, s.environmental_flow_m3_s);
+    assert!(maintained_kw > mid_kw);
+
+    // Run until overhaul interval is reached.
+    state.step(500.0, 1.0, &s.design, s.environmental_flow_m3_s);
+    assert!(state.needs_overhaul());
+    assert!((state.operating_hours - 1_000.0).abs() < 1e-12);
+
+    // Major overhaul resets wear and hours_since_overhaul, preserving cumulative operating_hours.
+    state.overhaul();
+    assert!(!state.needs_overhaul());
+    assert_eq!(state.wear, 0.0);
+    assert_eq!(state.hours_since_overhaul, 0.0);
+    assert!((state.operating_hours - 1_000.0).abs() < 1e-12);
+    let restored_kw = state.effective_output_kw(&s.design, 1.0, s.environmental_flow_m3_s);
+    assert!((restored_kw - initial_kw).abs() < 1e-9);
+}
+
+#[test]
+fn hydro_plant_state_and_design_serialize_deterministically() {
+    let s = site();
+    let mut state = HydroPlantState::new(1_200.0, 2.0, 0.30);
+    state.step(300.0, 1.0, &s.design, s.environmental_flow_m3_s);
+
+    let json_a = serde_json::to_string(&state).unwrap();
+    let json_b = serde_json::to_string(&state).unwrap();
+    assert_eq!(json_a, json_b);
+
+    let decoded: HydroPlantState = serde_json::from_str(&json_a).unwrap();
+    assert_eq!(decoded, state);
+    assert_eq!(
+        decoded.effective_output_kw(&s.design, 1.0, s.environmental_flow_m3_s),
+        state.effective_output_kw(&s.design, 1.0, s.environmental_flow_m3_s)
+    );
+
+    // HydroDesign serde layout remains backwards-compatible and deterministic.
+    let design_json = serde_json::to_string(&s.design).unwrap();
+    let design_decoded: mk_engine::regional::industry::hydro::HydroDesign =
+        serde_json::from_str(&design_json).unwrap();
+    assert_eq!(design_decoded, s.design);
 }

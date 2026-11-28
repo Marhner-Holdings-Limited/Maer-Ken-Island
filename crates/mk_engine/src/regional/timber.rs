@@ -31,7 +31,7 @@
 //! costs its Compendium MET. Fuel burns as the vehicles move. A log in the
 //! store keeps its water: nothing here dries it (deviation D40).
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
@@ -93,6 +93,13 @@ impl Log {
     /// invalid floating-point state out of the cross-cut path before it can
     /// contaminate positions, carbon totals or water totals.
     pub(crate) fn has_valid_physical_state(&self) -> bool {
+        // Registered and persisted logs must have a real ledger identifier.
+        self.id > 0 && self.has_valid_unallocated_physical_state()
+    }
+
+    /// Before a new felled log enters the ledger its ID is deliberately zero;
+    /// the ledger assigns the real ID only after all receipt checks succeed.
+    pub(crate) fn has_valid_unallocated_physical_state(&self) -> bool {
         self.position_m.0.is_finite()
             && self.position_m.1.is_finite()
             && self.heading_rad.is_finite()
@@ -111,6 +118,12 @@ impl Log {
             && self.water_kg.is_finite()
             && self.water_kg >= 0.0
             && (self.dry_kg + self.water_kg).is_finite()
+            // Finite inputs may still overflow when the centre is projected
+            // to either endpoint. Reject such logs at the validation boundary.
+            && self.butt_m().0.is_finite()
+            && self.butt_m().1.is_finite()
+            && self.tip_m().0.is_finite()
+            && self.tip_m().1.is_finite()
     }
 
     /// The butt end (domain metres).
@@ -119,6 +132,15 @@ impl Log {
         (
             self.position_m.0 - half * self.heading_rad.cos(),
             self.position_m.1 - half * self.heading_rad.sin(),
+        )
+    }
+
+    /// The tip end (domain metres).
+    pub fn tip_m(&self) -> (f64, f64) {
+        let half = 0.5 * self.length_m;
+        (
+            self.position_m.0 + half * self.heading_rad.cos(),
+            self.position_m.1 + half * self.heading_rad.sin(),
         )
     }
 
@@ -147,6 +169,13 @@ impl Log {
         let equal_carbon_kgc = self.carbon_kgc / k;
         let equal_water_kg = self.water_kg / k;
         let butt = self.butt_m();
+        // Finite source fields can still overflow when projected into endpoints.
+        // Reject impossible geometry before allocating any pieces or IDs.
+        let tip = self.tip_m();
+        assert!(
+            butt.0.is_finite() && butt.1.is_finite() && tip.0.is_finite() && tip.1.is_finite(),
+            "cross-cut endpoints must be finite"
+        );
         let mut allocated_length = 0.0;
         let mut allocated_dry_kg = 0.0;
         let mut allocated_carbon_kgc = 0.0;
@@ -274,6 +303,15 @@ pub enum HaulAction {
         pieces: u32,
         first_id: u64,
     },
+    /// One founder owns the material cut; a second founder supplies the
+    /// other end of the saw and is charged separately by the life work loop.
+    CrossCutCrew {
+        log_id: u64,
+        pieces: u32,
+        first_id: u64,
+        partner_id: String,
+        partner_met: f64,
+    },
     /// Drive a road vehicle `km`, carrying `logs`.
     Drive {
         vehicle_id: u64,
@@ -367,23 +405,37 @@ impl HaulJob {
                     pieces,
                     first_id,
                 } => {
-                    *log_id > 0
+                    *log_id == self.log_id
                         && *pieces > 0
                         && *pieces <= MAX_CROSS_CUT_PIECES
                         && *first_id > 0
                         && first_id.checked_add(u64::from(*pieces)).is_some()
                 }
+                HaulAction::CrossCutCrew {
+                    log_id,
+                    pieces,
+                    first_id,
+                    partner_id,
+                    partner_met,
+                } => {
+                    *log_id == self.log_id
+                        && *pieces > 0
+                        && *pieces <= MAX_CROSS_CUT_PIECES
+                        && *first_id > 0
+                        && first_id.checked_add(u64::from(*pieces)).is_some()
+                        && !partner_id.trim().is_empty()
+                        && partner_met.is_finite()
+                        && *partner_met > 0.0
+                }
                 HaulAction::Drive {
                     vehicle_id,
                     km,
                     logs,
-                } => {
-                    *vehicle_id > 0 && km.is_finite() && *km >= 0.0 && logs.iter().all(|id| *id > 0)
-                }
+                } => *vehicle_id > 0 && km.is_finite() && *km >= 0.0 && valid_manifest(logs),
                 HaulAction::Load { vehicle_id, logs } => {
-                    *vehicle_id > 0 && logs.iter().all(|id| *id > 0)
+                    *vehicle_id > 0 && !logs.is_empty() && valid_manifest(logs)
                 }
-                HaulAction::Unload { logs } => logs.iter().all(|id| *id > 0),
+                HaulAction::Unload { logs } => !logs.is_empty() && valid_manifest(logs),
                 HaulAction::CarryToStore { log_id } => *log_id > 0,
                 HaulAction::Track {
                     vehicle_id,
@@ -405,6 +457,18 @@ impl HaulJob {
 
         true
     }
+}
+
+/// Reject duplicate or zero log IDs in persisted vehicle manifests.
+/// Duplicate entries could otherwise debit or move the same timber twice.
+fn valid_manifest(logs: &[u64]) -> bool {
+    // A persisted manifest must not exceed the maximum pieces from one cross-cut.
+    // Reject before allocating a potentially unbounded duplicate-detection set.
+    if logs.len() > MAX_CROSS_CUT_PIECES as usize {
+        return false;
+    }
+    let mut seen = HashSet::with_capacity(logs.len());
+    logs.iter().all(|id| *id > 0 && seen.insert(*id))
 }
 
 /// The estate's places a haul runs between.
@@ -471,6 +535,165 @@ pub fn ascent_m(
     climb
 }
 
+/// Shortest passable route summary between two estate points (D40).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TerrainRoute {
+    pub distance_m: f64,
+    pub ascent_m: f64,
+}
+
+/// Find a passable 8-connected route from `from` to `to` over terrain where
+/// `ground(pt)` returns `Some(elevation_m)` on passable cells and `None` on
+/// water/buildings/cliffs. Rejects segments steeper than `max_grade` (`|dz|/ds`).
+pub fn terrain_route(
+    ground: impl Fn((f64, f64)) -> Option<f64>,
+    from: (f64, f64),
+    to: (f64, f64),
+    cell_m: f64,
+    max_grade: f64,
+) -> Option<TerrainRoute> {
+    if !from.0.is_finite()
+        || !from.1.is_finite()
+        || !to.0.is_finite()
+        || !to.1.is_finite()
+        || !(cell_m.is_finite() && cell_m > 0.0)
+        || !(max_grade.is_finite() && max_grade >= 0.0)
+    {
+        return None;
+    }
+    let h_start = ground(from).filter(|h| h.is_finite())?;
+    let h_goal = ground(to).filter(|h| h.is_finite())?;
+    if distance_m(from, to) <= cell_m * 0.5 {
+        return Some(TerrainRoute {
+            distance_m: distance_m(from, to),
+            ascent_m: (h_goal - h_start).max(0.0),
+        });
+    }
+
+    let margin = 10;
+    let min_x = from.0.min(to.0) - (margin as f64) * cell_m;
+    let max_x = from.0.max(to.0) + (margin as f64) * cell_m;
+    let min_y = from.1.min(to.1) - (margin as f64) * cell_m;
+    let max_y = from.1.max(to.1) + (margin as f64) * cell_m;
+    let cols = (((max_x - min_x) / cell_m).ceil() as usize + 1).clamp(2, 160);
+    let rows = (((max_y - min_y) / cell_m).ceil() as usize + 1).clamp(2, 160);
+    let step_x = (max_x - min_x) / (cols - 1) as f64;
+    let step_y = (max_y - min_y) / (rows - 1) as f64;
+
+    let to_cell = |pt: (f64, f64)| -> (usize, usize) {
+        let c = ((pt.0 - min_x) / step_x)
+            .round()
+            .clamp(0.0, (cols - 1) as f64) as usize;
+        let r = ((pt.1 - min_y) / step_y)
+            .round()
+            .clamp(0.0, (rows - 1) as f64) as usize;
+        (r, c)
+    };
+    let start = to_cell(from);
+    let goal = to_cell(to);
+
+    let mut elev = vec![None; rows * cols];
+    for r in 0..rows {
+        for c in 0..cols {
+            let pt = (min_x + c as f64 * step_x, min_y + r as f64 * step_y);
+            elev[r * cols + c] = ground(pt).filter(|h| h.is_finite());
+        }
+    }
+    elev[start.0 * cols + start.1] = Some(h_start);
+    elev[goal.0 * cols + goal.1] = Some(h_goal);
+
+    #[derive(Clone, Copy)]
+    struct Node {
+        cost: f64,
+        dist: f64,
+        climb: f64,
+        idx: usize,
+    }
+    impl PartialEq for Node {
+        fn eq(&self, other: &Self) -> bool {
+            self.cost.to_bits() == other.cost.to_bits() && self.idx == other.idx
+        }
+    }
+    impl Eq for Node {}
+    impl Ord for Node {
+        fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+            other
+                .cost
+                .total_cmp(&self.cost)
+                .then_with(|| self.idx.cmp(&other.idx))
+        }
+    }
+    impl PartialOrd for Node {
+        fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+
+    let n = rows * cols;
+    let mut best_cost = vec![f64::INFINITY; n];
+    let mut heap = std::collections::BinaryHeap::new();
+    let start_idx = start.0 * cols + start.1;
+    let goal_idx = goal.0 * cols + goal.1;
+    best_cost[start_idx] = 0.0;
+    heap.push(Node {
+        cost: 0.0,
+        dist: 0.0,
+        climb: 0.0,
+        idx: start_idx,
+    });
+
+    while let Some(cur) = heap.pop() {
+        if cur.idx == goal_idx {
+            return Some(TerrainRoute {
+                distance_m: cur.dist,
+                ascent_m: cur.climb,
+            });
+        }
+        if cur.cost > best_cost[cur.idx] {
+            continue;
+        }
+        let r = cur.idx / cols;
+        let c = cur.idx % cols;
+        let h0 = match elev[cur.idx] {
+            Some(h) => h,
+            None => continue,
+        };
+        for dr in -1_isize..=1 {
+            for dc in -1_isize..=1 {
+                if dr == 0 && dc == 0 {
+                    continue;
+                }
+                let nr = r as isize + dr;
+                let nc = c as isize + dc;
+                if nr < 0 || nr >= rows as isize || nc < 0 || nc >= cols as isize {
+                    continue;
+                }
+                let n_idx = nr as usize * cols + nc as usize;
+                let Some(h1) = elev[n_idx] else {
+                    continue;
+                };
+                let ds = ((dc as f64 * step_x).hypot(dr as f64 * step_y)).max(1e-9);
+                let dz = h1 - h0;
+                if (dz.abs() / ds) > max_grade {
+                    continue;
+                }
+                let climb = dz.max(0.0);
+                let next_cost = cur.cost + ds + 6.0 * climb;
+                if next_cost < best_cost[n_idx] {
+                    best_cost[n_idx] = next_cost;
+                    heap.push(Node {
+                        cost: next_cost,
+                        dist: cur.dist + ds,
+                        climb: cur.climb + climb,
+                        idx: n_idx,
+                    });
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Every way of moving `log` the estate allows, on flat ground; see
 /// [`haul_plans_over`].
 pub fn haul_plans(
@@ -511,12 +734,55 @@ pub fn haul_plans_over(
     first_piece_id: u64,
     climb: &dyn Fn((f64, f64), (f64, f64)) -> f64,
 ) -> Result<Vec<HaulJob>, LabourError> {
+    haul_plans_routed(
+        log,
+        founder_m,
+        body,
+        labour,
+        site,
+        fleet,
+        first_piece_id,
+        &|from, to| (distance_m(from, to), climb(from, to)),
+    )
+}
+
+/// Every way of moving `log` the estate allows using a terrain-aware route
+/// function returning `(distance_m, ascent_m)` between two points (D40).
+#[allow(clippy::too_many_arguments)]
+pub fn haul_plans_routed(
+    log: &Log,
+    founder_m: (f64, f64),
+    body: &LabourBody,
+    labour: &LabourTable,
+    site: &HaulSite,
+    fleet: &Fleet,
+    first_piece_id: u64,
+    route: &dyn Fn((f64, f64), (f64, f64)) -> (f64, f64),
+) -> Result<Vec<HaulJob>, LabourError> {
     if !log.has_valid_physical_state() {
         return Err(LabourError::InvalidTimberLogState);
     }
+    let valid_ute = fleet.ute.is_none_or(|ute| {
+        ute.item_id > 0
+            && ute.litres.is_finite()
+            && ute.litres >= 0.0
+            && ute.litres_per_km.is_finite()
+            && ute.litres_per_km > 0.0
+    });
+    let valid_excavator = fleet.excavator.is_none_or(|excavator| {
+        excavator.item_id > 0
+            && excavator.litres.is_finite()
+            && excavator.litres >= 0.0
+            && excavator.litres_per_hour.is_finite()
+            && excavator.litres_per_hour > 0.0
+    });
+    if !valid_ute || !valid_excavator {
+        return Err(LabourError::InvalidVehicleState);
+    }
     let walk = |d: f64| labour.walking_time_s(body, d, 0.0, 0.0);
     let leg = |from: (f64, f64), to: (f64, f64), load_kg: f64| {
-        labour.walking_time_s(body, distance_m(from, to), climb(from, to), load_kg)
+        let (dist, climb) = route(from, to);
+        labour.walking_time_s(body, dist, climb, load_kg)
     };
     let carry_met = labour.met("carrying_stacking_logs")?;
     let mut plans = Vec::new();
@@ -542,6 +808,11 @@ pub fn haul_plans_over(
                     requested_pieces: pieces,
                     maximum_pieces: MAX_CROSS_CUT_PIECES,
                 });
+            }
+            // Reject an exhausted one-based ID range before cross_cut can panic
+            // or a later task can wrap its reserved piece identifiers.
+            if first_piece_id == 0 || first_piece_id.checked_add(u64::from(pieces)).is_none() {
+                return Err(LabourError::InvalidHaulJobState);
             }
             let split = log.cross_cut(pieces, first_piece_id);
             let largest_mass = split.iter().map(Log::green_kg).fold(0.0, f64::max);
@@ -596,19 +867,22 @@ pub fn haul_plans_over(
             met: WALKING_MET,
             ends_at_m: site.garage_m,
         });
-        let drive = |from: (f64, f64), to: (f64, f64), logs: Vec<u64>| HaulTask {
-            action: HaulAction::Drive {
-                vehicle_id: ute.item_id,
-                km: distance_m(from, to) / 1_000.0,
-                logs,
-            },
-            duration_s: distance_m(from, to) / speed,
-            met: drive_met,
-            ends_at_m: to,
+        let drive = |from: (f64, f64), to: (f64, f64), logs: Vec<u64>| {
+            let dist = route(from, to).0;
+            HaulTask {
+                action: HaulAction::Drive {
+                    vehicle_id: ute.item_id,
+                    km: dist / 1_000.0,
+                    logs,
+                },
+                duration_s: dist / speed,
+                met: drive_met,
+                ends_at_m: to,
+            }
         };
         tasks.push_back(drive(site.garage_m, butt, Vec::new()));
         let ids: Vec<u64> = (0..pieces).map(|i| first_piece_id + u64::from(i)).collect();
-        let mut km = distance_m(site.garage_m, butt) / 1_000.0;
+        let mut km = route(site.garage_m, butt).0 / 1_000.0;
         for (t, trip) in ids.chunks(per_trip as usize).enumerate() {
             let (mut carry_s, mut back_s) = (0.0, 0.0);
             for &id in trip {
@@ -641,7 +915,7 @@ pub fn haul_plans_over(
                 met: (carry_s * carry_met + back_s * WALKING_MET) / (carry_s + back_s).max(1e-9),
                 ends_at_m: site.store_m,
             });
-            km += distance_m(butt, site.store_m) / 1_000.0;
+            km += route(butt, site.store_m).0 / 1_000.0;
             if (t + 1) * (per_trip as usize) < ids.len() {
                 tasks.push_back(drive(site.store_m, butt, Vec::new()));
                 km += distance_m(site.store_m, butt) / 1_000.0;
@@ -779,6 +1053,24 @@ pub fn quickest(plans: Vec<HaulJob>) -> Option<HaulJob> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[should_panic(expected = "cross-cut source log has invalid physical state")]
+    fn cross_cut_rejects_finite_source_with_overflowed_endpoint() {
+        let log = Log {
+            id: 1,
+            position_m: (f64::MAX, 0.0),
+            heading_rad: std::f64::consts::PI,
+            length_m: 1.0e308,
+            diameter_m: 0.5,
+            dry_kg: 100.0,
+            carbon_kgc: 50.0,
+            water_kg: 50.0,
+            place: LogPlace::Ground,
+        };
+        assert!(!log.has_valid_physical_state());
+        let _ = log.cross_cut(2, 10);
+    }
 
     #[test]
     fn a_walk_climbs_the_rises_along_it_and_going_down_is_free() {
@@ -986,6 +1278,128 @@ mod tests {
             assert!(
                 matches!(result, Err(LabourError::InvalidTimberLogState)),
                 "invalid source log must be rejected before cross-cut materialisation: {result:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn haul_planning_rejects_malformed_road_and_tracked_vehicle_state() {
+        let (labour, body) = (labour(), body());
+        let l = log();
+        let valid_ute = RoadVehicle {
+            item_id: 1,
+            litres: 100.0,
+            litres_per_km: 0.27,
+        };
+        let valid_excavator = TrackedMachine {
+            item_id: 2,
+            litres: 100.0,
+            litres_per_hour: 32.4,
+        };
+
+        let invalid_utes = [
+            RoadVehicle {
+                item_id: 0,
+                ..valid_ute
+            },
+            RoadVehicle {
+                litres: -1.0,
+                ..valid_ute
+            },
+            RoadVehicle {
+                litres: f64::NAN,
+                ..valid_ute
+            },
+            RoadVehicle {
+                litres: f64::INFINITY,
+                ..valid_ute
+            },
+            RoadVehicle {
+                litres_per_km: 0.0,
+                ..valid_ute
+            },
+            RoadVehicle {
+                litres_per_km: -0.1,
+                ..valid_ute
+            },
+            RoadVehicle {
+                litres_per_km: f64::NAN,
+                ..valid_ute
+            },
+            RoadVehicle {
+                litres_per_km: f64::INFINITY,
+                ..valid_ute
+            },
+        ];
+        for ute in invalid_utes {
+            let result = haul_plans(
+                &l,
+                (0.0, 0.0),
+                &body,
+                &labour,
+                &site(),
+                &Fleet {
+                    ute: Some(ute),
+                    excavator: None,
+                },
+                100,
+            );
+            assert!(
+                matches!(result, Err(LabourError::InvalidVehicleState)),
+                "malformed road vehicle must be rejected before planning: {result:?}"
+            );
+        }
+
+        let invalid_excavators = [
+            TrackedMachine {
+                item_id: 0,
+                ..valid_excavator
+            },
+            TrackedMachine {
+                litres: -1.0,
+                ..valid_excavator
+            },
+            TrackedMachine {
+                litres: f64::NAN,
+                ..valid_excavator
+            },
+            TrackedMachine {
+                litres: f64::INFINITY,
+                ..valid_excavator
+            },
+            TrackedMachine {
+                litres_per_hour: 0.0,
+                ..valid_excavator
+            },
+            TrackedMachine {
+                litres_per_hour: -0.1,
+                ..valid_excavator
+            },
+            TrackedMachine {
+                litres_per_hour: f64::NAN,
+                ..valid_excavator
+            },
+            TrackedMachine {
+                litres_per_hour: f64::INFINITY,
+                ..valid_excavator
+            },
+        ];
+        for excavator in invalid_excavators {
+            let result = haul_plans(
+                &l,
+                (0.0, 0.0),
+                &body,
+                &labour,
+                &site(),
+                &Fleet {
+                    ute: None,
+                    excavator: Some(excavator),
+                },
+                100,
+            );
+            assert!(
+                matches!(result, Err(LabourError::InvalidVehicleState)),
+                "malformed tracked vehicle must be rejected before planning: {result:?}"
             );
         }
     }
@@ -1216,6 +1630,144 @@ mod tests {
     }
 
     #[test]
+    fn physical_state_rejects_finite_coordinates_with_overflowing_endpoints() {
+        let mut source = log();
+        source.position_m = (f64::MAX, 0.0);
+        source.length_m = f64::MAX;
+        source.heading_rad = 0.0;
+        assert!(!source.has_valid_physical_state());
+        assert!(!source.tip_m().0.is_finite());
+    }
+
+    #[test]
+    fn persisted_haul_rejects_cross_cut_for_a_different_source_log() {
+        for crew in [false, true] {
+            let action = if crew {
+                HaulAction::CrossCutCrew {
+                    log_id: 99,
+                    pieces: 2,
+                    first_id: 100,
+                    partner_id: "partner".to_owned(),
+                    partner_met: 3.0,
+                }
+            } else {
+                HaulAction::CrossCut {
+                    log_id: 99,
+                    pieces: 2,
+                    first_id: 100,
+                }
+            };
+            let job = HaulJob {
+                log_id: 42,
+                method: HaulMethod::OnFoot,
+                tasks: VecDeque::from([HaulTask {
+                    action,
+                    duration_s: 60.0,
+                    met: 3.0,
+                    ends_at_m: (0.0, 0.0),
+                }]),
+                worked_s: 0.0,
+            };
+            assert!(!job.has_valid_persisted_state());
+        }
+    }
+
+    #[test]
+    fn persisted_haul_rejects_empty_load_and_unload_manifests() {
+        for action in [
+            HaulAction::Load {
+                vehicle_id: 7,
+                logs: vec![],
+            },
+            HaulAction::Unload { logs: vec![] },
+        ] {
+            let job = HaulJob {
+                log_id: 42,
+                method: HaulMethod::Ute,
+                tasks: VecDeque::from([HaulTask {
+                    action,
+                    duration_s: 10.0,
+                    met: 2.0,
+                    ends_at_m: (0.0, 0.0),
+                }]),
+                worked_s: 0.0,
+            };
+            assert!(!job.has_valid_persisted_state());
+        }
+        // Empty return drives remain legitimate after unloading timber.
+        let return_drive = HaulJob {
+            log_id: 42,
+            method: HaulMethod::Ute,
+            tasks: VecDeque::from([HaulTask {
+                action: HaulAction::Drive {
+                    vehicle_id: 7,
+                    km: 1.0,
+                    logs: vec![],
+                },
+                duration_s: 10.0,
+                met: 2.0,
+                ends_at_m: (0.0, 0.0),
+            }]),
+            worked_s: 0.0,
+        };
+        assert!(return_drive.has_valid_persisted_state());
+    }
+
+    #[test]
+    fn persisted_haul_rejects_duplicate_vehicle_manifest_ids() {
+        for action in [
+            HaulAction::Drive {
+                vehicle_id: 7,
+                km: 1.0,
+                logs: vec![42, 42],
+            },
+            HaulAction::Load {
+                vehicle_id: 7,
+                logs: vec![42, 42],
+            },
+            HaulAction::Unload { logs: vec![42, 42] },
+        ] {
+            let job = HaulJob {
+                log_id: 42,
+                method: HaulMethod::Ute,
+                tasks: VecDeque::from([HaulTask {
+                    action,
+                    duration_s: 10.0,
+                    met: 2.0,
+                    ends_at_m: (0.0, 0.0),
+                }]),
+                worked_s: 0.0,
+            };
+            assert!(!job.has_valid_persisted_state());
+        }
+        assert!(valid_manifest(&[42, 43]));
+        assert!(!valid_manifest(&[0]));
+        assert!(valid_manifest(
+            &(1..=MAX_CROSS_CUT_PIECES as u64).collect::<Vec<_>>()
+        ));
+        assert!(!valid_manifest(
+            &(1..=MAX_CROSS_CUT_PIECES as u64 + 1).collect::<Vec<_>>()
+        ));
+    }
+
+    #[test]
+    fn haul_planner_rejects_exhausted_piece_ids_before_cross_cut() {
+        let (labour, body) = (labour(), body());
+        for first_id in [0, u64::MAX] {
+            let result = haul_plans(
+                &log(),
+                (0.0, 0.0),
+                &body,
+                &labour,
+                &site(),
+                &fleet(100.0, 0.0),
+                first_id,
+            );
+            assert!(matches!(result, Err(LabourError::InvalidHaulJobState)));
+        }
+    }
+
+    #[test]
     fn the_excavator_lifts_only_what_it_is_rated_for_and_only_with_fuel() {
         let (labour, body) = (labour(), body());
         let l = log();
@@ -1285,5 +1837,82 @@ mod tests {
         )
         .unwrap();
         assert_eq!(quickest(plans).unwrap().method, HaulMethod::OnFoot);
+    }
+
+    #[test]
+    fn persisted_zero_log_id_is_invalid_physical_state() {
+        let mut source = log();
+        assert!(source.has_valid_physical_state());
+        source.id = 0;
+        assert!(!source.has_valid_physical_state());
+    }
+
+    #[test]
+    fn shared_tip_projection_matches_cross_cut_source_geometry() {
+        let source = log();
+        let tip = source.tip_m();
+        let butt = source.butt_m();
+        let pieces = source.cross_cut(2, 100);
+        assert_eq!(pieces.len(), 2);
+        assert!(source.has_valid_physical_state());
+        assert!((pieces[0].butt_m().0 - butt.0).abs() < 1e-9);
+        assert!((pieces[1].tip_m().0 - tip.0).abs() < 1e-9);
+        assert!((pieces[1].tip_m().1 - tip.1).abs() < 1e-9);
+    }
+
+    #[test]
+    fn terrain_route_detours_around_obstacle_and_routed_haul_reflects_detour() {
+        let straight = terrain_route(|_| Some(10.0), (0.0, 0.0), (100.0, 0.0), 10.0, 0.5).unwrap();
+        assert!((straight.distance_m - 100.0).abs() < 1e-6);
+        assert_eq!(straight.ascent_m, 0.0);
+
+        // Impassable pond in the middle forces a detour longer than 100 m.
+        let detour = terrain_route(
+            |(x, y)| {
+                if (35.0..=65.0).contains(&x) && (-20.0..=20.0).contains(&y) {
+                    None
+                } else {
+                    Some(10.0)
+                }
+            },
+            (0.0, 0.0),
+            (100.0, 0.0),
+            10.0,
+            0.5,
+        )
+        .unwrap();
+        assert!(detour.distance_m > 105.0);
+
+        // Blocked goal or non-finite inputs return None.
+        assert!(terrain_route(|_| None, (0.0, 0.0), (100.0, 0.0), 10.0, 0.5).is_none());
+        assert!(terrain_route(|_| Some(0.0), (f64::NAN, 0.0), (100.0, 0.0), 10.0, 0.5).is_none());
+
+        let l = log();
+        let body = body();
+        let labour = LabourTable::load_default().unwrap();
+        let flat = haul_plans(
+            &l,
+            (0.0, 0.0),
+            &body,
+            &labour,
+            &site(),
+            &fleet(100.0, 0.0),
+            100,
+        )
+        .unwrap();
+        let routed = haul_plans_routed(
+            &l,
+            (0.0, 0.0),
+            &body,
+            &labour,
+            &site(),
+            &fleet(100.0, 0.0),
+            100,
+            &|a, b| (distance_m(a, b) * 1.5, 5.0),
+        )
+        .unwrap();
+        let flat_ute = flat.iter().find(|p| p.method == HaulMethod::Ute).unwrap();
+        let routed_ute = routed.iter().find(|p| p.method == HaulMethod::Ute).unwrap();
+        assert!(routed_ute.total_s() > flat_ute.total_s());
     }
 }

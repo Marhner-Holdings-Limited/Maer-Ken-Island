@@ -60,6 +60,8 @@ fn action_phrase(action: ActionKind) -> &'static str {
         ActionKind::Intimacy => "I want to be close to someone right now",
         ActionKind::WebSearch => "I want to look something up",
         ActionKind::SendEmail => "I should reach out to someone",
+        ActionKind::Work => "I should head to work",
+        ActionKind::Buy => "I need to buy what we need",
     }
 }
 

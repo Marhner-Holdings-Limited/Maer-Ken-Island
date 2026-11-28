@@ -242,6 +242,8 @@ impl DecisionEngine {
             // agents never have a reason to select either.
             ActionKind::WebSearch => 0.0,
             ActionKind::SendEmail => 0.0,
+            ActionKind::Work => 0.0,
+            ActionKind::Buy => 0.0,
         };
 
         // Boost by relevant procedural skill proficiency

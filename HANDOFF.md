@@ -187,6 +187,34 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 - After every feature or fix, update `docs/ISLAND_SYSTEM_STATUS.md`, the deviation register, the
   plan's status notes, and `WORK_REMAINING.md`.
 
+## 2026-11-01 follow-up: map cell environment inspector
+- The web island map now exposes already-persisted `/api/cell` biome, mean annual temperature, precipitation and land NPP on click, using a pure tested formatter. Sea cells do not claim that unmodelled marine NPP is zero biological activity. Added the embedded module to the Rust server's asset table and the web CI test job.
+- Verified on OpenCommander `amd`: `node --test apps/island/tests/cell-details.test.mjs` **3/3 passed**, Node syntax checks passed, `cargo fmt --all -- --check` passed. Rust server test could **not** run offline because `aead v0.5.2` was not cached. Full CI on the new SHA must confirm the Rust asset route test.
+- No simulation/ledger/replay change; D55 remains open. Next: confirm full CI, run slow week/year replay and ledger acceptance, then implement a sourced realism/industry item from `WORK_REMAINING.md`.
+
+
+## 2026-11-02 continuation: live People inspector refresh
+- The People inspector formerly loaded each person's record only on selection, even while the island clock continued ticking. It now refreshes the selected **live** record every five seconds without a loading skeleton or URL change; hidden tabs and stored-only populations do not poll.
+- Added a non-overlapping inspector controller: a new selection aborts a pending refresh, stale responses cannot overwrite a different person, and a transient poll error preserves the last successful record. JSON export continues to represent the exact displayed snapshot. No simulation logic, deterministic replay hashes, ledgers or source packs changed.
+- OpenCommander `amd`: **29/29** targeted Node tests passed (three new inspector tests), JS syntax, `cargo fmt --all -- --check`, and `git diff --check` passed. Rust and full CI on the new SHA are pending.
+- [ ] Exact-SHA CI; [ ] slow week/year deterministic replay and carbon/water/material ledger acceptance; [ ] sourced ecology/industry and human autonomy milestones. Next: verify CI and run slow tests, then advance a sourced physics/industry slice.
+
+
+## 2026-11-02 continuation: live People roster independent of stored population
+
+- Verified the canonical dylmarriner/Maer-ken-island remote and PR #68; previous exact-head [CI #41333346433](https://github.com/dylmarriner/Maer-ken-island/actions/runs/41333346433) **passed**.
+- Found the live People page eagerly fetched /api/humans (stored Phase-0b population) before choosing /api/world/humans (running island). A stale or inaccessible stored endpoint could blank the **live** roster even though the running island was healthy. Now selects the source first and fetches only the relevant roster; a failed live request is not silently replaced by unrelated stored records.
+- Regression tests failed before the change (missing roster-source helper), then **32/32** Node dashboard tests passed including three new source-isolation cases. JS syntax, Cargo formatting and Git diff checks passed on OpenCommander amd. No simulation, ledger, snapshot, seed, source pack or replay digest changed.
+- [ ] Exact-new-SHA CI green. [ ] Slow week/year replay hashes and water/carbon/material ledger acceptance. [ ] Sourced ecology/industry, autonomy and open owner decisions.
+- Next: confirm CI and run the capacity-safe slow simulation acceptance; then advance a sourced physics/industry milestone.
+
+## 2026-11-02: validate live simulation clock before presenting People roster
+
+- Canonical target confirmed as `dylmarriner/Maer-ken-island`, distinct from `Maer-Ken`; PR #68. Previous exact-head CI [#41359624792](https://github.com/dylmarriner/Maer-ken-island/actions/runs/41359624792) **passed** all scheduled jobs; ignored slow simulation acceptance was skipped.
+- The People page's freshness status subtracts `records_at_tick` from `tick`, but live roster validation previously accepted missing, fractional, negative, future or unsafe-precision tick fields. A malformed response could show NaN or incorrectly call future records current. `reconcileLiveRoster` now requires both unsigned safe-integer ticks and `records_at_tick <= tick`, before changing the roster.
+- Regression failed before fix (missing tick accepted); after fix **39/39** dashboard Node tests passed, JavaScript syntax, `cargo fmt --all -- --check` and `git diff --check` passed on OpenCommander amd. No Rust simulation or pinned digests changed.
+- [ ] Exact-new-SHA full CI including desktop, Rust, installed backend and dashboard; [ ] week/year replay-hash slow acceptance and ledger checks; [ ] sourced ecology/material/water/carbon/industry milestones; [ ] owner acceptance.
+- Next: verify new CI and run capacity-safe deterministic week/year acceptance without changing pinned digests absent an audited reason. No live simulation or governance changes authorized.
 
 ## Latest engineering handoff
 
@@ -210,3 +238,37 @@ Remaining: complete all required jobs, review the exact-head test result, then m
 ## Latest replay work — 7 November 2026
 
 PR #123 merged as `f62afa24fbc6e22bcdf36042a65cbddb4fc8df1d`. The merged replay path preserves sparse imported identifiers, rejects backwards and duplicate per-tick positions before mutation, uses a runtime-only per-tick index for append, and bounds replay file I/O at 64 MiB. Exact-head workflow [#42417673535](https://github.com/dylmarriner/Maer-ken-island/actions/runs/42417673535) passed formatting, Clippy, fast Rust tests, desktop/backend, dashboard, computer service, scripts, dependency audit and week/year acceptance; nightly slow tests were skipped by design.
+PR #123 now preserves imported replay sequence identifiers as well as allocating live per-tick sequences in O(log distinct ticks). Replay accepts sparse strictly increasing identifiers, rejects backwards identifiers before mutation, and returns a replay log with the original identifiers intact. Regression: `replay_preserves_sparse_recorded_sequence_numbers`. See `docs/handoff/REPLAY_RECORD_SEQUENCE_MONOTONIC_20261107.md`. The latest source/test commits require fresh exact-head CI; do not merge until all required jobs pass.
+
+## 2026-11-23 snapshot temporary-file durability
+- Commit `74c392d` replaces clobber-prone process-ID temp writes with exclusive creation, collision retries, sync and failure cleanup; adds collision regression.
+- `rustfmt` and `git diff --check` passed. Targeted offline Cargo test submitted; collect its final result before claiming pass.
+- Next: confirm targeted test, replay hash suite, exact-head CI, and upstream reconciliation. No push/PR/deployment.
+
+
+## 2026-11-23 Snapshot directory durability iteration
+- Commit `6f1d00d`: after snapshot atomic rename, fsync the parent directory on Unix and surface sync errors; preserves exclusive temporary-file behavior.
+- Verified: `cargo fmt --all -- --check` and `git diff --check` passed. Runtime Cargo tests not completed due to previous host resource/timeouts; no replay-hash pass claimed.
+- Next: run constrained isolated Cargo snapshot and replay tests with sufficient memory; add power-loss/fault-injection coverage and inspect CI/PRs and architecture records. No push/PR/deployment.
+
+## 2026-11-23 verification slice
+- Engineering commits 04c62a7 and formatting follow-up: test all 16 snapshot temporary names occupied without clobbering files.
+- Verified git diff --check and pinned rustfmt --check; Cargo tests not passed due to resource pressure.
+- Next: run targeted Cargo test and replay-hash tests with adequate memory.
+
+## 2026-11-23 follow-up
+- Code: b293750; regression: 795c24b covers Unix non-UTF8 snapshot filenames.
+- Verified: cargo fmt --all -- --check and git diff --check. Cargo test job d4af3732fc5c941e096255c45a5d315f timed out (-9), no pass claimed.
+- Next: run mk_engine snapshot tests on runner with free memory/swap, then deterministic replay-hash tests.
+
+### 2026-11-23 18:49 NZDT iteration
+- Commit `8d73772`: add digest corruption regression to snapshot loader.
+- Verified: `cargo fmt --all` and `git diff --check` passed; clean tree after commit.
+- Targeted offline Cargo test launched but result not yet verified; check /tmp/maer-snapshot-test-20261123.log and process 3737582 on kubuntux.
+- Next: collect test result, fix build-resource bottleneck, run replay-hash equality and full suite, review CI/PRs.
+- No push/PR/deployment.
+
+### 2026-11-23 19:43 NZDT
+- Commit `e2109e3`: regression for digest-short snapshot rejection.
+- Verified `git diff --check`, `cargo fmt --all -- --check`. Targeted offline Cargo test timed out after 12 seconds during compilation (exit 124); no runtime pass claimed.
+- Next: use sufficiently resourced runner for snapshot and replay-hash suites, then reconcile CI and PRs. No push/PR/deployment.

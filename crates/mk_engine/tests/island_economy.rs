@@ -32,6 +32,154 @@ struct Household {
 }
 
 #[test]
+fn island_economy_runs_fortnightly_payroll_and_bills_household_utilities() {
+    use mk_engine::regional::economy::island::IslandEconomy;
+    use mk_engine::regional::town;
+
+    let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
+    let finance = FinanceReference::from_reference(&library).unwrap();
+    let pay = PayReference::from_reference(&library).unwrap();
+    let tariffs = Tariffs::from_reference(&library).unwrap();
+    let year_s = local_year_s();
+
+    let mut economy =
+        IslandEconomy::open(&finance, year_s, 0, &[town::POWER, town::STORE]).unwrap();
+    economy.enable_payroll(0);
+    economy
+        .fund_capital_expansion(0, town::POWER, 5_000_000, "power float")
+        .unwrap();
+
+    let rate = pay
+        .industry_rate("Electricity, Gas, Water and Waste Services")
+        .unwrap();
+    let power = economy.register_enterprise(town::POWER);
+    power.hire(&pay, "worker-1", rate).unwrap();
+    power.record_hours(&pay, "worker-1", 40.0).unwrap();
+
+    // Advance one fortnightly pay period: worker-1 is paid and receives a payslip.
+    let (slips, _) = economy.advance_with_payroll(PAY_PERIOD_S, &pay).unwrap();
+    assert_eq!(slips.len(), 1);
+    assert!(slips[0].paid > 0);
+    assert!(economy.ledger.balance(&Holder::Person("worker-1".into())) > 0);
+
+    // Household utility billing: partial payments keep supply on, stopping cuts off.
+    let mut meters = Meters::default();
+    let mut power_acct = BillingAccount::new();
+    let mut water_acct = BillingAccount::new();
+    meters.record_electricity(500.0);
+    meters.record_water(10.0);
+
+    let s1 = economy
+        .settle_household_utility_bill(
+            economy.month_s,
+            "worker-1",
+            &mut meters,
+            &tariffs,
+            &mut power_acct,
+            &mut water_acct,
+            town::POWER,
+            town::POWER,
+            Some(1_000),
+        )
+        .unwrap();
+    assert!(s1.power_connected && s1.water_connected);
+
+    let s2 = economy
+        .settle_household_utility_bill(
+            2 * economy.month_s + 1,
+            "worker-1",
+            &mut meters,
+            &tariffs,
+            &mut power_acct,
+            &mut water_acct,
+            town::POWER,
+            town::POWER,
+            Some(0),
+        )
+        .unwrap();
+    assert!(!s2.power_connected && !s2.water_connected);
+    economy.ledger.audit().unwrap();
+}
+
+#[test]
+fn founders_can_sell_homes_and_enterprises_with_optional_mortgages() {
+    use mk_engine::regional::economy::island::{IslandEconomy, FOUNDERS};
+    use mk_engine::regional::town;
+
+    let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
+    let finance = FinanceReference::from_reference(&library).unwrap();
+    let year_s = local_year_s();
+
+    let mut economy = IslandEconomy::open(&finance, year_s, 0, &[town::STORE]).unwrap();
+    economy
+        .ledger
+        .issue(0, Holder::Person("villager-1".into()), 200_000, "savings")
+        .unwrap();
+
+    // Cash sale of a home fails if villager lacks funds without a mortgage.
+    assert!(economy
+        .sell_home_to_villager(10, "villager-1", 500_000, None, &finance, "Town House 0")
+        .is_err());
+    assert_eq!(
+        economy.ledger.balance(&Holder::Person("villager-1".into())),
+        200_000
+    );
+
+    // Mortgage-backed home sale lends the 300,000-cent shortfall and pays founders 50/50.
+    let d_before = economy.ledger.balance(&Holder::Person(FOUNDERS[0].into()));
+    economy
+        .sell_home_to_villager(
+            10,
+            "villager-1",
+            500_000,
+            Some(120),
+            &finance,
+            "Town House 0",
+        )
+        .unwrap();
+    assert_eq!(
+        economy.ledger.balance(&Holder::Person("villager-1".into())),
+        0
+    );
+    assert_eq!(
+        economy.ledger.balance(&Holder::Person(FOUNDERS[0].into())),
+        d_before + 250_000
+    );
+
+    // Sale of an enterprise transfers 100% of future monthly dividends to the buyer.
+    economy
+        .ledger
+        .issue(
+            20,
+            Holder::Person("villager-2".into()),
+            1_000_000,
+            "capital",
+        )
+        .unwrap();
+    economy
+        .sell_enterprise_to_villager(20, town::STORE, "villager-2", 600_000, None, &finance)
+        .unwrap();
+    let store_holder = economy.enterprise(town::STORE).unwrap().holder();
+    economy
+        .ledger
+        .issue(30, store_holder, 10_000, "sales")
+        .unwrap();
+    economy
+        .enterprises
+        .iter_mut()
+        .find(|e| e.name == town::STORE)
+        .unwrap()
+        .book_income(10_000);
+    let closes = economy.advance(economy.month_s).unwrap();
+    let store_close = closes.iter().find(|c| c.enterprise == town::STORE).unwrap();
+    assert_eq!(
+        store_close.dividends,
+        vec![(Holder::Person("villager-2".into()), 5_000)]
+    );
+    economy.ledger.audit().unwrap();
+}
+
+#[test]
 fn a_year_of_the_town_s_money_is_conserved_and_pays_out_by_the_owner_s_rules() {
     let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
     let finance = FinanceReference::from_reference(&library).unwrap();
@@ -192,4 +340,223 @@ fn a_year_of_the_town_s_money_is_conserved_and_pays_out_by_the_owner_s_rules() {
     // The utility sold power and water to one paying house and paid a
     // lines worker's wages: it makes a loss, and pays no dividends.
     assert_eq!(founder_dividends, 0);
+}
+
+#[test]
+fn multi_enterprise_local_year_conserves_money_food_timber_and_hydro() {
+    use mk_engine::regional::economy::island::{IslandEconomy, PETROLEUM};
+    use mk_engine::regional::industry::food_timber_estate::{
+        EnterpriseModels, FoodTimberEstate, MinimalStartConfig,
+    };
+    use mk_engine::regional::industry::hydro::{design_hydro, HydroPlantState};
+    use mk_engine::regional::town;
+
+    let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
+    let finance = FinanceReference::from_reference(&library).unwrap();
+    let pay = PayReference::from_reference(&library).unwrap();
+    let tariffs = Tariffs::from_reference(&library).unwrap();
+    let estate_models = EnterpriseModels::from_reference(&library).unwrap();
+    let year_s = local_year_s();
+
+    let mut economy = IslandEconomy::open(
+        &finance,
+        year_s,
+        0,
+        &[
+            PETROLEUM,
+            town::POWER,
+            town::STORE,
+            town::HEALTH,
+            town::SCHOOL,
+        ],
+    )
+    .unwrap();
+    economy.enable_payroll(0);
+    for ent_name in [
+        PETROLEUM,
+        town::POWER,
+        town::STORE,
+        town::HEALTH,
+        town::SCHOOL,
+    ] {
+        economy
+            .fund_capital_expansion(0, ent_name, 2_000_000, "working capital")
+            .unwrap();
+    }
+
+    let power_rate = pay
+        .industry_rate("Electricity, Gas, Water and Waste Services")
+        .unwrap();
+    economy
+        .register_enterprise(town::POWER)
+        .hire(&pay, "power-worker", power_rate)
+        .unwrap();
+    let farm_rate = pay.industry_rate("Total All Industries").unwrap();
+    economy
+        .register_enterprise("food_farm")
+        .hire(&pay, "farm-worker", farm_rate)
+        .unwrap();
+
+    let mut estate =
+        FoodTimberEstate::minimal_start(&estate_models, MinimalStartConfig::default()).unwrap();
+    let hydro_design = design_hydro(30.0, 40.0, 400.0, &[2.0], 0.3).unwrap();
+    let mut hydro_state = HydroPlantState::new(10_000.0, 20.0, 0.2);
+
+    let mut meters = Meters::default();
+    let mut power_acct = BillingAccount::new();
+    let mut water_acct = BillingAccount::new();
+
+    let steps = 26_usize;
+    let dt_s = year_s as f64 / steps as f64;
+    for step in 1..=steps {
+        let t = ((step as f64) * dt_s).round() as u64;
+        economy
+            .register_enterprise(town::POWER)
+            .record_hours(&pay, "power-worker", 40.0)
+            .unwrap();
+        economy
+            .register_enterprise("food_farm")
+            .record_hours(&pay, "farm-worker", 40.0)
+            .unwrap();
+
+        let kw = hydro_state.step(dt_s / 3_600.0, 2.0, &hydro_design, 0.3);
+        assert!(kw > 0.0);
+        estate.step(&estate_models, dt_s, 0.0).unwrap();
+
+        meters.record_electricity(120.0);
+        meters.record_water(3.0);
+        let _ = economy
+            .settle_household_utility_bill(
+                t,
+                "power-worker",
+                &mut meters,
+                &tariffs,
+                &mut power_acct,
+                &mut water_acct,
+                town::POWER,
+                town::POWER,
+                None,
+            )
+            .unwrap();
+        let _ = economy.advance_with_payroll(t, &pay).unwrap();
+    }
+
+    economy.ledger.audit().unwrap();
+    estate.verify_conservation(&estate_models).unwrap();
+    assert!(hydro_state.operating_hours > 0.0 && hydro_state.wear > 0.0);
+    hydro_state.overhaul();
+    assert_eq!(hydro_state.wear, 0.0);
+}
+
+#[test]
+fn nonpaying_tenant_is_evicted_while_paying_tenant_keeps_house() {
+    use mk_engine::regional::economy::island::{IslandEconomy, Tenancy};
+    use mk_engine::regional::town;
+
+    let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
+    let finance = FinanceReference::from_reference(&library).unwrap();
+    let tariffs = Tariffs::from_reference(&library).unwrap();
+    let year_s = local_year_s();
+
+    let mut economy = IslandEconomy::open(&finance, year_s, 0, &[town::POWER]).unwrap();
+    economy.register_enterprise("housing");
+    economy
+        .ledger
+        .issue(0, Holder::Person("paying".into()), 200_000, "savings")
+        .unwrap();
+    economy
+        .ledger
+        .issue(0, Holder::Person("nonpaying".into()), 1, "pin")
+        .unwrap();
+
+    let mut paying_tenancy = Tenancy::new("House 1", "paying", 20_000);
+    let mut nonpaying_tenancy = Tenancy::new("House 2", "nonpaying", 20_000);
+    let mut meters_a = Meters::default();
+    let mut meters_b = Meters::default();
+    let (mut p_a, mut w_a) = (BillingAccount::new(), BillingAccount::new());
+    let (mut p_b, mut w_b) = (BillingAccount::new(), BillingAccount::new());
+
+    meters_a.record_electricity(50.0);
+    meters_b.record_electricity(50.0);
+
+    // Month 1: paying tenant pays rent & utilities; nonpaying tenant pays 0.
+    let r_a1 = economy
+        .settle_household_rent_and_bills(
+            economy.month_s,
+            &mut paying_tenancy,
+            &mut meters_a,
+            &tariffs,
+            &mut p_a,
+            &mut w_a,
+            "housing",
+            town::POWER,
+            town::POWER,
+            None,
+        )
+        .unwrap();
+    assert!(!r_a1.evicted && r_a1.rent_paid == 20_000);
+
+    let r_b1 = economy
+        .settle_household_rent_and_bills(
+            economy.month_s,
+            &mut nonpaying_tenancy,
+            &mut meters_b,
+            &tariffs,
+            &mut p_b,
+            &mut w_b,
+            "housing",
+            town::POWER,
+            town::POWER,
+            Some(0),
+        )
+        .unwrap();
+    assert!(!r_b1.evicted);
+
+    // Month 2: nonpaying tenant has gone over a month without paying, yet the
+    // world itself does NOT auto-evict — an accountant must document it and a
+    // housing manager must execute the eviction.
+    let r_b2 = economy
+        .settle_household_rent_and_bills(
+            2 * economy.month_s + 1,
+            &mut nonpaying_tenancy,
+            &mut meters_b,
+            &tariffs,
+            &mut p_b,
+            &mut w_b,
+            "housing",
+            town::POWER,
+            town::POWER,
+            Some(0),
+        )
+        .unwrap();
+    assert!(!r_b2.evicted && !nonpaying_tenancy.evicted);
+    assert!(!r_b2.power_connected && !r_b2.water_connected);
+
+    assert!(economy
+        .document_delinquency(
+            2 * economy.month_s + 1,
+            "accountant-1",
+            &paying_tenancy,
+            &p_a,
+            &w_a,
+        )
+        .is_none());
+    let notice = economy
+        .document_delinquency(
+            2 * economy.month_s + 1,
+            "accountant-1",
+            &nonpaying_tenancy,
+            &p_b,
+            &w_b,
+        )
+        .expect("accountant documents unpaid bills");
+    assert_eq!(notice.documented_by, "accountant-1");
+    assert!(economy.execute_eviction("housing-mgr-1", &notice, &mut nonpaying_tenancy));
+    assert!(nonpaying_tenancy.evicted);
+    assert_eq!(
+        nonpaying_tenancy.evicted_by.as_deref(),
+        Some("housing-mgr-1")
+    );
+    assert!(!paying_tenancy.evicted);
+    economy.ledger.audit().unwrap();
 }

@@ -258,6 +258,59 @@ pub fn found_from_reference(
 /// other in the town (owner, 2026-10-13).
 pub const HEALTH: &str = "Gem Health";
 pub const SCHOOL: &str = "Gem School";
+pub const POWER: &str = "Gem Power";
+pub const GAS: &str = "Gem Gas";
+pub const BANK: &str = "Gem Bank";
+pub const STORE: &str = "Gem Store";
+pub const ESTATE_FARM: &str = "Gem Estate Farm";
+pub const FORESTRY: &str = "Gem Forestry";
+pub const FISHERY: &str = "Gem Fishery";
+
+/// A town house assigned to one founding or growing household.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TownHouse {
+    pub household: u32,
+    pub label: String,
+    pub bedrooms: u8,
+}
+
+/// Minimal initial staff openings for the town's core utilities and services
+/// (owner, 2026-11-28: start tiny, just enough for the town to survive, and
+/// expand later at the founders' expense as the town grows).
+pub fn minimal_town_openings(has_oil: bool, has_hydro: bool) -> Vec<Opening> {
+    let mut openings = vec![
+        Opening {
+            enterprise: BANK.into(),
+            role: "bank officer".into(),
+            staff: 1,
+        },
+        Opening {
+            enterprise: STORE.into(),
+            role: "storekeeper".into(),
+            staff: 1,
+        },
+    ];
+    if has_hydro {
+        openings.push(Opening {
+            enterprise: POWER.into(),
+            role: "hydro operator".into(),
+            staff: 1,
+        });
+    }
+    if has_oil {
+        openings.push(Opening {
+            enterprise: super::economy::island::PETROLEUM.into(),
+            role: "field and refinery operator".into(),
+            staff: 1,
+        });
+        openings.push(Opening {
+            enterprise: GAS.into(),
+            role: "gas plant operator".into(),
+            staff: 1,
+        });
+    }
+    openings
+}
 
 pub fn found(openings: &[Opening], demography: &Demography, seed: &[u8; 32]) -> Town {
     let mut town = Town::default();
@@ -270,6 +323,42 @@ pub fn found(openings: &[Opening], demography: &Demography, seed: &[u8; 32]) -> 
 }
 
 impl Town {
+    /// Assign one dedicated town house per household (never in the founders'
+    /// house), sized by household member count.
+    pub fn assign_houses(&self) -> Vec<TownHouse> {
+        self.households
+            .iter()
+            .map(|h| {
+                let bedrooms = match h.members.len() {
+                    0..=2 => 1,
+                    3..=4 => 2,
+                    5..=6 => 3,
+                    _ => 4,
+                };
+                TownHouse {
+                    household: h.id,
+                    label: format!("Town House {}", h.id),
+                    bedrooms,
+                }
+            })
+            .collect()
+    }
+
+    /// Expand the town with additional hired workers and their households as
+    /// businesses grow.
+    pub fn expand_with_openings(
+        &mut self,
+        openings: &[Opening],
+        demography: &Demography,
+        seed: &[u8; 32],
+    ) {
+        for opening in openings {
+            for _ in 0..opening.staff {
+                self.settle(&opening.enterprise, &opening.role, demography, seed);
+            }
+        }
+    }
+
     /// Children of school age: from 5, when a New Zealand child may start
     /// school, to the end of childhood here (D67).
     pub fn school_age(&self) -> usize {

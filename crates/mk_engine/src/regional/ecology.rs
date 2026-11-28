@@ -607,7 +607,7 @@ impl RegionalEcologyState {
         harvest_kgc_m2_yr: Option<&Grid2<f64>>,
         disturbance_per_yr: Option<&Grid2<f64>>,
     ) {
-        self.step_shedding(dt_seconds, harvest_kgc_m2_yr, disturbance_per_yr);
+        self.step_shedding(dt_seconds, harvest_kgc_m2_yr, disturbance_per_yr, None);
     }
 
     /// [`Self::step`], returning what each cell's plants shed to the ground
@@ -618,16 +618,18 @@ impl RegionalEcologyState {
         dt_seconds: f64,
         harvest_kgc_m2_yr: Option<&Grid2<f64>>,
         disturbance_per_yr: Option<&Grid2<f64>>,
+        npp_override: Option<&[f64]>,
     ) -> Vec<f64> {
         let mut shed = vec![0.0; self.biomass_kgc_m2.data().len()];
         if !(dt_seconds.is_finite() && dt_seconds > 0.0) {
             return shed;
         }
         let dt_years = dt_seconds / SECONDS_PER_YEAR;
+        let npp_slice = npp_override.unwrap_or_else(|| self.npp_kgc_m2_yr.data());
         for (i, shed) in shed.iter_mut().enumerate() {
             let (next, lost) = plant_cell_step(
                 self.biome_grid.data()[i],
-                self.npp_kgc_m2_yr.data()[i],
+                npp_slice[i],
                 self.biomass_kgc_m2.data()[i],
                 harvest_kgc_m2_yr.map(|h| h.data()[i]),
                 disturbance_per_yr.map(|d| d.data()[i]),
@@ -671,26 +673,50 @@ impl RegionalEcologyState {
     /// cell's production (passed to the plants as harvest), then their own
     /// pools advance. `cell_area_m2` converts the per-area flows to kg.
     pub fn step_with_grazers(&mut self, dt_seconds: f64, cell_area_m2: f64) -> GrazerFlows {
+        self.step_with_grazers_and_nutrients(dt_seconds, cell_area_m2, None)
+    }
+
+    /// [`Self::step_with_grazers`], optionally throttling each cell's NPP with
+    /// D31 soil-nutrient limitation when `nutrients` and `self.soil` are present.
+    pub fn step_with_grazers_and_nutrients(
+        &mut self,
+        dt_seconds: f64,
+        cell_area_m2: f64,
+        nutrients: Option<&super::soil::SoilNutrientState>,
+    ) -> GrazerFlows {
         if !(dt_seconds.is_finite() && dt_seconds > 0.0) {
             return GrazerFlows::default();
         }
         let dt_years = dt_seconds / SECONDS_PER_YEAR;
+        let scaled_npp: Option<Vec<f64>> =
+            nutrients.zip(self.soil.as_ref()).map(|(state, soil)| {
+                self.npp_kgc_m2_yr
+                    .data()
+                    .iter()
+                    .enumerate()
+                    .map(|(i, npp)| *npp * state.npp_nutrient_modifier(soil, i))
+                    .collect()
+            });
         let mut harvest = self.npp_kgc_m2_yr.clone();
-        for ((h, npp), g) in harvest
-            .data_mut()
-            .iter_mut()
-            .zip(self.npp_kgc_m2_yr.data())
-            .zip(self.herbivore_kgc_m2.data())
         {
-            *h = super::fauna::intake_kgc_m2_yr(*g, *npp);
+            let effective_npp = scaled_npp
+                .as_deref()
+                .unwrap_or_else(|| self.npp_kgc_m2_yr.data());
+            for ((h, npp), g) in harvest
+                .data_mut()
+                .iter_mut()
+                .zip(effective_npp)
+                .zip(self.herbivore_kgc_m2.data())
+            {
+                *h = super::fauna::intake_kgc_m2_yr(*g, *npp);
+            }
         }
-        let shed = self.step_shedding(dt_seconds, Some(&harvest), None);
+        let shed = self.step_shedding(dt_seconds, Some(&harvest), None, scaled_npp.as_deref());
+        let effective_npp = scaled_npp
+            .as_deref()
+            .unwrap_or_else(|| self.npp_kgc_m2_yr.data());
         if let Some(edible) = self.edible.as_mut() {
-            edible.step(
-                self.npp_kgc_m2_yr.data(),
-                self.biomass_kgc_m2.data(),
-                dt_years,
-            );
+            edible.step(effective_npp, self.biomass_kgc_m2.data(), dt_years);
         }
         let mut totals = GrazerFlows::default();
         let mut inputs: Vec<SoilInputs> = shed
@@ -704,7 +730,7 @@ impl RegionalEcologyState {
             .herbivore_kgc_m2
             .data_mut()
             .iter_mut()
-            .zip(self.npp_kgc_m2_yr.data())
+            .zip(effective_npp)
             .zip(inputs.iter_mut())
         {
             let (next, f) = super::fauna::step_cell(*g, *npp, dt_years);
