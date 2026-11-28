@@ -34,3 +34,11 @@ through SQLite. Read views are local snapshots and can be refreshed.
 This is a trusted local domain API, not an authenticated public gateway.
 Full replay per command is deliberately simple and must be replaced by bounded
 snapshot/incremental replay before public-scale operation.
+
+## Closed-alpha gateway slice
+Implemented atomic operator admission and per-citizen random hashed credentials,
+revocation, agent-scoped idempotency, authenticated private wallet and open jobs,
+and a loopback-only HTTP gateway. Nine civilisation tests and a separate
+two-client HTTP integration test pass. See GATEWAY.md for the verified contract.
+The next work is actual island resource/position integration, physical work
+verification, bounded replay and public-facing security controls.

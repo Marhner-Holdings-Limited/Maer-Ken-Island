@@ -3229,9 +3229,13 @@ dependencies = [
 name = "mk_civilisation"
 version = "0.1.0"
 dependencies = [
+ "blake3",
+ "rand 0.8.8",
  "rusqlite",
  "serde",
  "serde_json",
+ "tokio",
+ "warp",
 ]
 
 [[package]]

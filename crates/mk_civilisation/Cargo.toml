@@ -9,3 +9,7 @@ description = "Authoritative agent citizenship and economic domain"
 serde.workspace = true
 serde_json.workspace = true
 rusqlite.workspace = true
+blake3.workspace = true
+rand.workspace = true
+warp.workspace = true
+tokio.workspace = true

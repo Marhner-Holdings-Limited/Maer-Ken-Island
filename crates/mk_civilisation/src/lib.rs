@@ -194,7 +194,7 @@ impl World {
 }
 
 mod store;
-pub use store::{Command, Store, StoreError};
+pub use store::{AgentAction, AgentView, Command, Store, StoreError};
 
 #[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
 pub struct JobView {

@@ -1,5 +1,6 @@
 //! Local, transactional command journal. The trusted caller supplies actor IDs.
-use crate::{valid, Error, World};
+use crate::{valid, Error, JobView, World};
+use rand::{rngs::OsRng, RngCore};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::{path::Path, time::Duration};
@@ -53,6 +54,8 @@ pub enum StoreError {
     Domain(Error),
     Conflict,
     Corrupt,
+    Unauthorized,
+    Entropy,
 }
 impl From<rusqlite::Error> for StoreError {
     fn from(e: rusqlite::Error) -> Self {
@@ -92,7 +95,8 @@ impl Store {
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS genesis (id INTEGER PRIMARY KEY CHECK (id=1), version INTEGER NOT NULL, treasury TEXT NOT NULL, starter TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS commands (seq INTEGER PRIMARY KEY, command_id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL);")?;
+            CREATE TABLE IF NOT EXISTS commands (seq INTEGER PRIMARY KEY, command_id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS agent_credentials (agent TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1)));")?;
         tx.execute(
             "INSERT OR IGNORE INTO genesis VALUES(1, 1, ?1, ?2)",
             params![treasury.to_string(), starter.to_string()],
@@ -135,6 +139,161 @@ impl Store {
             .query_row(
                 "SELECT payload FROM commands WHERE command_id=?1",
                 [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(existing) = existing {
+            if existing != payload {
+                return Err(StoreError::Conflict);
+            }
+        } else {
+            command.apply(&mut world).map_err(StoreError::Domain)?;
+            if !world.conserved() {
+                return Err(StoreError::Corrupt);
+            }
+            tx.execute(
+                "INSERT INTO commands(command_id,payload) VALUES(?1,?2)",
+                params![id, payload],
+            )?;
+        }
+        tx.commit()?;
+        self.world = world;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AgentAction {
+    Transfer { to: String, amount: u64 },
+    PostJob { job: String, reward: u64 },
+    ClaimJob { job: String },
+    SettleJob { job: String },
+}
+
+impl AgentAction {
+    fn command(self, actor: String) -> Command {
+        match self {
+            Self::Transfer { to, amount } => Command::Transfer {
+                from: actor,
+                to,
+                amount,
+            },
+            Self::PostJob { job, reward } => Command::PostJob {
+                employer: actor,
+                job,
+                reward,
+            },
+            Self::ClaimJob { job } => Command::ClaimJob { worker: actor, job },
+            Self::SettleJob { job } => Command::SettleJob {
+                employer: actor,
+                job,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct AgentView {
+    pub agent: String,
+    pub balance: u64,
+    pub open_jobs: Vec<JobView>,
+}
+
+fn authenticate(db: &Connection, token: &str) -> Result<String, StoreError> {
+    if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(StoreError::Unauthorized);
+    }
+    let digest = blake3::hash(token.as_bytes()).to_hex().to_string();
+    db.query_row(
+        "SELECT agent FROM agent_credentials WHERE token_hash=?1 AND revoked=0",
+        [digest],
+        |r| r.get(0),
+    )
+    .optional()?
+    .ok_or(StoreError::Unauthorized)
+}
+
+impl Store {
+    /// Operator-only admission. Grant and credential are committed together.
+    pub fn provision(&mut self, owner: &str, agent: &str) -> Result<String, StoreError> {
+        let mut random = [0u8; 32];
+        OsRng
+            .try_fill_bytes(&mut random)
+            .map_err(|_| StoreError::Entropy)?;
+        let token: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        let hash = blake3::hash(token.as_bytes()).to_hex().to_string();
+        let id = format!("provision-{}", blake3::hash(agent.as_bytes()).to_hex());
+        let command = Command::Admit {
+            owner: owner.into(),
+            agent: agent.into(),
+        };
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut world = replay(&tx, self.treasury, self.starter)?;
+        command.apply(&mut world).map_err(StoreError::Domain)?;
+        tx.execute(
+            "INSERT INTO commands(command_id,payload) VALUES(?1,?2)",
+            params![id, serde_json::to_string(&command)?],
+        )?;
+        tx.execute(
+            "INSERT INTO agent_credentials(agent,token_hash) VALUES(?1,?2)",
+            params![agent, hash],
+        )?;
+        tx.commit()?;
+        self.world = world;
+        Ok(token)
+    }
+
+    pub fn revoke(&mut self, agent: &str) -> Result<(), StoreError> {
+        if self.db.execute(
+            "UPDATE agent_credentials SET revoked=1 WHERE agent=?1",
+            [agent],
+        )? == 0
+        {
+            return Err(StoreError::Domain(Error::Unknown));
+        }
+        Ok(())
+    }
+
+    pub fn agent_view(&mut self, token: &str) -> Result<AgentView, StoreError> {
+        let tx = self.db.transaction()?;
+        let agent = authenticate(&tx, token)?;
+        let world = replay(&tx, self.treasury, self.starter)?;
+        let balance = world.balance(&agent).ok_or(StoreError::Corrupt)?;
+        let open_jobs = world.open_jobs();
+        tx.commit()?;
+        self.world = world;
+        Ok(AgentView {
+            agent,
+            balance,
+            open_jobs,
+        })
+    }
+
+    pub fn agent_execute(
+        &mut self,
+        token: &str,
+        id: &str,
+        action: AgentAction,
+    ) -> Result<(), StoreError> {
+        if !valid(id) {
+            return Err(StoreError::Domain(Error::Invalid));
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let actor = authenticate(&tx, token)?;
+        let namespace = serde_json::to_vec(&(&actor, id))?;
+        let id = format!("agentcmd-{}", blake3::hash(&namespace).to_hex());
+        let command = action.command(actor);
+        let payload = serde_json::to_string(&command)?;
+        let mut world = replay(&tx, self.treasury, self.starter)?;
+        let existing: Option<String> = tx
+            .query_row(
+                "SELECT payload FROM commands WHERE command_id=?1",
+                [&id],
                 |r| r.get(0),
             )
             .optional()?;
