@@ -535,6 +535,165 @@ pub fn ascent_m(
     climb
 }
 
+/// Shortest passable route summary between two estate points (D40).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TerrainRoute {
+    pub distance_m: f64,
+    pub ascent_m: f64,
+}
+
+/// Find a passable 8-connected route from `from` to `to` over terrain where
+/// `ground(pt)` returns `Some(elevation_m)` on passable cells and `None` on
+/// water/buildings/cliffs. Rejects segments steeper than `max_grade` (`|dz|/ds`).
+pub fn terrain_route(
+    ground: impl Fn((f64, f64)) -> Option<f64>,
+    from: (f64, f64),
+    to: (f64, f64),
+    cell_m: f64,
+    max_grade: f64,
+) -> Option<TerrainRoute> {
+    if !from.0.is_finite()
+        || !from.1.is_finite()
+        || !to.0.is_finite()
+        || !to.1.is_finite()
+        || !(cell_m.is_finite() && cell_m > 0.0)
+        || !(max_grade.is_finite() && max_grade >= 0.0)
+    {
+        return None;
+    }
+    let h_start = ground(from).filter(|h| h.is_finite())?;
+    let h_goal = ground(to).filter(|h| h.is_finite())?;
+    if distance_m(from, to) <= cell_m * 0.5 {
+        return Some(TerrainRoute {
+            distance_m: distance_m(from, to),
+            ascent_m: (h_goal - h_start).max(0.0),
+        });
+    }
+
+    let margin = 10;
+    let min_x = from.0.min(to.0) - (margin as f64) * cell_m;
+    let max_x = from.0.max(to.0) + (margin as f64) * cell_m;
+    let min_y = from.1.min(to.1) - (margin as f64) * cell_m;
+    let max_y = from.1.max(to.1) + (margin as f64) * cell_m;
+    let cols = (((max_x - min_x) / cell_m).ceil() as usize + 1).clamp(2, 160);
+    let rows = (((max_y - min_y) / cell_m).ceil() as usize + 1).clamp(2, 160);
+    let step_x = (max_x - min_x) / (cols - 1) as f64;
+    let step_y = (max_y - min_y) / (rows - 1) as f64;
+
+    let to_cell = |pt: (f64, f64)| -> (usize, usize) {
+        let c = ((pt.0 - min_x) / step_x)
+            .round()
+            .clamp(0.0, (cols - 1) as f64) as usize;
+        let r = ((pt.1 - min_y) / step_y)
+            .round()
+            .clamp(0.0, (rows - 1) as f64) as usize;
+        (r, c)
+    };
+    let start = to_cell(from);
+    let goal = to_cell(to);
+
+    let mut elev = vec![None; rows * cols];
+    for r in 0..rows {
+        for c in 0..cols {
+            let pt = (min_x + c as f64 * step_x, min_y + r as f64 * step_y);
+            elev[r * cols + c] = ground(pt).filter(|h| h.is_finite());
+        }
+    }
+    elev[start.0 * cols + start.1] = Some(h_start);
+    elev[goal.0 * cols + goal.1] = Some(h_goal);
+
+    #[derive(Clone, Copy)]
+    struct Node {
+        cost: f64,
+        dist: f64,
+        climb: f64,
+        idx: usize,
+    }
+    impl PartialEq for Node {
+        fn eq(&self, other: &Self) -> bool {
+            self.cost.to_bits() == other.cost.to_bits() && self.idx == other.idx
+        }
+    }
+    impl Eq for Node {}
+    impl Ord for Node {
+        fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+            other
+                .cost
+                .total_cmp(&self.cost)
+                .then_with(|| self.idx.cmp(&other.idx))
+        }
+    }
+    impl PartialOrd for Node {
+        fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+
+    let n = rows * cols;
+    let mut best_cost = vec![f64::INFINITY; n];
+    let mut heap = std::collections::BinaryHeap::new();
+    let start_idx = start.0 * cols + start.1;
+    let goal_idx = goal.0 * cols + goal.1;
+    best_cost[start_idx] = 0.0;
+    heap.push(Node {
+        cost: 0.0,
+        dist: 0.0,
+        climb: 0.0,
+        idx: start_idx,
+    });
+
+    while let Some(cur) = heap.pop() {
+        if cur.idx == goal_idx {
+            return Some(TerrainRoute {
+                distance_m: cur.dist,
+                ascent_m: cur.climb,
+            });
+        }
+        if cur.cost > best_cost[cur.idx] {
+            continue;
+        }
+        let r = cur.idx / cols;
+        let c = cur.idx % cols;
+        let h0 = match elev[cur.idx] {
+            Some(h) => h,
+            None => continue,
+        };
+        for dr in -1_isize..=1 {
+            for dc in -1_isize..=1 {
+                if dr == 0 && dc == 0 {
+                    continue;
+                }
+                let nr = r as isize + dr;
+                let nc = c as isize + dc;
+                if nr < 0 || nr >= rows as isize || nc < 0 || nc >= cols as isize {
+                    continue;
+                }
+                let n_idx = nr as usize * cols + nc as usize;
+                let Some(h1) = elev[n_idx] else {
+                    continue;
+                };
+                let ds = ((dc as f64 * step_x).hypot(dr as f64 * step_y)).max(1e-9);
+                let dz = h1 - h0;
+                if (dz.abs() / ds) > max_grade {
+                    continue;
+                }
+                let climb = dz.max(0.0);
+                let next_cost = cur.cost + ds + 6.0 * climb;
+                if next_cost < best_cost[n_idx] {
+                    best_cost[n_idx] = next_cost;
+                    heap.push(Node {
+                        cost: next_cost,
+                        dist: cur.dist + ds,
+                        climb: cur.climb + climb,
+                        idx: n_idx,
+                    });
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Every way of moving `log` the estate allows, on flat ground; see
 /// [`haul_plans_over`].
 pub fn haul_plans(
@@ -575,6 +734,31 @@ pub fn haul_plans_over(
     first_piece_id: u64,
     climb: &dyn Fn((f64, f64), (f64, f64)) -> f64,
 ) -> Result<Vec<HaulJob>, LabourError> {
+    haul_plans_routed(
+        log,
+        founder_m,
+        body,
+        labour,
+        site,
+        fleet,
+        first_piece_id,
+        &|from, to| (distance_m(from, to), climb(from, to)),
+    )
+}
+
+/// Every way of moving `log` the estate allows using a terrain-aware route
+/// function returning `(distance_m, ascent_m)` between two points (D40).
+#[allow(clippy::too_many_arguments)]
+pub fn haul_plans_routed(
+    log: &Log,
+    founder_m: (f64, f64),
+    body: &LabourBody,
+    labour: &LabourTable,
+    site: &HaulSite,
+    fleet: &Fleet,
+    first_piece_id: u64,
+    route: &dyn Fn((f64, f64), (f64, f64)) -> (f64, f64),
+) -> Result<Vec<HaulJob>, LabourError> {
     if !log.has_valid_physical_state() {
         return Err(LabourError::InvalidTimberLogState);
     }
@@ -597,7 +781,8 @@ pub fn haul_plans_over(
     }
     let walk = |d: f64| labour.walking_time_s(body, d, 0.0, 0.0);
     let leg = |from: (f64, f64), to: (f64, f64), load_kg: f64| {
-        labour.walking_time_s(body, distance_m(from, to), climb(from, to), load_kg)
+        let (dist, climb) = route(from, to);
+        labour.walking_time_s(body, dist, climb, load_kg)
     };
     let carry_met = labour.met("carrying_stacking_logs")?;
     let mut plans = Vec::new();
@@ -682,19 +867,22 @@ pub fn haul_plans_over(
             met: WALKING_MET,
             ends_at_m: site.garage_m,
         });
-        let drive = |from: (f64, f64), to: (f64, f64), logs: Vec<u64>| HaulTask {
-            action: HaulAction::Drive {
-                vehicle_id: ute.item_id,
-                km: distance_m(from, to) / 1_000.0,
-                logs,
-            },
-            duration_s: distance_m(from, to) / speed,
-            met: drive_met,
-            ends_at_m: to,
+        let drive = |from: (f64, f64), to: (f64, f64), logs: Vec<u64>| {
+            let dist = route(from, to).0;
+            HaulTask {
+                action: HaulAction::Drive {
+                    vehicle_id: ute.item_id,
+                    km: dist / 1_000.0,
+                    logs,
+                },
+                duration_s: dist / speed,
+                met: drive_met,
+                ends_at_m: to,
+            }
         };
         tasks.push_back(drive(site.garage_m, butt, Vec::new()));
         let ids: Vec<u64> = (0..pieces).map(|i| first_piece_id + u64::from(i)).collect();
-        let mut km = distance_m(site.garage_m, butt) / 1_000.0;
+        let mut km = route(site.garage_m, butt).0 / 1_000.0;
         for (t, trip) in ids.chunks(per_trip as usize).enumerate() {
             let (mut carry_s, mut back_s) = (0.0, 0.0);
             for &id in trip {
@@ -727,7 +915,7 @@ pub fn haul_plans_over(
                 met: (carry_s * carry_met + back_s * WALKING_MET) / (carry_s + back_s).max(1e-9),
                 ends_at_m: site.store_m,
             });
-            km += distance_m(butt, site.store_m) / 1_000.0;
+            km += route(butt, site.store_m).0 / 1_000.0;
             if (t + 1) * (per_trip as usize) < ids.len() {
                 tasks.push_back(drive(site.store_m, butt, Vec::new()));
                 km += distance_m(site.store_m, butt) / 1_000.0;
@@ -1670,5 +1858,61 @@ mod tests {
         assert!((pieces[0].butt_m().0 - butt.0).abs() < 1e-9);
         assert!((pieces[1].tip_m().0 - tip.0).abs() < 1e-9);
         assert!((pieces[1].tip_m().1 - tip.1).abs() < 1e-9);
+    }
+
+    #[test]
+    fn terrain_route_detours_around_obstacle_and_routed_haul_reflects_detour() {
+        let straight = terrain_route(|_| Some(10.0), (0.0, 0.0), (100.0, 0.0), 10.0, 0.5).unwrap();
+        assert!((straight.distance_m - 100.0).abs() < 1e-6);
+        assert_eq!(straight.ascent_m, 0.0);
+
+        // Impassable pond in the middle forces a detour longer than 100 m.
+        let detour = terrain_route(
+            |(x, y)| {
+                if (35.0..=65.0).contains(&x) && (-20.0..=20.0).contains(&y) {
+                    None
+                } else {
+                    Some(10.0)
+                }
+            },
+            (0.0, 0.0),
+            (100.0, 0.0),
+            10.0,
+            0.5,
+        )
+        .unwrap();
+        assert!(detour.distance_m > 105.0);
+
+        // Blocked goal or non-finite inputs return None.
+        assert!(terrain_route(|_| None, (0.0, 0.0), (100.0, 0.0), 10.0, 0.5).is_none());
+        assert!(terrain_route(|_| Some(0.0), (f64::NAN, 0.0), (100.0, 0.0), 10.0, 0.5).is_none());
+
+        let l = log();
+        let body = body();
+        let labour = LabourTable::load_default().unwrap();
+        let flat = haul_plans(
+            &l,
+            (0.0, 0.0),
+            &body,
+            &labour,
+            &site(),
+            &fleet(100.0, 0.0),
+            100,
+        )
+        .unwrap();
+        let routed = haul_plans_routed(
+            &l,
+            (0.0, 0.0),
+            &body,
+            &labour,
+            &site(),
+            &fleet(100.0, 0.0),
+            100,
+            &|a, b| (distance_m(a, b) * 1.5, 5.0),
+        )
+        .unwrap();
+        let flat_ute = flat.iter().find(|p| p.method == HaulMethod::Ute).unwrap();
+        let routed_ute = routed.iter().find(|p| p.method == HaulMethod::Ute).unwrap();
+        assert!(routed_ute.total_s() > flat_ute.total_s());
     }
 }

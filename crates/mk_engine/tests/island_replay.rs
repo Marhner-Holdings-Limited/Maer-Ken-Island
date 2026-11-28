@@ -16,8 +16,9 @@ use mk_engine::regional::commands::{ControlCommand, IslandCommand};
 use mk_engine::regional::create_human::{CreateLocation, IslandCreateHuman};
 use mk_engine::regional::life::IslandLife;
 use mk_engine::regional::replay::{
-    replay_island, IslandReplayEntry, IslandReplayError, IslandReplayLog, ReplaySequenceExhausted,
-    MAX_REPLAY_LOG_BYTES, REPLAY_LOG_VERSION,
+    replay_island, replay_island_with_budget, IslandReplayEntry, IslandReplayError,
+    IslandReplayLog, ReplaySequenceExhausted, MAX_REPLAY_LOG_BYTES, MAX_REPLAY_TICKS,
+    REPLAY_LOG_VERSION,
 };
 use mk_island::IslandScenario;
 
@@ -344,7 +345,7 @@ fn recording_the_last_available_sequence_then_exhaustion_is_fail_closed() {
 fn replay_refuses_duplicate_tick_sequence_positions() {
     let log = IslandReplayLog::from_entries(
         REPLAY_LOG_VERSION,
-        "not-this-scenario".to_string(),
+        "b".repeat(64),
         vec![
             IslandReplayEntry {
                 tick: 5,
@@ -517,15 +518,89 @@ fn a_log_from_another_island_is_refused() {
     let mut live = island();
     live.advance(STEP).unwrap();
     let mut log = live.replay_log().clone();
-    log.scenario_digest = "not this island".to_string();
+    // Valid canonical fingerprint from a different island, not malformed text.
+    log.scenario_digest = "b".repeat(64);
 
     match replay_island(canon(), scenario(), &log, 2) {
         Err(IslandReplayError::WrongScenario { log, .. }) => {
-            assert_eq!(log, "not this island");
+            assert_eq!(log, "b".repeat(64));
         }
         Err(other) => panic!("the wrong refusal for a foreign log: {other}"),
         Ok(_) => panic!("a foreign log was accepted"),
     }
+}
+
+#[test]
+fn default_budget_covers_canonical_island_year_plus_ten_percent() {
+    // Derive this contract from the actual island's orbital period and
+    // human cadence. An Earth-year assumption is too short for Maer-Ken.
+    let canon: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(repo("fixtures/island/canon.json")).unwrap())
+            .unwrap();
+    let scenario: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(repo("fixtures/island/default_scenario.json")).unwrap(),
+    )
+    .unwrap();
+    let period_s = canon["orbital_period_s"].as_f64().unwrap();
+    let cadence_s = scenario["cadences"]["human_seconds"].as_u64().unwrap() as f64;
+    let year_ticks = (period_s / cadence_s).ceil() as u64;
+    let margin_ticks = year_ticks.div_ceil(10);
+    assert!(
+        MAX_REPLAY_TICKS >= year_ticks + margin_ticks,
+        "default replay budget {} cannot cover {} canonical ticks plus {} margin",
+        MAX_REPLAY_TICKS,
+        year_ticks,
+        margin_ticks
+    );
+}
+
+#[test]
+fn replay_refuses_a_far_future_command_before_bootstrapping() {
+    let requested_tick = MAX_REPLAY_TICKS + 1;
+    let log = IslandReplayLog::from_entries(
+        REPLAY_LOG_VERSION,
+        "b".repeat(64),
+        vec![IslandReplayEntry {
+            tick: requested_tick,
+            sequence: 0,
+            command: IslandCommand::Control(ControlCommand::Pause),
+        }],
+    );
+
+    assert!(matches!(
+        replay_island(canon(), scenario(), &log, requested_tick),
+        Err(IslandReplayError::ReplayBudgetExceeded { tick, max_ticks })
+            if tick == requested_tick && max_ticks == MAX_REPLAY_TICKS
+    ));
+}
+
+#[test]
+fn partial_replay_before_far_future_commands_remains_bounded() {
+    let log = IslandReplayLog::from_entries(
+        REPLAY_LOG_VERSION,
+        island().scenario_digest_hex(),
+        vec![IslandReplayEntry {
+            tick: MAX_REPLAY_TICKS + 1,
+            sequence: 0,
+            command: IslandCommand::Control(ControlCommand::Pause),
+        }],
+    );
+
+    let replayed = replay_island(canon(), scenario(), &log, 0)
+        .expect("a partial replay before future commands remains bounded");
+    assert_eq!(replayed.tick, 0);
+}
+
+#[test]
+fn replay_refuses_requested_horizon_beyond_explicit_budget() {
+    let log = IslandReplayLog::new("b".repeat(64));
+    assert!(matches!(
+        replay_island_with_budget(canon(), scenario(), &log, 2, 1),
+        Err(IslandReplayError::ReplayBudgetExceeded {
+            tick: 2,
+            max_ticks: 1
+        })
+    ));
 }
 
 /// An oversized replay file is refused from its metadata before its contents are read.
@@ -614,7 +689,7 @@ fn replay_file_security_refuses_symlinked_log_source() {
     let dir = tempfile::tempdir().unwrap();
     let real = dir.path().join("real.json");
     let link = dir.path().join("redirect.json");
-    IslandReplayLog::new("scenario".into()).save(&real).unwrap();
+    IslandReplayLog::new("a".repeat(64)).save(&real).unwrap();
     symlink(&real, &link).unwrap();
 
     assert!(
@@ -632,7 +707,7 @@ fn replay_file_security_saves_owner_only_permissions() {
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("private.json");
-    IslandReplayLog::new("scenario".into()).save(&path).unwrap();
+    IslandReplayLog::new("a".repeat(64)).save(&path).unwrap();
     let permissions = std::fs::metadata(&path).unwrap().permissions().mode();
     assert_eq!(permissions & 0o077, 0, "saved replay must be owner-only");
     assert_eq!(permissions & 0o600, 0o600, "owner may read and write");
@@ -673,4 +748,63 @@ fn a_shuffled_log_still_reproduces_the_run() {
         hex(live.state_digest()),
         "a reordered log reproduced a different island"
     );
+}
+
+#[test]
+fn replay_boundary_save_rejects_unsupported_version_without_clobbering() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("existing-replay.json");
+    let original = b"existing-file-must-remain";
+    std::fs::write(&path, original).unwrap();
+    let log = IslandReplayLog::from_entries(REPLAY_LOG_VERSION + 1, "a".repeat(64), vec![]);
+    assert!(matches!(
+        log.save(&path),
+        Err(IslandReplayError::Version(_))
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+}
+
+#[test]
+fn replay_boundary_save_rejects_noncanonical_digest_without_clobbering() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("existing-replay.json");
+    let original = b"existing-file-must-remain";
+    std::fs::write(&path, original).unwrap();
+    for digest in ["short".to_string(), "A".repeat(64), "g".repeat(64)] {
+        let log = IslandReplayLog::new(digest);
+        assert!(
+            log.save(&path).is_err(),
+            "a malformed digest must fail before saving"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+    }
+}
+
+#[test]
+fn replay_boundary_load_rejects_noncanonical_digest() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("invalid-digest.json");
+    let log = IslandReplayLog::new("A".repeat(64));
+    std::fs::write(&path, serde_json::to_vec(&log).unwrap()).unwrap();
+    assert!(IslandReplayLog::load(&path).is_err());
+}
+
+/// An externally constructed in-memory replay must be rejected for malformed
+/// identity metadata before examining its entries or bootstrapping the island.
+#[test]
+fn replay_memory_boundary_rejects_invalid_digest_before_sequence_inspection() {
+    let duplicate = IslandReplayEntry {
+        tick: 0,
+        sequence: 0,
+        command: IslandCommand::Control(ControlCommand::Pause),
+    };
+    let log = IslandReplayLog::from_entries(
+        REPLAY_LOG_VERSION,
+        "NOT-CANONICAL".to_string(),
+        vec![duplicate.clone(), duplicate],
+    );
+    assert!(matches!(
+        replay_island(canon(), scenario(), &log, 0),
+        Err(IslandReplayError::InvalidScenarioDigest)
+    ));
 }

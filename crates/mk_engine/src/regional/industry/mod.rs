@@ -14,6 +14,8 @@
 //!   a simulated year.
 //! - [`food_processing`]: flour, malt, rolled oats and dairy products at
 //!   New Zealand's extraction rates.
+//! - [`food_timber_estate`]: coordinated minimal-start food, livestock,
+//!   timber, and fishery chains with auditable mass and carbon conservation.
 //! - [`forestry`]: even-aged radiata pine stands clearfelled at New
 //!   Zealand's average age and yield, never cutting more than they grow.
 //! - [`hydro_sites`]: run-of-river sites that support a plant.
@@ -35,6 +37,7 @@ pub mod farm;
 pub mod fishery;
 pub mod flow_duration;
 pub mod food_processing;
+pub mod food_timber_estate;
 pub mod forestry;
 pub mod gas_plant;
 pub mod grid;

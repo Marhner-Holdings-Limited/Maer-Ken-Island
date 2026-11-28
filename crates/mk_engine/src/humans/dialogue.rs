@@ -284,6 +284,16 @@ fn spoken_action(action: ActionKind) -> &'static [&'static str] {
             "I've been meaning to write",
             "there's a letter I keep not sending",
         ],
+        ActionKind::Work => &[
+            "I'm heading in to work",
+            "I should get some hours in today",
+            "there's work waiting if I want the pay",
+        ],
+        ActionKind::Buy => &[
+            "I need to pick up supplies",
+            "I'm going to see what the store has",
+            "we're running short on what we need",
+        ],
     }
 }
 

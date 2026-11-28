@@ -34,6 +34,12 @@ pub const REPLAY_LOG_VERSION: u32 = 1;
 /// unbounded memory or disk while it is loaded or saved.
 pub const MAX_REPLAY_LOG_BYTES: u64 = 64 * 1024 * 1024;
 
+/// Default replay horizon in human ticks. The canonical local orbital year
+/// spans 37,349,219 seconds, or 622,487 ticks at a 60-second cadence. This
+/// ceiling allows a full local year plus over 10 percent margin; longer
+/// replays require an explicitly selected budget.
+pub const MAX_REPLAY_TICKS: u64 = 700_000;
+
 /// Reserve a fresh sibling temporary file without following or replacing an existing path.
 ///
 /// The bounded suffix search handles concurrent saves in one process and fails
@@ -134,6 +140,20 @@ impl std::fmt::Display for ReplaySequenceExhausted {
     }
 }
 impl std::error::Error for ReplaySequenceExhausted {}
+
+/// Replay scenario digests are 32 bytes expressed as canonical lowercase hex.
+/// Refuse malformed metadata before publishing a file or accepting imported state.
+fn validate_scenario_digest(digest: &str) -> Result<(), IslandReplayError> {
+    if digest.len() == 64
+        && digest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        Ok(())
+    } else {
+        Err(IslandReplayError::InvalidScenarioDigest)
+    }
+}
 
 impl IslandReplayLog {
     /// An empty log for a scenario.
@@ -278,12 +298,19 @@ impl IslandReplayLog {
         if log.version != REPLAY_LOG_VERSION {
             return Err(IslandReplayError::Version(log.version));
         }
+        validate_scenario_digest(&log.scenario_digest)?;
         log.rebuild_sequence_index();
         Ok(log)
     }
 
     /// Write a log atomically, refusing output larger than the offline budget.
     pub fn save(&self, path: &Path) -> Result<(), IslandReplayError> {
+        // Validate metadata before creating a temporary file or replacing an
+        // existing replay. Import and export must obey the same boundary.
+        if self.version != REPLAY_LOG_VERSION {
+            return Err(IslandReplayError::Version(self.version));
+        }
+        validate_scenario_digest(&self.scenario_digest)?;
         let (temp, mut file) = create_replay_temp(path)
             .map_err(|e| IslandReplayError::Io(path.display().to_string(), e))?;
         let mut exceeded = false;
@@ -311,6 +338,11 @@ impl IslandReplayLog {
             ));
         }
 
+        if let Err(error) = file.sync_all() {
+            drop(file);
+            std::fs::remove_file(&temp).ok();
+            return Err(IslandReplayError::Io(path.display().to_string(), error));
+        }
         drop(file);
         if let Err(error) = std::fs::rename(&temp, path) {
             std::fs::remove_file(&temp).ok();
@@ -327,10 +359,17 @@ pub enum IslandReplayError {
     NotALog(String, String),
     /// A log written by a format this build does not know.
     Version(u32),
+    /// The scenario fingerprint must be 64 canonical lowercase hexadecimal characters.
+    InvalidScenarioDigest,
     /// A replay file exceeds the bounded offline import/export size.
     TooLarge {
         path: String,
         limit_bytes: u64,
+    },
+    /// A replay request would exceed the caller's tick budget.
+    ReplayBudgetExceeded {
+        tick: u64,
+        max_ticks: u64,
     },
     /// Two commands claim the same ordering position within one tick.
     DuplicateSequence {
@@ -363,9 +402,19 @@ impl std::fmt::Display for IslandReplayError {
                 f,
                 "that log is format {v}; this build reads {REPLAY_LOG_VERSION}"
             ),
+            Self::InvalidScenarioDigest => {
+                write!(
+                    f,
+                    "replay scenario digest must be 64 lowercase hexadecimal characters"
+                )
+            }
             Self::TooLarge { path, limit_bytes } => {
                 write!(f, "{path} exceeds the {limit_bytes}-byte replay log limit")
             }
+            Self::ReplayBudgetExceeded { tick, max_ticks } => write!(
+                f,
+                "replay tick {tick} exceeds the per-call limit of {max_ticks} ticks; replay from a snapshot or explicitly raise the budget"
+            ),
             Self::DuplicateSequence { tick, sequence } => write!(
                 f,
                 "replay log contains duplicate command sequence {sequence} at tick {tick}"
@@ -402,12 +451,28 @@ pub fn replay_island(
     log: &IslandReplayLog,
     until_tick: u64,
 ) -> Result<IslandLife, IslandReplayError> {
+    replay_island_with_budget(canon, scenario, log, until_tick, MAX_REPLAY_TICKS)
+}
+
+/// Replay with an explicit absolute tick ceiling for intentionally longer
+/// histories. This preserves the modern sparse-sequence and horizon-scoped
+/// validation semantics of the parent replay engine.
+pub fn replay_island_with_budget(
+    canon: Arc<CanonLocked>,
+    scenario: IslandScenario,
+    log: &IslandReplayLog,
+    until_tick: u64,
+    max_replay_ticks: u64,
+) -> Result<IslandLife, IslandReplayError> {
     // File loading checks the format version, but public in-memory logs can be
     // constructed directly. Apply the same fail-fast contract before the
     // scenario is bootstrapped or any entry is interpreted.
     if log.version != REPLAY_LOG_VERSION {
         return Err(IslandReplayError::Version(log.version));
     }
+    // Direct in-memory logs bypass load(): enforce the same canonical
+    // scenario identity boundary before scanning entries or bootstrapping.
+    validate_scenario_digest(&log.scenario_digest)?;
 
     // Validate the requested replay horizon before bootstrapping. A duplicate
     // (tick, sequence) pair has no deterministic command order, even if the
@@ -427,6 +492,14 @@ pub fn replay_island(
         }
     }
 
+    // Validate replay metadata and command ordering before enforcing the
+    // requested horizon, but never start an unbounded simulation.
+    if until_tick > max_replay_ticks {
+        return Err(IslandReplayError::ReplayBudgetExceeded {
+            tick: until_tick,
+            max_ticks: max_replay_ticks,
+        });
+    }
     let mut life = IslandLife::bootstrap(scenario, canon).map_err(IslandReplayError::Island)?;
 
     let here = life.scenario_digest_hex();

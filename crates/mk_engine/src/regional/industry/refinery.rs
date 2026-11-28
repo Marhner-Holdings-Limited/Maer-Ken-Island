@@ -153,6 +153,9 @@ pub struct RefineryModel {
     pub energy_mj_per_bbl: f64,
     pub petrol_final_boiling_c: f64,
     pub diesel_t95_c: f64,
+    /// C5+ reformate yield (wt% / 100) for a semi-regenerative catalytic reformer
+    /// upgrading straight-run naphtha to motor petrol.
+    pub reformate_yield_wt_fraction: f64,
     /// Per product: net calorific value (GJ/t) and carbon (kg C per kg).
     ncv_gj_t: [f64; 4],
     carbon_per_kg: [f64; 4],
@@ -203,6 +206,22 @@ impl RefineryModel {
             ncv_gj_t[k] = cell(p.ipcc_row(), "ncv_tj_per_gg")?;
             carbon_per_kg[k] = ncv_gj_t[k] * cell(p.ipcc_row(), "carbon_kg_per_gj")? / 1_000.0;
         }
+        let reformer = table("catalytic_reformate_yield_wt_semiregen")?;
+        let reform_min = reformer
+            .get("reformate_yield_wt_pct", "min")
+            .ok_or_else(|| MissingReference("catalytic_reformate_yield_wt_semiregen/min".into()))?;
+        let reform_max = reformer
+            .get("reformate_yield_wt_pct", "max")
+            .ok_or_else(|| MissingReference("catalytic_reformate_yield_wt_semiregen/max".into()))?;
+        let reformate_yield_wt_fraction = (reform_min + reform_max) / 2.0 / 100.0;
+        if !reformate_yield_wt_fraction.is_finite()
+            || reformate_yield_wt_fraction <= 0.0
+            || reformate_yield_wt_fraction >= 1.0
+        {
+            return Err(MissingReference(
+                "catalytic_reformate_yield_wt_semiregen: yield must be in (0, 100) wt%".into(),
+            ));
+        }
         Ok(Self {
             cuts,
             crude_density_t_m3: point("troll_density_15c")?,
@@ -212,6 +231,7 @@ impl RefineryModel {
             energy_mj_per_bbl: point("refinery_energy_use_global")?,
             petrol_final_boiling_c: point("petrol_final_boiling_point_max")?,
             diesel_t95_c: point("diesel_t95_max")?,
+            reformate_yield_wt_fraction,
             ncv_gj_t,
             carbon_per_kg,
         })
@@ -333,6 +353,44 @@ pub fn products_kgc(model: &RefineryModel, run: &RefineryRun) -> f64 {
         .map(|k| run.products_t[k] * 1_000.0 * model.carbon_per_kg[k])
         .sum::<f64>()
         * run.carbon_scale
+}
+
+/// Output of upgrading straight-run naphtha through a semi-regenerative
+/// catalytic reformer.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ReformRun {
+    pub naphtha_t: f64,
+    pub petrol_t: f64,
+    pub offgas_t: f64,
+    pub petrol_kgc: f64,
+    pub offgas_kgc: f64,
+}
+
+/// Upgrade straight-run naphtha through a semi-regenerative catalytic reformer
+/// into motor petrol (reformate) and light off-gas, conserving total mass and
+/// carbon exactly.
+pub fn reform_naphtha(model: &RefineryModel, naphtha_t: f64, naphtha_kgc: f64) -> ReformRun {
+    if !naphtha_t.is_finite() || naphtha_t <= 0.0 || !naphtha_kgc.is_finite() || naphtha_kgc < 0.0 {
+        return ReformRun::default();
+    }
+    let petrol_t = naphtha_t * model.reformate_yield_wt_fraction;
+    let offgas_t = (naphtha_t - petrol_t).max(0.0);
+    let petrol_weight = petrol_t * model.carbon_per_kg(Product::Naphtha);
+    let offgas_weight = offgas_t * model.carbon_per_kg(Product::RefineryGas);
+    let weight_sum = petrol_weight + offgas_weight;
+    let petrol_kgc = if weight_sum > 0.0 {
+        naphtha_kgc * petrol_weight / weight_sum
+    } else {
+        0.0
+    };
+    let offgas_kgc = naphtha_kgc - petrol_kgc;
+    ReformRun {
+        naphtha_t,
+        petrol_t,
+        offgas_t,
+        petrol_kgc,
+        offgas_kgc,
+    }
 }
 
 #[cfg(test)]

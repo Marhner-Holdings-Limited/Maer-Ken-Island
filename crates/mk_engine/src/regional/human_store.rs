@@ -140,6 +140,15 @@ impl HumanStore {
         self.note_failures(std::slice::from_ref(error));
     }
 
+    /// Persist a payslip into the employee's folder (`payslips.jsonl`),
+    /// recording any I/O failure without interrupting the island tick.
+    pub fn record_payslip(&mut self, slip: &crate::regional::economy::enterprise::Payslip) {
+        let storage = HumanStorage::new_unencrypted(self.humans_dir());
+        if let Err(e) = storage.record_payslip(slip) {
+            self.note_failure(&e);
+        }
+    }
+
     /// Follow one human's status, collecting the ids of anyone who has died
     /// since the last substep so their final state can be written at once.
     pub(crate) fn note_status(&mut self, agent_id: &str, alive: bool, died: &mut Vec<String>) {

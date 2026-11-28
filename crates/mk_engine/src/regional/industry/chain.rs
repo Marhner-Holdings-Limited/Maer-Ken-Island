@@ -85,6 +85,14 @@ pub struct IndustryChain {
     /// The gas plant's sales gas and LPG waiting to be taken.
     #[serde(default)]
     pub gas: GasStore,
+    /// Optional per-product storage capacities (t) in [`PRODUCTS`] order.
+    /// When any product reaches its cap, refining campaigns pause until drawn down.
+    #[serde(default)]
+    pub max_store_t: Option<[f64; 4]>,
+    /// Optional override for the refinery nameplate (bbl/day), allowing
+    /// minimal initial sizing and later founder-funded expansion.
+    #[serde(default)]
+    pub nameplate_bbl_per_day: Option<f64>,
 }
 
 /// What a step did.
@@ -130,6 +138,41 @@ impl IndustryChain {
             + self.gas.kgc()
     }
 
+    /// Whether any product tank has reached its configured storage cap.
+    pub fn tanks_full(&self) -> bool {
+        let Some(caps) = self.max_store_t else {
+            return false;
+        };
+        self.store_t
+            .iter()
+            .zip(caps.iter())
+            .any(|(&held, &cap)| cap.is_finite() && cap >= 0.0 && held >= cap)
+    }
+
+    /// Active refinery nameplate capacity (bbl/day), using any per-island
+    /// override when set.
+    pub fn effective_nameplate_bbl_per_day(&self, models: &ChainModels) -> f64 {
+        self.nameplate_bbl_per_day
+            .unwrap_or(models.refinery_bbl_per_day)
+            .max(0.0)
+    }
+
+    /// Expand the island's refinery nameplate by `add_bbl_per_day` (bbl/day),
+    /// starting from `base_bbl_per_day` if no override was set yet.
+    pub fn expand_nameplate(&mut self, add_bbl_per_day: f64, base_bbl_per_day: f64) -> f64 {
+        let current = self
+            .nameplate_bbl_per_day
+            .unwrap_or(base_bbl_per_day)
+            .max(0.0);
+        if add_bbl_per_day.is_finite() && add_bbl_per_day > 0.0 {
+            let next = current + add_bbl_per_day;
+            self.nameplate_bbl_per_day = Some(next);
+            next
+        } else {
+            current
+        }
+    }
+
     /// Run the chain for `dt_s` seconds: produce, send every field's gas
     /// through the gas plant, then refine every field's crude.
     pub fn step(&mut self, dt_s: f64, models: &ChainModels, ledger: &mut Ledger) -> ChainStep {
@@ -138,7 +181,12 @@ impl IndustryChain {
             return out;
         }
         let dt_years = dt_s / SECONDS_PER_YEAR;
-        let mut capacity_m3 = models.refinery_bbl_per_day.max(0.0) * BARREL_M3 * dt_s / 86_400.0;
+        let active_bbl_per_day = if self.tanks_full() {
+            0.0
+        } else {
+            self.effective_nameplate_bbl_per_day(models)
+        };
+        let mut capacity_m3 = active_bbl_per_day * BARREL_M3 * dt_s / 86_400.0;
         // The biggest field first, so the refinery runs on one field while
         // it can.
         let mut order: Vec<usize> = (0..self.fields.len()).collect();

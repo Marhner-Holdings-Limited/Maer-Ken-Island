@@ -23,6 +23,9 @@ use crate::validation::{ReferenceDomain, ReferenceLibrary};
 
 /// The length of the year HEEP's annual figures are per (an Earth year, s).
 const EARTH_YEAR_S: f64 = 365.25 * 86_400.0;
+/// Specific heat capacity of liquid water in kWh / (kg * K): 4184 J / 3.6e6 J/kWh.
+const WATER_HEAT_CAPACITY_KWH_PER_KG_K: f64 = 4_184.0 / 3_600_000.0;
+const JOULES_PER_KWH: f64 = 3_600_000.0;
 
 /// The figures the burner runs on, read from the packs.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -66,6 +69,213 @@ impl WoodBurnerSpec {
         (self.cooking_kwh_per_year + self.heating_kwh_per_year + self.wetback_kwh_per_year)
             / self.wood_kwh_per_kg.max(f64::MIN_POSITIVE)
             / EARTH_YEAR_S
+    }
+
+    /// Wood the burner wants over `dt_s` (kg) when space-heating demand scales
+    /// with outdoor temperature below `config.base_temp_c`.
+    pub fn wanted_kg_for_outdoor_temp(
+        &self,
+        anyone_home: bool,
+        outdoor_temp_c: f64,
+        config: &HeatingDemandConfig,
+        dt_s: f64,
+    ) -> f64 {
+        if !anyone_home
+            || !(dt_s.is_finite() && dt_s > 0.0)
+            || !outdoor_temp_c.is_finite()
+            || !config.is_valid()
+        {
+            return 0.0;
+        }
+        let mult = config.heating_multiplier(outdoor_temp_c);
+        let annual_kwh = self.cooking_kwh_per_year
+            + self.heating_kwh_per_year * mult
+            + self.wetback_kwh_per_year;
+        annual_kwh / self.wood_kwh_per_kg.max(f64::MIN_POSITIVE) / EARTH_YEAR_S * dt_s
+    }
+
+    /// Wetback thermal energy delivered to the hot-water cylinder (kWh) over
+    /// `dt_s` given `burned_kg` of `wanted_kg`.
+    pub fn wetback_heat_kwh(&self, wanted_kg: f64, burned_kg: f64, dt_s: f64) -> f64 {
+        if !(wanted_kg.is_finite()
+            && wanted_kg > 0.0
+            && burned_kg.is_finite()
+            && burned_kg > 0.0
+            && dt_s.is_finite()
+            && dt_s > 0.0)
+        {
+            return 0.0;
+        }
+        let frac = (burned_kg / wanted_kg).clamp(0.0, 1.0);
+        self.wetback_kwh_per_year * (dt_s / EARTH_YEAR_S) * frac
+    }
+}
+
+/// Parameters scaling space-heating demand with outdoor temperature.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct HeatingDemandConfig {
+    /// Balance temperature (°C) below which space heating is required.
+    pub base_temp_c: f64,
+    /// Reference degree-day temperature delta (°C) corresponding to 1.0x HEEP
+    /// annual space-heating demand.
+    pub design_delta_t_c: f64,
+    pub min_heating_fraction: f64,
+    pub max_heating_fraction: f64,
+}
+
+impl HeatingDemandConfig {
+    pub fn is_valid(&self) -> bool {
+        self.base_temp_c.is_finite()
+            && self.design_delta_t_c.is_finite()
+            && self.design_delta_t_c > 0.0
+            && self.min_heating_fraction.is_finite()
+            && self.min_heating_fraction >= 0.0
+            && self.max_heating_fraction.is_finite()
+            && self.max_heating_fraction >= self.min_heating_fraction
+    }
+
+    pub fn heating_multiplier(&self, outdoor_temp_c: f64) -> f64 {
+        if !self.is_valid() || !outdoor_temp_c.is_finite() {
+            return 0.0;
+        }
+        let raw = (self.base_temp_c - outdoor_temp_c).max(0.0) / self.design_delta_t_c;
+        raw.clamp(self.min_heating_fraction, self.max_heating_fraction)
+    }
+}
+
+/// Result of stepping [`HotWaterCylinder`].
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct CylinderStep {
+    pub delivered_kwh: f64,
+    pub shortfall_kwh: f64,
+    pub standby_loss_kwh: f64,
+    pub dumped_kwh: f64,
+    pub end_temp_c: f64,
+}
+
+/// Wetback-heated hot-water cylinder with thermal capacity, ambient standby
+/// loss, and temperature-clamped energy conservation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HotWaterCylinder {
+    pub volume_l: f64,
+    pub min_temp_c: f64,
+    pub max_temp_c: f64,
+    pub ambient_temp_c: f64,
+    pub standby_loss_w_per_k: f64,
+    pub temp_c: f64,
+    pub energy_added_kwh: f64,
+    pub energy_drawn_kwh: f64,
+    pub standby_loss_kwh: f64,
+    pub dumped_kwh: f64,
+}
+
+impl HotWaterCylinder {
+    pub fn new(
+        volume_l: f64,
+        initial_temp_c: f64,
+        min_temp_c: f64,
+        max_temp_c: f64,
+        ambient_temp_c: f64,
+        standby_loss_w_per_k: f64,
+    ) -> Result<Self, String> {
+        if !volume_l.is_finite()
+            || volume_l <= 0.0
+            || !initial_temp_c.is_finite()
+            || !min_temp_c.is_finite()
+            || !max_temp_c.is_finite()
+            || min_temp_c >= max_temp_c
+            || !ambient_temp_c.is_finite()
+            || !standby_loss_w_per_k.is_finite()
+            || standby_loss_w_per_k < 0.0
+        {
+            return Err("invalid hot-water cylinder parameters".to_string());
+        }
+        Ok(Self {
+            volume_l,
+            min_temp_c,
+            max_temp_c,
+            ambient_temp_c,
+            standby_loss_w_per_k,
+            temp_c: initial_temp_c.clamp(min_temp_c, max_temp_c),
+            energy_added_kwh: 0.0,
+            energy_drawn_kwh: 0.0,
+            standby_loss_kwh: 0.0,
+            dumped_kwh: 0.0,
+        })
+    }
+
+    /// Thermal capacity of the water volume (kWh / K).
+    pub fn thermal_capacity_kwh_per_k(&self) -> f64 {
+        self.volume_l * WATER_HEAT_CAPACITY_KWH_PER_KG_K
+    }
+
+    /// Usable thermal energy stored above `min_temp_c` (kWh).
+    pub fn stored_energy_kwh(&self) -> f64 {
+        (self.temp_c - self.min_temp_c).max(0.0) * self.thermal_capacity_kwh_per_k()
+    }
+
+    /// Advances the cylinder by `dt_s`, adding `wetback_heat_kwh`, applying
+    /// ambient standby loss, and serving `draw_kwh`.
+    pub fn step(
+        &mut self,
+        wetback_heat_kwh: f64,
+        draw_kwh: f64,
+        dt_s: f64,
+    ) -> Result<CylinderStep, String> {
+        if !wetback_heat_kwh.is_finite()
+            || wetback_heat_kwh < 0.0
+            || !draw_kwh.is_finite()
+            || draw_kwh < 0.0
+            || !dt_s.is_finite()
+            || dt_s < 0.0
+        {
+            return Err("cylinder step inputs must be finite and non-negative".to_string());
+        }
+
+        let cap = self.thermal_capacity_kwh_per_k();
+        let max_stored = (self.max_temp_c - self.min_temp_c) * cap;
+
+        // 1. Add wetback heat and dump any excess above max_temp_c.
+        let mut stored = self.stored_energy_kwh() + wetback_heat_kwh;
+        self.energy_added_kwh += wetback_heat_kwh;
+        let dumped_kwh = if stored > max_stored {
+            let excess = stored - max_stored;
+            stored = max_stored;
+            self.dumped_kwh += excess;
+            excess
+        } else {
+            0.0
+        };
+
+        // 2. Ambient standby loss (never cools below ambient or min_temp_c).
+        let temp_after_heat = self.min_temp_c + stored / cap;
+        let floor_temp = self
+            .ambient_temp_c
+            .max(self.min_temp_c)
+            .min(self.max_temp_c);
+        let max_loss = (temp_after_heat - floor_temp).max(0.0) * cap;
+        let raw_loss =
+            (temp_after_heat - self.ambient_temp_c).max(0.0) * self.standby_loss_w_per_k * dt_s
+                / JOULES_PER_KWH;
+        let standby_loss_kwh = raw_loss.min(max_loss);
+        stored -= standby_loss_kwh;
+        self.standby_loss_kwh += standby_loss_kwh;
+
+        // 3. Serve hot-water draw.
+        let delivered_kwh = draw_kwh.min(stored);
+        let shortfall_kwh = draw_kwh - delivered_kwh;
+        stored -= delivered_kwh;
+        self.energy_drawn_kwh += delivered_kwh;
+
+        self.temp_c = (self.min_temp_c + stored / cap).clamp(self.min_temp_c, self.max_temp_c);
+
+        Ok(CylinderStep {
+            delivered_kwh,
+            shortfall_kwh,
+            standby_loss_kwh,
+            dumped_kwh,
+            end_temp_c: self.temp_c,
+        })
     }
 }
 
@@ -140,5 +350,63 @@ mod tests {
         burner.record(want, 0.25 * want, 3_600.0);
         assert!((burner.cold_s - 2_700.0).abs() < 1e-9);
         assert_eq!(burner.wood_burned_kg, 0.25 * want);
+    }
+
+    #[test]
+    fn hot_water_cylinder_conserves_energy_and_tracks_standby_loss() {
+        let s = spec();
+        let mut cyl = HotWaterCylinder::new(180.0, 20.0, 15.0, 85.0, 18.0, 1.5).unwrap();
+        let initial_stored = cyl.stored_energy_kwh();
+
+        // Warm cylinder for 24 hours with wetback heat and periodic draws.
+        let dt_s = 3_600.0;
+        for hour in 0..24 {
+            let want = s.wanted_kg_for_outdoor_temp(
+                true,
+                10.0,
+                &HeatingDemandConfig {
+                    base_temp_c: 18.0,
+                    design_delta_t_c: 8.0,
+                    min_heating_fraction: 0.0,
+                    max_heating_fraction: 2.5,
+                },
+                dt_s,
+            );
+            let wetback = s.wetback_heat_kwh(want, want, dt_s);
+            let draw = if hour == 7 || hour == 19 { 0.5 } else { 0.0 };
+            cyl.step(wetback, draw, dt_s).unwrap();
+        }
+
+        let lhs = initial_stored + cyl.energy_added_kwh;
+        let rhs =
+            cyl.stored_energy_kwh() + cyl.energy_drawn_kwh + cyl.standby_loss_kwh + cyl.dumped_kwh;
+        assert!((lhs - rhs).abs() < 1e-9, "energy mismatch: {lhs} vs {rhs}");
+        assert!(cyl.standby_loss_kwh > 0.0);
+        assert!(cyl.energy_drawn_kwh > 0.0);
+
+        // Serde round-trip preserves exact state.
+        let json = serde_json::to_string(&cyl).unwrap();
+        let decoded: HotWaterCylinder = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, cyl);
+    }
+
+    #[test]
+    fn outdoor_temperature_scales_heating_demand_and_caps_overtemp_dump() {
+        let s = spec();
+        let cfg = HeatingDemandConfig {
+            base_temp_c: 18.0,
+            design_delta_t_c: 8.0,
+            min_heating_fraction: 0.0,
+            max_heating_fraction: 2.5,
+        };
+        let cold_want = s.wanted_kg_for_outdoor_temp(true, 2.0, &cfg, 3_600.0);
+        let warm_want = s.wanted_kg_for_outdoor_temp(true, 22.0, &cfg, 3_600.0);
+        assert!(cold_want > warm_want);
+        assert_eq!(s.wanted_kg_for_outdoor_temp(false, 2.0, &cfg, 3_600.0), 0.0);
+
+        let mut cyl = HotWaterCylinder::new(100.0, 80.0, 15.0, 85.0, 20.0, 0.0).unwrap();
+        let step = cyl.step(5.0, 0.0, 3_600.0).unwrap();
+        assert_eq!(step.end_temp_c, 85.0);
+        assert!(step.dumped_kwh > 0.0);
     }
 }

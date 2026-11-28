@@ -51,6 +51,7 @@ pub fn age_substitute(kind: ActionKind, age_years: f64) -> Option<ActionKind> {
         ActionKind::Mine
         | ActionKind::Build
         | ActionKind::Craft
+        | ActionKind::Work
         | ActionKind::Code
         | ActionKind::SendEmail
         | ActionKind::WebSearch
@@ -585,6 +586,10 @@ fn drive_for(
                 * (willed_urge(core_systems.chaotic_urges.social) * 0.7
                     + genetics.extraversion * 0.3)
         }
+        ActionKind::Work => {
+            (genetics.heritable_stability * 0.6 + needs.hunger * 0.4) * (1.0 - needs.fatigue)
+        }
+        ActionKind::Buy => (needs.hunger * 0.6 + needs.thirst * 0.4).clamp(0.0, 1.0),
     }
 }
 
@@ -695,6 +700,8 @@ mod tests {
             ActionKind::Intimacy => {}
             ActionKind::WebSearch => {}
             ActionKind::SendEmail => {}
+            ActionKind::Work => {}
+            ActionKind::Buy => {}
         }
         for kind in [
             ActionKind::Idle,

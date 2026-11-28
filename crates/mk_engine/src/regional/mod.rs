@@ -27,6 +27,7 @@ pub mod humans;
 pub mod hydrology;
 pub mod industry;
 pub mod interventions;
+pub mod inventory;
 pub mod labour;
 pub mod levels;
 pub mod life;

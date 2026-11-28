@@ -220,6 +220,16 @@ pub struct PetroleumField {
     /// back into the formation it came from.
     #[serde(default)]
     pub produced_water_m3: f64,
+    /// Fractional increase in water-oil ratio per unit of cumulative oil
+    /// depletion (`0.0` keeps the constant baseline `model.water_oil_ratio`).
+    #[serde(default)]
+    pub water_cut_depletion_slope: f64,
+    /// Oil volume spilled per blowout event (m3; `0.0` disables spill tracking).
+    #[serde(default)]
+    pub blowout_spill_m3_per_event: f64,
+    /// Cumulative oil volume spilled by blowouts (m3).
+    #[serde(default)]
+    pub spill_oil_m3: f64,
 }
 
 /// What one step of production gave.
@@ -267,6 +277,9 @@ impl PetroleumField {
             blowout_expectation: 0.0,
             blowouts: 0,
             produced_water_m3: 0.0,
+            water_cut_depletion_slope: 0.0,
+            blowout_spill_m3_per_event: 0.0,
+            spill_oil_m3: 0.0,
         })
     }
 
@@ -289,6 +302,50 @@ impl PetroleumField {
 
     pub fn remaining_gas_gj(&self) -> f64 {
         (self.ultimate_gas_gj - self.produced_gas_gj).max(0.0)
+    }
+
+    /// Cumulative fraction of ultimate recoverable oil produced so far in `[0.0, 1.0]`.
+    pub fn oil_depletion_fraction(&self) -> f64 {
+        if self.ultimate_oil_m3 > 0.0 && self.ultimate_oil_m3.is_finite() {
+            (self.produced_oil_m3 / self.ultimate_oil_m3).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// Current water-oil ratio (m3 water per m3 oil), rising linearly with
+    /// cumulative oil depletion when `water_cut_depletion_slope > 0.0`.
+    pub fn effective_water_oil_ratio(&self, model: &PetroleumModel) -> f64 {
+        let slope = if self.water_cut_depletion_slope.is_finite() {
+            self.water_cut_depletion_slope.max(0.0)
+        } else {
+            0.0
+        };
+        model.water_oil_ratio.max(0.0) * (1.0 + slope * self.oil_depletion_fraction())
+    }
+
+    /// Current produced-water cut `water / (water + oil)` in `[0.0, 1.0)`.
+    pub fn water_cut(&self, model: &PetroleumModel) -> f64 {
+        let wor = self.effective_water_oil_ratio(model);
+        if wor <= 0.0 {
+            0.0
+        } else {
+            wor / (1.0 + wor)
+        }
+    }
+
+    /// Record oil spilled by `events` blowout(s) using
+    /// `blowout_spill_m3_per_event`, returning the added spill volume (m3).
+    pub fn record_blowout_spill(&mut self, events: u32) -> f64 {
+        if events == 0
+            || !self.blowout_spill_m3_per_event.is_finite()
+            || self.blowout_spill_m3_per_event <= 0.0
+        {
+            return 0.0;
+        }
+        let added = f64::from(events) * self.blowout_spill_m3_per_event;
+        self.spill_oil_m3 += added;
+        added
     }
 
     /// Present rates (per year): the decline rate times what is left.
@@ -365,8 +422,17 @@ impl PetroleumField {
         let gas_gj = self.remaining_gas_gj() * share;
         let leaked_gj = gas_gj * model.methane_loss_fraction;
         let kept_gj = gas_gj - leaked_gj;
+        let depletion_before = self.oil_depletion_fraction();
         self.produced_oil_m3 += oil_m3;
-        self.produced_water_m3 += oil_m3 * model.water_oil_ratio;
+        let depletion_after = self.oil_depletion_fraction();
+        let slope = if self.water_cut_depletion_slope.is_finite() {
+            self.water_cut_depletion_slope.max(0.0)
+        } else {
+            0.0
+        };
+        let wor = model.water_oil_ratio.max(0.0)
+            * (1.0 + slope * 0.5 * (depletion_before + depletion_after));
+        self.produced_water_m3 += oil_m3 * wor;
         self.produced_gas_gj += gas_gj;
         self.tank_oil_m3 += oil_m3;
         self.tank_gas_gj += kept_gj;
@@ -425,6 +491,10 @@ impl PetroleumField {
             self.blowout_expectation +=
                 f64::from(self.wells) * dt_years * model.blowout_per_well_year;
         }
+        let prev_blowouts = self.blowouts;
         self.blowouts = self.blowout_expectation.floor() as u32;
+        if self.blowouts > prev_blowouts {
+            self.record_blowout_spill(self.blowouts - prev_blowouts);
+        }
     }
 }

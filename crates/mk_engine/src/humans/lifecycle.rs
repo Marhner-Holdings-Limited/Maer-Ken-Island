@@ -665,7 +665,8 @@ fn activity_met_for(action: ActionKind, observation: &super::AgentWorldObservati
         | ActionKind::Explore
         | ActionKind::SeekFood
         | ActionKind::SeekWater
-        | ActionKind::SeekShelter => Some(WALKING_MET),
+        | ActionKind::SeekShelter
+        | ActionKind::Buy => Some(WALKING_MET),
         // "hand_mining".
         ActionKind::Mine => Some(HAND_MINING_MET),
         // "carpentry_general": building and crafting are both working timber

@@ -321,3 +321,50 @@ fn somebody_added_after_the_store_is_open_gets_a_folder_at_once() {
         "the folder was created but nothing was written into it"
     );
 }
+
+#[test]
+fn payslips_are_written_to_human_folders_without_changing_state_digest() {
+    use mk_engine::io::human_storage::HumanStorage;
+    use mk_engine::regional::economy::enterprise::{PayReference, PAY_PERIOD_S};
+    use mk_engine::regional::town;
+    use mk_engine::validation::{default_reference_dir, ReferenceLibrary};
+
+    let dir = tempfile::tempdir().unwrap();
+    let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
+    let pay = PayReference::from_reference(&library).unwrap();
+    let rate = pay.industry_rate("Retail Trade").unwrap();
+
+    let setup = |life: &mut IslandLife| {
+        let now_s = life.sim_time_s;
+        let money = life.money.as_mut().unwrap();
+        money.enable_payroll(now_s);
+        money
+            .fund_capital_expansion(now_s, town::HEALTH, 0, "noop")
+            .ok();
+        let store = money.register_enterprise(town::STORE);
+        store.hire(&pay, "Gem-D", rate).unwrap();
+        store.record_hours(&pay, "Gem-D", 40.0).unwrap();
+        money
+            .fund_capital_expansion(now_s, town::STORE, 500_000, "float")
+            .unwrap();
+    };
+
+    let mut kept = island();
+    let run = kept.enable_human_store(dir.path()).unwrap();
+    setup(&mut kept);
+
+    let mut plain = island();
+    setup(&mut plain);
+
+    assert_eq!(hex(kept.state_digest()), hex(plain.state_digest()));
+    // Advance past one fortnightly pay period.
+    kept.advance(PAY_PERIOD_S + HOUR).unwrap();
+    plain.advance(PAY_PERIOD_S + HOUR).unwrap();
+    assert_eq!(hex(kept.state_digest()), hex(plain.state_digest()));
+
+    let storage = HumanStorage::new_unencrypted(dir.path().join(run.as_str()).join("humans"));
+    let slips = storage.load_payslips("Gem-D").unwrap();
+    assert_eq!(slips.len(), 1);
+    assert_eq!(slips[0].enterprise, town::STORE);
+    assert!(slips[0].paid > 0);
+}

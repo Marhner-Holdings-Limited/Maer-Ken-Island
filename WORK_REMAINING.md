@@ -1,3 +1,22 @@
+## Slice 8 & Swarm Realism/Enterprise Rollup — 28 November 2026
+
+- Landed and verified 8 realism & enterprise modules from the Hydrogen swarm (`b2c37c6..302ceff`, integration fix `034a310`): `HydroPlantState` wear/maintenance/overhaul/flood intake closure, `PetroleumField` rising water cut & blowout spill tracking, detached 2–3 bedroom `StaffCottage` layout, D31 `SoilNutrientState` & `npp_nutrient_modifier`, `FoodTimberEstate` coordinator, R4 `HotWaterCylinder` & outdoor-temp heating demand, R14 free-will enterprise work kinds, and R2 mass-based `PersonalInventory`.
+- Wired opt-in `food_timber: Option<FoodTimberEstate>` and `inventories: BTreeMap<String, PersonalInventory>` into `IslandLife` / `IslandLifeSnapshot` (`enable_food_timber_estate`, `industry_step`, `restore`, conditional `state_digest()` so disabled islands stay bit-identical).
+- Slice 9: wired opt-in `hot_water: Option<HotWaterCylinder>` and `soil_nutrients: Option<SoilNutrientState>` into `IslandLife` / `IslandLifeSnapshot` + `wood_burner_step`, plus `IslandLife::sell_home_to_villager`, `sell_enterprise_to_villager`, `settle_household_utility_bill`, and `choose_enterprise_job_for`.
+- Slice 10: wired opt-in `staff_cottages: Vec<StaffCottage>`, `hydro_plant_states: Vec<HydroPlantState>` (stepped in `hourly()`), and D31 `SoilNutrientState` NPP coupling inside `RegionalEcologyState::step_with_grazers_and_nutrients` / `six_hourly()`.
+- Slice 11: implemented D3 diurnal sea/land breezes and katabatic/anabatic slope winds (`apply_diurnal_breeze_and_katabatic_winds` in `regional/weather.rs`) and Phase 4b Task 9 multi-enterprise local-year acceptance test (`multi_enterprise_local_year_conserves_money_food_timber_and_hydro` in `tests/island_economy.rs`).
+- Slice 12: implemented D40 terrain-aware routing (`terrain_route` + `haul_plans_routed` in `regional/timber.rs`) and D29 per-module `EnergyLedger` (`regional/energy.rs`).
+- Slice 13: wired opt-in `diurnal_wind: Option<DiurnalWindConfig>` (hourly D3 breeze/katabatic perturbation) and `audit_energy_step` (`EnergyLedger` verification) into `IslandLife`.
+- Slice 14: hardcoded `ActionKind::Work` and `ActionKind::Buy` into the human mind (`agents` + `humans`), and added human-operated accounting & housing eviction (`DelinquencyNotice`, `document_delinquency` by accountant, `execute_eviction` by housing manager; no automatic world eviction).
+
+## Replay PR #75 in-memory preflight — 18 November 2026
+
+- The PR #75 stack now uses the updated PR #74 replay loader and adds canonical scenario digest validation for direct in-memory `replay_island` calls before command scanning or bootstrap. The targeted regression failed before the fix and passed afterward; the valid foreign-island mismatch acceptance and three inherited replay-file boundary tests also passed. See `docs/handoff/REPLAY_INMEMORY_RECONCILIATION_20261118.md`. Exact-head CI is still required before merge.
+
+## Replay PR #74 reconciliation — 18 November 2026
+
+- The 65 unpublished replay commits have been pushed and preserved as a clean backup-drive worktree. An isolated PR #74 reconciliation retains modern sparse sequence/indexing, file-size and no-follow protections, and adds replay import/save version and canonical scenario-digest preflights. Three new tests failed before the fix and passed afterward; the two existing file-security tests also passed. See `docs/handoff/REPLAY_65_COMMIT_RECONCILIATION_20261118.md`. Exact-head GitHub CI remains required before merge.
+
 ## Replay security integration — 15 November 2026
 
 - PR #73 was reconciled against `main` without restoring the older incompatible replay parser or contiguous sequence rules. The existing 64 MiB bound, duplicate-position checks and sparse sequence semantics are retained. Unix replay load now rejects symlinks and verifies the opened descriptor; saved replay files are created owner-only (0600). The two new regression tests failed before the fix and passed after it. All 21 `island_replay` tests and 3 CI-profile script tests pass locally on AMD. See `docs/handoff/REPLAY_SECURITY_RECONCILIATION_20261115.md`; merge only after exact-head CI passes.
@@ -12,6 +31,9 @@
 - PR #134 (material conservation) and PR #135 (atomic material ingestion) have merged into `main`; PR #137 patched bundled SQLite. Earlier draft/pending statements below are historical records, not the current merge state.
 - PR #136 two-person saw and Ute cross-cut was integrated against those changes on AMD. The `receive_felled_log` pre-allocation identity mismatch was reproduced and fixed without relaxing persisted log ID validation. Local material-flow suite: 70/70 passed; full saw-to-Ute snapshot/restore acceptance: passed. See `docs/handoff/D40_PREALLOCATION_LOG_VALIDATION_20261115.md`. Re-run full CI against the exact updated PR head before merging.
 
+## Client and dashboard integration — 15 November 2026
+
+- PR #68 is being reconciled with current `main`: Rust client identity and authenticated request protections, People roster/inspector refresh and climate/map presentation are retained. Conflicts in CI, docs, JS and CSS were resolved without replacing newer marine cell projection or global CI resource guards. Two map-click regressions failed before the helper integration and passed after it. Local: 65 dashboard Node tests, 12 script Node tests, 9 Python script tests, 8 Rust client unit tests, 1 Rust doc test and strict client Clippy pass. See `docs/handoff/CLIENT_AND_DASHBOARD_RECONCILIATION_20261115.md`. Full exact-head CI required before merge.
 ## Latest PR #134 engineering and verification status — 9 November 2026
 
 ## Latest felled-log soil-depth underflow correction — 9 November 2026
@@ -128,9 +150,9 @@ MSY binary64 boundary coverage (PR #116) merged to `main` as `e3e7a92dad458b1251
 
 Subnormal intermediate precision follow-up (PR #117) merged to `main` as `6da6e254f75146a2b3feeae3b0dab7e67eaf089d`. Exact-head workflow [#42323586836](https://github.com/dylmarriner/Maer-ken-island/actions/runs/42323586836) passed formatting, Clippy, fast Rust tests, desktop build/tests/rendering/input/frame-cost acceptance, installed backend, web dashboard, computer service, repository scripts, dependency audit and week/year reference-pack acceptance; nightly slow tests were skipped by design. It covers both a subnormal biomass-product intermediate and an independently subnormal `B/K` ratio whose rounding materially distorted a still-normal final surplus.
 
-Updated 2026-11-07 after PR #120 merged as `66bf099f36c567ab344fcc9b268a9a33a656011d` and PR #121 merged as `522aba3d860435c92a4938cf5ffba2b427941cd7`; both exact-head workflows passed their required checks. Fishery remains standalone pending sourced species-specific stock and effort data and owner-approved workforce integration.
+Updated 2026-11-08 after PR #123 merged as `f62afa24fbc6e22bcdf36042a65cbddb4fc8df1d`; exact-head workflow [#42417673535](https://github.com/dylmarriner/Maer-ken-island/actions/runs/42417673535) passed formatting, Clippy, fast Rust tests, desktop build/render/input/frame-cost acceptance, installed backend, dashboard, computer service, repository scripts, dependency audit and week/year reference-pack acceptance. Nightly slow tests were skipped by design. Fishery remains standalone pending sourced species-specific stock and effort data and owner-approved workforce integration.
 
-Replay file I/O budget (PR #123, 2026-11-08): replay import/export now has a 64 MiB file cap. Load checks regular-file metadata, rejects oversized inputs before parsing, and reads no more than limit + 1 bytes; save streams through a bounded writer and preserves the previous destination when serialization exceeds the limit. Regression coverage checks oversized-file rejection and writer bounds. Exact-head CI is pending after the latest handoff reconciliation. This does not close deterministic replay acceptance or the separate paused PRs #73–76.
+Replay file I/O budget (PR #123, merged 2026-11-08): replay import/export has a 64 MiB file cap. Load checks regular-file metadata, rejects oversized inputs before parsing, and reads no more than limit + 1 bytes; save streams through a bounded writer and preserves the previous destination when serialization exceeds the limit. Collision-safe temporary files use create-new semantics. Exact-head workflow #42417673535 passed all required non-nightly checks. This does not close deterministic replay acceptance or the separate paused PRs #73–76.
 
 
 Reference-range and fishery numerical hardening (PR #109): merged to `main` as `0613dffca65a87e4db147300d9d57805a744ea07`. Exact-head workflow [#42257092937](https://github.com/dylmarriner/Maer-ken-island/actions/runs/42257092937) passed formatting, Clippy, fast Rust tests, desktop build/tests/rendering/input acceptance, installed backend build/serve, web dashboard, computer service, repository scripts, dependency audit and week/year reference-pack acceptance. Nightly slow tests were skipped by design.
@@ -160,8 +182,10 @@ this list holds the current state. The evidence for what is *done* is in
 - **The week digest is re-pinned only after the audit passes**: run
   `island_life_acceptance -- --ignored`, confirm the books close and the reference-pack checks
   pass, then update `WEEK_DIGEST` (procedure in `docs/handoff/WORKING_PRACTICES.md`).
-- Behaviour-changing work runs the two reference-pack slow tests (the week and the year) before
-  merging; the fast tier cannot see them.
+- Behaviour-changing PRs run the week and year reference-pack tests through the path-scoped
+  `reference-acceptance` CI job; the fast tier cannot see them. A path-scoped skip means no
+  simulation source/test, reference pack, island scenario, upstream manifest or deviation-register
+  file changed, not that the slow tests passed.
 - **Who lives where (owner, 2026-10-13).** The founders' house is the two founders' and their
   children's alone. Estate staff each have a separate 2-3 bedroom cottage on the estate; everyone
   else lives in the town. Nothing may put anybody else in the house, including test scaffolding:
@@ -177,7 +201,7 @@ this list holds the current state. The evidence for what is *done* is in
 | Living world | D9: actions take one tick | In part: felling, hauling, splitting, shed, panning, foraging and water trips timed, learned by practice (R11); Craft, Explore and social actions one tick | Cited durations per task |
 | Living world | D31: NPP ignores soil nutrients | Open | Regional soils model and data |
 | Runtime | Phase 4 Task 2b: deep-time spin-up | **Done** (2026-10-14) | — |
-| Runtime | Phase 4 Task 4 replay sequencing | Public in-memory logs allocate max+1 across reordered same-tick entries, reject `u64::MAX`, and `replay_island` rejects duplicate `(tick, sequence)` keys within the requested horizon before bootstrap; live `IslandLife` uses a runtime-only per-tick `BTreeMap`, absent from snapshots and digests | Exact-head formatting, Clippy, fast Rust tests, desktop/backend acceptance and week/year reference-pack tests; duplicate-key and partial-horizon regressions. Prior head `64c3b66a` failed only rustfmt; corrected head `5aea0f30` workflow #42362708042 is running |
+| Runtime | Phase 4 Task 4 replay sequencing and bounded replay I/O | Public in-memory logs allocate max+1 across reordered same-tick entries, reject `u64::MAX`, preserve sparse imported identifiers, and reject duplicate `(tick, sequence)` keys within the requested horizon before bootstrap; live `IslandLife` uses a runtime-only per-tick `BTreeMap`, absent from snapshots and digests. Replay import/export is capped at 64 MiB with bounded reads/writes and collision-safe atomic temporary files | PR #123 merged as `f62afa24`; exact-head workflow #42417673535 passed formatting, Clippy, fast Rust tests, desktop/backend, dashboard, computer service, scripts, dependency audit and week/year reference-pack acceptance; nightly slow tests skipped by design |
 | Runtime | Reference range central values | Complete and merged in PR #109 (`0613dff`); exact-head workflow #42257092937 passed Rust format/Clippy/fast tests, desktop build/tests/render/input/frame-cost acceptance, installed backend, web dashboard, computer service, repository scripts, dependency audit and week/year reference-pack acceptance; nightly slow tests skipped by design | — |
 | Biosphere | Deep-time geographic-range drift, long-horizon growth, clock overflow and snapshot compatibility | Founding species ranges are capped at 1.0; finite `(0, 1]` ranges, finite non-negative duration, finite next clock and checked RNG step-index are preflighted before evolution state changes; persisted validation also rejects non-finite/negative recovery clocks and multipliers, out-of-domain adaptive-radiation values, invalid carrying capacities and malformed append-only extinction-event times; the clock, species vector and RNG are staged and committed only after all fallible evolution phases succeed, so a late mutation/drift error cannot leave a partial step; staging copies only per-step mutable state and excludes both append-only extinction and speciation histories; prior speciation history is borrowed read-only, and only new timestamps are staged and appended after success, avoiding per-tick copies of accumulated logs; full extinction/speciation history validation runs at snapshot boundaries, while the per-step validator checks only mutable live state and species, avoiding O(ticks × history) rescans; future speciation timestamps fail closed; the append-chronological history is checked at restore and cooldown uses the latest parent event, not its first; direct callers of `step_evolution_processes` must call full `validate` first after restore or external state mutation because the hot-path preflight deliberately excludes append-only histories; success and failure regressions prove the existing history is preserved, and a success-path parity tests compare emitted events and serialized evolution/species/RNG state against the ordered inner pipeline, including a seeded speciation event and committed parent `last_speciation_times`; environmental stress is rejected unless finite and within `[0, 1]` before staging, with byte-identical rollback regressions; keyed drift preserves fractions and logistic growth uses a stable decaying-exponential closed form. `WorldState` schema 1 validates both replay/file loads: valid schema-0 snapshots upgrade metadata only; invalid legacy ranges and future versions fail at load, never silently clamp; both restore paths also reject a stored derived-canon digest that does not match the validated canon; replay snapshots also reject an envelope tick that differs from the digested world-state tick; evolved schema-0 snapshots with speciation history and fractional species are rejected as unrecoverable mixed legacy state | Exact-head regression, legacy/current/future snapshot tests, deterministic hash baseline and week/year replay/reference acceptance for corrected output |
 | Industry | Phase 4b Task 1 remainder: reference tables | Done 2026-10-14 (nine packs); gaps listed in §4a | A few items (see §4a) |
@@ -275,6 +299,7 @@ conversion.
 **Left:** Earth-calibrated densities and a carbon pool for each consumer guild (realism R8, R10);
 serving the species to the map and the cell inspector; animal and fish resource nodes (done
 2026-10-23, §2b).
+The 2026-11-01 inspector already displays biome and annual climate, but not individual species.
 
 ### 2b. Phase 3 Task 2: every resource and material
 
@@ -457,8 +482,8 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
   Annual 2024, `us_gas_plant_fuel_share_of_marketed`), and splits the rest into sales gas and LPG
   at Kupe's 90,000 t of LPG per 20 PJ of sales gas; carbon closes on IPCC contents, scaled once.
   The products wait in `IndustryChain::gas`. The diesel depot and its payment are done (D58, Task 7).
-- **Left:** a reformer for petrol (needs a cited reformate yield); campaigns that stop on full
-  tanks. The plant's LPG is a product for sale, never delivered to homes on its own (the owner,
+- **Done 2026-11-28 (partial):** `regional/industry/refinery.rs` adds `reform_naphtha` using `catalytic_reformate_yield_wt_semiregen` (mass- and carbon-conserving); `regional/industry/chain.rs` adds `max_store_t` (pause refining when full, resume on drawdown) and `nameplate_bbl_per_day` / `expand_nameplate`; `regional/economy/island.rs` adds `fund_capital_expansion`, `register_enterprise`, and `run_all_payrolls`; `regional/town.rs` adds `TownHouse` (`assign_houses`), `minimal_town_openings`, `expand_with_openings`, and enterprise constants (`Gem Power`, `Gem Gas`, `Gem Bank`, `Gem Store`, `Gem Estate Farm`, `Gem Forestry`, `Gem Fishery`).
+- **Left:** wire `reform_naphtha` and `minimal_town_openings` / `TownHouse` into `IslandLife` (deferred from default bootstrap so `WEEK_DIGEST` stays pinned until full acceptance); campaigns that stop on full tanks in live `IslandLife`; renovating/expanding power, oil/gas, and refinery capacity at the founders' expense as the town grows (owner, 2026-11-28). The plant's LPG is a product for sale, never delivered to homes on its own (the owner,
   2026-10-23: homes start with a log burner and wetback, and a villager who wants gas buys a stove
   and bottles themselves, through upstream buying).
 
@@ -518,10 +543,8 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
   The estate pays Gem Petroleum for each depot delivery at MBIE's weekly adjusted retail diesel
   price (16 October 2026, 321.7 c/L, `industry/prices.json`), the founders half each; the depot
   delivers only what they can pay for.
-- **Left:** the petroleum business hires and pays staff (Task 6), and writes payslips to the person's folder;
-  household billing once the town has households that buy power and water (the founders' estate
-  makes its own, Task 8); Gem-D and Gem-K offering
-  homes and businesses for sale and villagers deciding to buy (upstream first).
+- **Done 2026-11-28 (partial):** `IslandEconomy` now supports `enable_payroll`, `advance_with_payroll` (fortnightly pay runs + monthly closes), `settle_household_utility_bill` (metered electricity/water billing with 1-month disconnection review), and `sell_home_to_villager` / `sell_enterprise_to_villager` (cash or bank-financed asset sales transferring 100% of future dividends to the buyer); `HumanStorage::record_payslip` / `load_payslips` + `HumanStore::record_payslip` + `IslandLife::economy_step` persist payslips to each person's folder (`payslips.jsonl`) whenever fortnightly payroll runs without affecting `state_digest()`; `IslandLife::town_work` now accrues hours for every staffed enterprise in `money.enterprises` rather than only health/school.
+- **Left:** wire household utility billing and `sell_home_to_villager` / `sell_enterprise_to_villager` into live `IslandLife` + upstream `ActionKind::Buy` (Task 6 / Task 8).
 - **Tests:** `tests/island_economy.rs` (money conserved, bills from meters, payroll every 14
   roster days with payslips in the person's folder, dividends equal profit × payout × share).
 
@@ -811,6 +834,20 @@ invertebrate densities, fire danger indices (see each report's "unsourced" secti
   `e4ece246…73e2`. Any change that moves either is a behaviour change and must say so.
 
 
+## 2026-11-02 continuation: live People inspector refresh
+- The People inspector formerly loaded each person's record only on selection, even while the island clock continued ticking. It now refreshes the selected **live** record every five seconds without a loading skeleton or URL change; hidden tabs and stored-only populations do not poll.
+- Added a non-overlapping inspector controller: a new selection aborts a pending refresh, stale responses cannot overwrite a different person, and a transient poll error preserves the last successful record. JSON export continues to represent the exact displayed snapshot. No simulation logic, deterministic replay hashes, ledgers or source packs changed.
+- OpenCommander `amd`: **29/29** targeted Node tests passed (three new inspector tests), JS syntax, `cargo fmt --all -- --check`, and `git diff --check` passed. Rust and full CI on the new SHA are pending.
+- [ ] Exact-SHA CI; [ ] slow week/year deterministic replay and carbon/water/material ledger acceptance; [ ] sourced ecology/industry and human autonomy milestones. Next: verify CI and run slow tests, then advance a sourced physics/industry slice.
+
+
+## 2026-11-02 continuation: live People roster independent of stored population
+
+- Verified the canonical dylmarriner/Maer-ken-island remote and PR #68; previous exact-head [CI #41333346433](https://github.com/dylmarriner/Maer-ken-island/actions/runs/41333346433) **passed**.
+- Found the live People page eagerly fetched /api/humans (stored Phase-0b population) before choosing /api/world/humans (running island). A stale or inaccessible stored endpoint could blank the **live** roster even though the running island was healthy. Now selects the source first and fetches only the relevant roster; a failed live request is not silently replaced by unrelated stored records.
+- Regression tests failed before the change (missing roster-source helper), then **32/32** Node dashboard tests passed including three new source-isolation cases. JS syntax, Cargo formatting and Git diff checks passed on OpenCommander amd. No simulation, ledger, snapshot, seed, source pack or replay digest changed.
+- [ ] Exact-new-SHA CI green. [ ] Slow week/year replay hashes and water/carbon/material ledger acceptance. [ ] Sourced ecology/industry, autonomy and open owner decisions.
+- Next: confirm CI and run the capacity-safe slow simulation acceptance; then advance a sourced physics/industry milestone.
 ### Fishery representable-surplus and interval-underflow follow-up (PR #118)
 
 PR #118 merged to `main` as `134082a1c1bbcea837acc58344572476e8b14f74`. Exact-head workflow [#42331600091](https://github.com/dylmarriner/Maer-ken-island/actions/runs/42331600091) passed formatting, Clippy, fast Rust tests, desktop build/tests/rendering/input/frame-cost acceptance, installed backend, dashboard, computer service, repository scripts, dependency audit and week/year reference-pack acceptance; nightly slow tests were skipped by design.
@@ -841,8 +878,9 @@ Regression `biomass_increment_rounded_up_or_down_is_rejected_without_mutation` p
 - [x] Preserve sparse imported sequence identifiers in replay output.
 - [x] Reject backwards per-tick identifiers before command mutation.
 - [x] Regression for shuffled sequence identifiers 12 and 7.
-- [ ] Finish exact-head PR #123 CI after the latest code/test commits.
-- [ ] Obtain final review and merge PR #123 only after all required checks are green.
+- [x] Finish exact-head PR #123 CI: workflow #42417673535 passed all required non-nightly checks.
+- [x] Merge PR #123 as `f62afa24fbc6e22bcdf36042a65cbddb4fc8df1d`.
+- [x] PR #124 timber work was superseded by the later current-main reconciliation branch (#127).
 
 
 ## Timber cross-cut conservation and reservation rebase — 8 November 2026
