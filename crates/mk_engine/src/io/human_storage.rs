@@ -276,6 +276,43 @@ impl HumanStorage {
         Ok(self.base_path.join(agent_id))
     }
 
+    /// Append a fortnightly payslip to the person's folder (`payslips.jsonl`).
+    pub fn record_payslip(
+        &self,
+        slip: &crate::regional::economy::enterprise::Payslip,
+    ) -> Result<(), HumanStorageError> {
+        use std::io::Write;
+        let dir = self.human_dir(&slip.person)?;
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join("payslips.jsonl");
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?;
+        let line = serde_json::to_string(slip)?;
+        writeln!(file, "{line}")?;
+        Ok(())
+    }
+
+    /// Load all persisted payslips from the person's folder (`payslips.jsonl`).
+    pub fn load_payslips(
+        &self,
+        agent_id: &str,
+    ) -> Result<Vec<crate::regional::economy::enterprise::Payslip>, HumanStorageError> {
+        let dir = self.human_dir(agent_id)?;
+        let path = dir.join("payslips.jsonl");
+        let content = match std::fs::read_to_string(path) {
+            Ok(c) => c,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.into()),
+        };
+        content
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| serde_json::from_str(l).map_err(HumanStorageError::from))
+            .collect()
+    }
+
     /// Create all sub-directories for a human
     pub fn create_human(&self, human: &HumanBeing) -> Result<(), HumanStorageError> {
         let dir = self.human_dir(human.agent_id())?;
@@ -1317,6 +1354,36 @@ mod tests {
         assert!(storage
             .record_relationship("alice", "../../evil", &serde_json::json!({}))
             .is_err());
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_payslips_round_trip_per_human() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("mk_test_payslips_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp_dir);
+        let storage = HumanStorage::new_unencrypted(&temp_dir);
+        storage.init().unwrap();
+
+        let slip = crate::regional::economy::enterprise::Payslip {
+            person: "town-0-0".into(),
+            enterprise: "Gem Store".into(),
+            period_end_s: 1_209_600,
+            hours_worked: 80.0,
+            leave_hours_taken: 0.0,
+            hourly_cents: 2_850,
+            gross: 228_000,
+            kiwisaver_employer: 7_980,
+            paid: 228_000,
+            kiwisaver_paid: 7_980,
+            owed: 0,
+            leave_balance_hours: 6.15,
+        };
+        storage.record_payslip(&slip).unwrap();
+        let loaded = storage.load_payslips("town-0-0").unwrap();
+        assert_eq!(loaded, vec![slip]);
+        assert!(storage.load_payslips("town-99-0").unwrap().is_empty());
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

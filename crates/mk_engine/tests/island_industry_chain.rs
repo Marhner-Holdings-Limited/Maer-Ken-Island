@@ -60,6 +60,9 @@ fn with_a_field(life: &mut IslandLife) {
         blowout_expectation: 0.0,
         blowouts: 0,
         produced_water_m3: 0.0,
+        water_cut_depletion_slope: 0.0,
+        blowout_spill_m3_per_event: 0.0,
+        spill_oil_m3: 0.0,
     });
 }
 
@@ -133,4 +136,271 @@ fn an_island_saved_before_the_chain_ran_surveys_it_on_restore() {
     json.as_object_mut().unwrap().remove("industry");
     let restored = IslandLife::restore(canon(), serde_json::from_value(json).unwrap()).unwrap();
     assert_eq!(restored.industry, life.industry);
+}
+
+#[test]
+fn refinery_campaigns_pause_when_tanks_are_full_and_expand_from_minimal_capacity() {
+    use mk_core::flux::Ledger;
+    use mk_engine::regional::industry::chain::{ChainModels, DEFAULT_REFINERY_BBL_PER_DAY};
+    use mk_engine::regional::industry::refinery::Product;
+
+    let mut life = small_island();
+    with_a_field(&mut life);
+    let models = ChainModels::load_default().unwrap();
+
+    // Start tiny (50 bbl/day) with tight product tank caps.
+    {
+        let chain = life.industry.as_mut().unwrap();
+        chain.nameplate_bbl_per_day = Some(50.0);
+        chain.max_store_t = Some([1.0, 2.0, 2.0, 2.0]);
+        assert_eq!(chain.effective_nameplate_bbl_per_day(&models), 50.0);
+    }
+
+    let mut paused_once = false;
+    for _ in 0..72 {
+        life.advance(3_600).unwrap();
+        if life.industry.as_ref().unwrap().tanks_full() {
+            paused_once = true;
+            break;
+        }
+    }
+    assert!(paused_once, "tanks should fill at small cap");
+    let refined_at_pause = life.industry.as_ref().unwrap().refined_m3;
+    // Stepping while tanks are full refines nothing.
+    let mut ledger = Ledger::new();
+    let paused_step = life
+        .industry
+        .as_mut()
+        .unwrap()
+        .step(3_600.0, &models, &mut ledger);
+    assert_eq!(paused_step.refined_m3, 0.0);
+    assert_eq!(life.industry.as_ref().unwrap().refined_m3, refined_at_pause);
+
+    // Draw down the full tanks and expand nameplate at founders' expense.
+    {
+        let chain = life.industry.as_mut().unwrap();
+        for p in [
+            Product::RefineryGas,
+            Product::Naphtha,
+            Product::Distillate,
+            Product::Residue,
+        ] {
+            let _ = chain.take(p, 100.0);
+        }
+        assert!(!chain.tanks_full());
+        let expanded = chain.expand_nameplate(100.0, DEFAULT_REFINERY_BBL_PER_DAY);
+        assert_eq!(expanded, 150.0);
+    }
+    if let Some(economy) = life.money.as_mut() {
+        economy.register_enterprise(mk_engine::regional::economy::island::PETROLEUM);
+        economy
+            .fund_capital_expansion(
+                0,
+                mk_engine::regional::economy::island::PETROLEUM,
+                50_000,
+                "refinery expansion",
+            )
+            .unwrap();
+        economy.ledger.audit().unwrap();
+    }
+    life.advance(3_600).unwrap();
+    assert!(
+        life.industry.as_ref().unwrap().refined_m3 > refined_at_pause,
+        "refining resumes once tanks are drawn down"
+    );
+}
+
+#[test]
+fn food_timber_estate_steps_and_restores_inside_island_life_without_changing_disabled_digest() {
+    use mk_engine::regional::industry::food_timber_estate::MinimalStartConfig;
+
+    let baseline = small_island();
+    let baseline_digest = baseline.state_digest();
+
+    let mut enabled = small_island();
+    assert!(enabled.food_timber.is_none());
+    assert_eq!(enabled.state_digest(), baseline_digest);
+
+    enabled
+        .enable_food_timber_estate(MinimalStartConfig::default())
+        .unwrap();
+    assert_ne!(enabled.state_digest(), baseline_digest);
+
+    for _ in 0..24 {
+        enabled.advance(3_600).unwrap();
+    }
+    let estate_before = enabled.food_timber.as_ref().unwrap();
+    assert!(
+        estate_before.processed_food_kg.values().sum::<f64>() > 0.0
+            || estate_before.raw_logs_m3 > 0.0
+    );
+
+    let digest = enabled.state_digest();
+    let json = serde_json::to_string(&enabled.snapshot()).unwrap();
+    let mut restored = IslandLife::restore(canon(), serde_json::from_str(&json).unwrap()).unwrap();
+    assert_eq!(restored.state_digest(), digest);
+
+    restored.advance(3_600).unwrap();
+    assert_ne!(restored.state_digest(), digest);
+}
+
+#[test]
+fn slice_9_hot_water_soil_nutrients_economy_and_job_choice_preserve_disabled_digest() {
+    use mk_engine::regional::choice::{EnterpriseJob, JobDecision, Work};
+    use mk_engine::regional::economy::market::Meters;
+    use mk_engine::regional::economy::money::{BillingAccount, Holder};
+    use mk_engine::regional::town;
+    use mk_engine::regional::wood_burner::HotWaterCylinder;
+
+    let baseline = small_island();
+    let baseline_digest = baseline.state_digest();
+
+    let mut life = small_island();
+    assert!(life.hot_water.is_none());
+    assert!(life.soil_nutrients.is_none());
+    assert_eq!(life.state_digest(), baseline_digest);
+
+    life.enable_hot_water_cylinder(
+        HotWaterCylinder::new(180.0, 20.0, 15.0, 85.0, 18.0, 1.5).unwrap(),
+    );
+    life.enable_soil_nutrients(0.1).unwrap();
+    assert_ne!(life.state_digest(), baseline_digest);
+
+    // Register power & water enterprises, fund buyer, settle utility bill & home sale.
+    let buyer = life
+        .humans
+        .registry
+        .iter()
+        .next()
+        .unwrap()
+        .agent_id()
+        .to_string();
+    {
+        let money = life.money.as_mut().unwrap();
+        money.register_enterprise(town::POWER);
+        money.register_enterprise("water");
+        if buyer != "gem-d" {
+            money
+                .ledger
+                .issue(0, Holder::Person(buyer.clone()), 100_000, "initial balance")
+                .unwrap();
+        }
+    }
+    let mut meters = Meters::default();
+    meters.record_electricity(10.0);
+    meters.record_water(2.0);
+    let mut power_bill = BillingAccount::new();
+    let mut water_bill = BillingAccount::new();
+    let settlement = life
+        .settle_household_utility_bill(
+            &buyer,
+            &mut meters,
+            &mut power_bill,
+            &mut water_bill,
+            town::POWER,
+            "water",
+            None,
+        )
+        .unwrap();
+    assert!(settlement.electricity_paid + settlement.water_paid > 0);
+    life.sell_home_to_villager(&buyer, 10_000, None, "cottage purchase")
+        .unwrap();
+
+    // Advance one hour so hot-water & wills are exercised, then evaluate a job choice.
+    life.advance(3_600).unwrap();
+    let worker = life
+        .wills
+        .0
+        .keys()
+        .next()
+        .cloned()
+        .unwrap_or_else(|| buyer.clone());
+    let decision = life.choose_enterprise_job_for(
+        &worker,
+        &[EnterpriseJob {
+            id: "power-op".into(),
+            work: Work::ServeTown,
+            wage_need: 0.8,
+            effort: 0.2,
+            is_current: false,
+        }],
+        -10.0,
+    );
+    assert!(matches!(decision, Some(JobDecision::Take(_))));
+
+    let digest = life.state_digest();
+    let json = serde_json::to_string(&life.snapshot()).unwrap();
+    let restored = IslandLife::restore(canon(), serde_json::from_str(&json).unwrap()).unwrap();
+    assert_eq!(restored.state_digest(), digest);
+}
+
+#[test]
+fn slice_10_hydro_states_staff_cottages_and_soil_nutrient_npp_preserve_disabled_digest() {
+    use mk_engine::regional::estate_layout::StaffCottageSpec;
+
+    let baseline = small_island();
+    let baseline_digest = baseline.state_digest();
+
+    let mut life = small_island();
+    assert!(life.staff_cottages.is_empty());
+    assert!(life.hydro_plant_states.is_empty());
+    assert_eq!(life.state_digest(), baseline_digest);
+
+    life.enable_soil_nutrients(0.1).unwrap();
+    life.enable_hydro_plant_states(10_000.0, 50.0, 0.25);
+    life.place_staff_cottages(&[StaffCottageSpec {
+        label: "Cottage 1".into(),
+        bedrooms: 2,
+        occupant_ids: vec!["worker-1".into()],
+    }])
+    .unwrap();
+    assert_eq!(life.staff_cottages.len(), 1);
+    assert_eq!(life.hydro_plant_states.len(), life.energy.hydro.len());
+    assert_ne!(life.state_digest(), baseline_digest);
+
+    // Advance 6 hours so both hourly hydro state stepping and 6-hourly
+    // soil-nutrient NPP coupling execute.
+    life.advance(21_600).unwrap();
+
+    let digest = life.state_digest();
+    let json = serde_json::to_string(&life.snapshot()).unwrap();
+    let restored = IslandLife::restore(canon(), serde_json::from_str(&json).unwrap()).unwrap();
+    assert_eq!(restored.state_digest(), digest);
+}
+
+#[test]
+fn slice_13_diurnal_wind_and_energy_ledger_preserve_disabled_digest() {
+    use mk_engine::regional::energy::EnergyStep;
+    use mk_engine::regional::weather::DiurnalWindConfig;
+
+    let baseline = small_island();
+    let baseline_digest = baseline.state_digest();
+
+    let mut life = small_island();
+    assert!(life.diurnal_wind.is_none());
+    assert_eq!(life.state_digest(), baseline_digest);
+
+    life.enable_diurnal_winds(DiurnalWindConfig::default());
+    assert_ne!(life.state_digest(), baseline_digest);
+
+    life.advance(3_600).unwrap();
+    let digest = life.state_digest();
+    let json = serde_json::to_string(&life.snapshot()).unwrap();
+    let restored = IslandLife::restore(canon(), serde_json::from_str(&json).unwrap()).unwrap();
+    assert_eq!(restored.state_digest(), digest);
+
+    let step = EnergyStep {
+        demand_kwh: 5.0,
+        hydro_used_kwh: 3.0,
+        hydro_dumped_kwh: 1.0,
+        line_loss_kwh: 0.2,
+        solar_used_kwh: 2.0,
+        solar_curtailed_kwh: 0.5,
+        battery_discharged_kwh: 0.0,
+        generator_kwh: 0.0,
+        fuel_burned_litres: 0.0,
+        unmet_kwh: 0.0,
+    };
+    let ledger = life.audit_energy_step(2.5, &step, 3_600.0).unwrap();
+    assert!(ledger.total_residual_j().abs() < 1e-6);
 }

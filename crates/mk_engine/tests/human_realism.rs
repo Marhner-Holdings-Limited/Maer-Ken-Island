@@ -841,3 +841,139 @@ fn the_lighting_figures_are_the_reference_packs() {
         Some(KITCHEN_DAYLIGHT_FACTOR)
     );
 }
+
+// --- Free-will enterprise work (R14) ----------------------------------------
+
+#[test]
+fn living_humans_choose_enterprise_jobs_by_their_own_will_not_rostering() {
+    use mk_engine::regional::choice::{Calling, EnterpriseJob, JobDecision, Will, Wills, Work};
+
+    let seed = [42u8; 32];
+    let mut wills = Wills::default();
+    let jobs = vec![
+        EnterpriseJob {
+            id: "farm".into(),
+            work: Work::Farm,
+            wage_need: 0.4,
+            effort: 0.4,
+            is_current: false,
+        },
+        EnterpriseJob {
+            id: "mill".into(),
+            work: Work::Mill,
+            wage_need: 0.4,
+            effort: 0.4,
+            is_current: false,
+        },
+        EnterpriseJob {
+            id: "fish".into(),
+            work: Work::Fish,
+            wage_need: 0.4,
+            effort: 0.4,
+            is_current: false,
+        },
+        EnterpriseJob {
+            id: "hunt".into(),
+            work: Work::Hunt,
+            wage_need: 0.4,
+            effort: 0.4,
+            is_current: false,
+        },
+        EnterpriseJob {
+            id: "craft".into(),
+            work: Work::Craft,
+            wage_need: 0.4,
+            effort: 0.4,
+            is_current: false,
+        },
+        EnterpriseJob {
+            id: "tend-fire".into(),
+            work: Work::TendFire,
+            wage_need: 0.4,
+            effort: 0.4,
+            is_current: false,
+        },
+        EnterpriseJob {
+            id: "serve-town".into(),
+            work: Work::ServeTown,
+            wage_need: 0.4,
+            effort: 0.4,
+            is_current: false,
+        },
+    ];
+
+    // Two people initialized from the same seed with different aspirations/experience
+    // make their own choices without any central roster.
+    let alice = wills.of(&seed, "alice", 0.1).clone();
+    let mut bob = wills.of(&seed, "bob", 0.2).clone();
+    bob.learn(Work::Craft, 1.0);
+    bob.learn(Work::Craft, 1.0);
+
+    let alice_choice = alice.choose_enterprise_job(&jobs, 0.0, 0.0, &[]);
+    let bob_choice = bob.choose_enterprise_job(&jobs, 0.0, 0.0, &[]);
+    assert_eq!(alice_choice, JobDecision::Take("farm".into()));
+    assert_eq!(bob_choice, JobDecision::Take("craft".into()));
+
+    // Legacy 4-calling Will snapshots deserialize cleanly and retain 4-draw behavior.
+    let legacy_snapshot = serde_json::to_string(&alice).expect("serialize Will");
+    let restored: Will = serde_json::from_str(&legacy_snapshot).expect("deserialize Will");
+    assert_eq!(restored, alice);
+    assert_eq!(restored.callings.len(), 4);
+    assert!(!restored.callings.contains_key(&Calling::Caretaker));
+}
+
+#[test]
+fn enterprise_worker_learns_from_bad_outcomes_and_quits_or_switches() {
+    use mk_engine::regional::choice::{Candidate, EnterpriseJob, JobDecision, Will, Work};
+
+    let mut will = Will::new(0.0, [0.25; 4]);
+    will.learn(Work::ServeTown, 1.0);
+    assert!(will.aspiration_score(Work::ServeTown) > will.aspiration_score(Work::Hunt));
+
+    let jobs = vec![
+        EnterpriseJob {
+            id: "serve-town".into(),
+            work: Work::ServeTown,
+            wage_need: 0.45,
+            effort: 0.45,
+            is_current: true,
+        },
+        EnterpriseJob {
+            id: "hunt".into(),
+            work: Work::Hunt,
+            wage_need: 0.45,
+            effort: 0.45,
+            is_current: false,
+        },
+    ];
+
+    // Initially happy to stay at ServeTown.
+    assert_eq!(
+        will.choose_enterprise_job(&jobs, 0.15, 0.0, &[]),
+        JobDecision::Stay("serve-town".into())
+    );
+
+    // Repeated bad outcomes sour them on ServeTown, so they switch to Hunt.
+    for _ in 0..8 {
+        will.learn(Work::ServeTown, -1.0);
+    }
+    assert_eq!(
+        will.choose_enterprise_job(&jobs, 0.15, 0.0, &[]),
+        JobDecision::Take("hunt".into())
+    );
+
+    // When spent (fatigue = 1.0), resting outweighs taking or keeping a taxing job.
+    let rest_reservation = will.score(
+        &Candidate {
+            work: Work::Rest,
+            need: 0.0,
+            effort: 0.0,
+        },
+        1.0,
+        0.5,
+    );
+    assert_eq!(
+        will.choose_enterprise_job(&jobs, rest_reservation, 1.0, &[]),
+        JobDecision::QuitOrDecline
+    );
+}

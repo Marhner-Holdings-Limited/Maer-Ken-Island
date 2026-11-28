@@ -58,6 +58,10 @@ pub enum ActionKind {
     /// `humans::computer_bridge::ComputerBridge`. Same gating and
     /// no-payload-on-the-action pattern as `WebSearch`.
     SendEmail,
+    /// Voluntary attendance at a workplace or enterprise role.
+    Work,
+    /// Voluntary purchase of food, fuel, or property at a market/store.
+    Buy,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

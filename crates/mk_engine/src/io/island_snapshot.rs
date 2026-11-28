@@ -173,6 +173,26 @@ pub fn load_island_snapshot(
     canon: Arc<CanonLocked>,
     path: &Path,
 ) -> Result<IslandLife, IslandSnapshotError> {
+    // Refuse special files and symlinks before reading: a FIFO can block forever,
+    // and following a symlink can read outside the snapshot directory.
+    // On Linux, nonblocking open prevents a FIFO from blocking even before metadata.
+    #[cfg(target_os = "linux")]
+    let bytes = {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true).custom_flags(0o4000 | 0o400000); // O_NONBLOCK | O_NOFOLLOW (Linux)
+        let mut file = options.open(path)?;
+        if !file.metadata()?.file_type().is_file() {
+            return Err(IslandSnapshotError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "snapshot path must be a regular file",
+            )));
+        }
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        bytes
+    };
+    #[cfg(not(target_os = "linux"))]
     let bytes = std::fs::read(path)?;
     if bytes.len() < PAYLOAD_FROM {
         return Err(

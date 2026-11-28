@@ -382,6 +382,177 @@ impl HydroDesign {
             .sum::<f64>()
             / river_flows_m3_s.len() as f64
     }
+
+    /// Effective electrical output (kW) accounting for plant wear,
+    /// availability, and flood intake closure.
+    pub fn effective_output_kw(
+        &self,
+        state: &HydroPlantState,
+        river_m3_s: f64,
+        environmental_m3_s: f64,
+    ) -> f64 {
+        state.effective_output_kw(self, river_m3_s, environmental_m3_s)
+    }
+}
+
+/// Operational state of a hydro plant: wear accumulation, overhaul
+/// scheduling, availability/derating, and flood intake closure.
+///
+/// All thresholds and intervals are explicit parameters configured per plant
+/// rather than hard-coded constants.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct HydroPlantState {
+    /// Cumulative operating hours over the life of the plant.
+    pub operating_hours: f64,
+    /// Operating hours accumulated since the last major overhaul.
+    pub hours_since_overhaul: f64,
+    /// Normalized mechanical/hydraulic wear in `[0.0, 1.0]` (`0.0` = new/overhauled,
+    /// `1.0` = overhaul interval reached).
+    pub wear: f64,
+    /// Configured operating hours between major overhauls.
+    pub overhaul_interval_hours: f64,
+    /// Maximum output derating fraction in `[0.0, 1.0]` at full wear (`wear == 1.0`).
+    pub max_wear_derating: f64,
+    /// River flow threshold (m^3/s) above which the intake gate closes for flood safety.
+    pub max_safe_flow_m3_s: f64,
+    /// Whether the plant is online and available to generate.
+    pub available: bool,
+    /// Whether the intake gate is currently closed due to flood conditions.
+    pub intake_closed: bool,
+}
+
+impl HydroPlantState {
+    /// Construct a fresh plant state with explicit operational parameters:
+    /// - `overhaul_interval_hours`: operating hours between major overhauls
+    /// - `max_safe_flow_m3_s`: river flow (m^3/s) above which the intake closes
+    /// - `max_wear_derating`: fractional output loss at `wear == 1.0`, clamped to `[0.0, 1.0]`
+    pub fn new(
+        overhaul_interval_hours: f64,
+        max_safe_flow_m3_s: f64,
+        max_wear_derating: f64,
+    ) -> Self {
+        Self {
+            operating_hours: 0.0,
+            hours_since_overhaul: 0.0,
+            wear: 0.0,
+            overhaul_interval_hours: overhaul_interval_hours.max(0.0),
+            max_wear_derating: if max_wear_derating.is_finite() {
+                max_wear_derating.clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+            max_safe_flow_m3_s: max_safe_flow_m3_s.max(0.0),
+            available: true,
+            intake_closed: false,
+        }
+    }
+
+    /// Returns `true` when `river_m3_s` exceeds `max_safe_flow_m3_s` (or is non-finite).
+    pub fn is_flood(&self, river_m3_s: f64) -> bool {
+        if !river_m3_s.is_finite() {
+            return true;
+        }
+        self.max_safe_flow_m3_s.is_finite() && river_m3_s > self.max_safe_flow_m3_s
+    }
+
+    /// Returns `true` when wear has reached `1.0` or `hours_since_overhaul`
+    /// has reached `overhaul_interval_hours`.
+    pub fn needs_overhaul(&self) -> bool {
+        self.wear >= 1.0
+            || (self.overhaul_interval_hours.is_finite()
+                && self.overhaul_interval_hours > 0.0
+                && self.hours_since_overhaul >= self.overhaul_interval_hours)
+    }
+
+    /// Output multiplier in `[0.0, 1.0]` reflecting availability, intake state,
+    /// and wear derating.
+    pub fn derating_factor(&self) -> f64 {
+        if !self.available || self.intake_closed {
+            return 0.0;
+        }
+        let max_derating = if self.max_wear_derating.is_finite() {
+            self.max_wear_derating.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let wear = if self.wear.is_finite() {
+            self.wear.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        (1.0 - max_derating * wear).clamp(0.0, 1.0)
+    }
+
+    /// Diverted flow (m^3/s) for `design` given `river_m3_s` and
+    /// `environmental_m3_s`, returning `0.0` if unavailable or flood-closed.
+    pub fn diverted_m3_s(
+        &self,
+        design: &HydroDesign,
+        river_m3_s: f64,
+        environmental_m3_s: f64,
+    ) -> f64 {
+        if !self.available || self.intake_closed || self.is_flood(river_m3_s) {
+            return 0.0;
+        }
+        if !river_m3_s.is_finite() || !environmental_m3_s.is_finite() {
+            return 0.0;
+        }
+        design.diverted_m3_s(river_m3_s, environmental_m3_s)
+    }
+
+    /// Effective electrical output (kW) of `design` under current wear,
+    /// availability, and flood intake closure rules.
+    pub fn effective_output_kw(
+        &self,
+        design: &HydroDesign,
+        river_m3_s: f64,
+        environmental_m3_s: f64,
+    ) -> f64 {
+        let q = self.diverted_m3_s(design, river_m3_s, environmental_m3_s);
+        if q <= 0.0 {
+            return 0.0;
+        }
+        design.output_kw(q) * self.derating_factor()
+    }
+
+    /// Advance the plant state by `hours` at `river_m3_s`, updating flood
+    /// intake closure, accumulating operating hours and wear while generating,
+    /// and returning the effective output (kW).
+    pub fn step(
+        &mut self,
+        hours: f64,
+        river_m3_s: f64,
+        design: &HydroDesign,
+        environmental_m3_s: f64,
+    ) -> f64 {
+        self.intake_closed = self.is_flood(river_m3_s);
+        let kw = self.effective_output_kw(design, river_m3_s, environmental_m3_s);
+        if hours.is_finite() && hours > 0.0 && kw > 0.0 {
+            self.operating_hours += hours;
+            self.hours_since_overhaul += hours;
+            if self.overhaul_interval_hours.is_finite() && self.overhaul_interval_hours > 0.0 {
+                self.wear = (self.wear + hours / self.overhaul_interval_hours).clamp(0.0, 1.0);
+            }
+        }
+        kw
+    }
+
+    /// Perform routine maintenance, reducing `wear` by `wear_reduction`
+    /// (clamped to `[0.0, 1.0]`). Does not reset `hours_since_overhaul`.
+    pub fn perform_maintenance(&mut self, wear_reduction: f64) {
+        if !wear_reduction.is_finite() || wear_reduction <= 0.0 {
+            return;
+        }
+        self.wear = (self.wear - wear_reduction).clamp(0.0, 1.0);
+    }
+
+    /// Perform a major overhaul, restoring `wear` and `hours_since_overhaul`
+    /// to `0.0` and returning the plant to available service.
+    pub fn overhaul(&mut self) {
+        self.wear = 0.0;
+        self.hours_since_overhaul = 0.0;
+        self.available = true;
+    }
 }
 
 /// Design a plant to deliver `target_kw` at design flow from `gross_head_m`
@@ -543,5 +714,37 @@ mod tests {
         assert_eq!(d.diverted_m3_s(0.02, 0.03), 0.0);
         assert_eq!(d.diverted_m3_s(10.0, 0.03), q);
         assert!(d.output_kw(10.0) <= d.rated_kw + 1e-9);
+    }
+
+    #[test]
+    fn plant_state_handles_edge_cases_and_availability() {
+        let flows: Vec<f64> = (0..20).map(|k| 0.05 + 0.02 * f64::from(k)).collect();
+        let d = design_hydro(25.0, 80.0, 600.0, &flows, 0.03).unwrap();
+        let mut state = HydroPlantState::new(1_000.0, 2.0, 0.2);
+
+        // Non-finite river flow is treated as flood-unsafe and yields 0 kW.
+        assert!(state.is_flood(f64::NAN));
+        assert_eq!(state.effective_output_kw(&d, f64::NAN, 0.03), 0.0);
+        assert_eq!(state.effective_output_kw(&d, f64::INFINITY, 0.03), 0.0);
+
+        // Unavailable plant produces 0 kW and does not accumulate hours.
+        state.available = false;
+        assert_eq!(state.step(10.0, 0.5, &d, 0.03), 0.0);
+        assert_eq!(state.operating_hours, 0.0);
+
+        // Overhaul restores availability and clears wear/hours_since_overhaul.
+        state.wear = 0.75;
+        state.hours_since_overhaul = 750.0;
+        state.overhaul();
+        assert!(state.available);
+        assert_eq!(state.wear, 0.0);
+        assert_eq!(state.hours_since_overhaul, 0.0);
+        assert!((d.effective_output_kw(&state, 0.5, 0.03) - d.rated_kw).abs() < 1e-9);
+
+        // Negative/NaN maintenance is ignored safely.
+        state.wear = 0.3;
+        state.perform_maintenance(-0.2);
+        state.perform_maintenance(f64::NAN);
+        assert!((state.wear - 0.3).abs() < 1e-12);
     }
 }
