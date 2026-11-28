@@ -19,6 +19,7 @@ pub mod dark_triad;
 pub mod decision;
 pub mod development;
 pub mod dialogue;
+pub mod embodied_discovery;
 pub mod emotion;
 pub mod formal_predictive_processing;
 pub mod genetics;
