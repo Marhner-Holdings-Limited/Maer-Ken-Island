@@ -195,3 +195,38 @@ impl World {
 
 mod store;
 pub use store::{Command, Store, StoreError};
+
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
+pub struct JobView {
+    pub id: String,
+    pub employer: String,
+    pub worker: Option<String>,
+    pub reward: u64,
+    pub settled: bool,
+}
+
+impl World {
+    pub fn job(&self, id: &str) -> Option<JobView> {
+        let job = self.jobs.get(id)?;
+        Some(JobView {
+            id: id.into(),
+            employer: job.employer.clone(),
+            worker: job.worker.clone(),
+            reward: job.reward,
+            settled: job.settled,
+        })
+    }
+
+    pub fn open_jobs(&self) -> Vec<JobView> {
+        self.jobs
+            .iter()
+            .filter(|(_, job)| !job.settled && job.worker.is_none())
+            .filter_map(|(id, _)| self.job(id))
+            .collect()
+    }
+
+    /// Citizen identifiers only; wallet balances are not included.
+    pub fn citizens(&self) -> Vec<String> {
+        self.wallets.keys().cloned().collect()
+    }
+}
