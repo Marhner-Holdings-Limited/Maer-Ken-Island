@@ -1,0 +1,6 @@
+[package]
+name = "mk_civilisation"
+version = "0.1.0"
+edition = "2021"
+license = "LicenseRef-All-Rights-Reserved"
+description = "Authoritative agent citizenship and economic domain"

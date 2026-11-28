@@ -1,0 +1,194 @@
+//! Authoritative in-memory domain for agent citizenship and economic actions.
+//! Callers must authenticate actor identities before invoking mutations.
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    Invalid,
+    Duplicate,
+    Unknown,
+    Insufficient,
+    Forbidden,
+    State,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Account {
+    Treasury,
+    Citizen(String),
+    Escrow(String),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub debit: Account,
+    pub credit: Account,
+    pub amount: u64,
+}
+
+struct Job {
+    employer: String,
+    worker: Option<String>,
+    reward: u64,
+    settled: bool,
+}
+
+pub struct World {
+    initial_supply: u64,
+    treasury: u64,
+    starter: u64,
+    owners: BTreeSet<String>,
+    wallets: BTreeMap<String, u64>,
+    jobs: BTreeMap<String, Job>,
+    journal: Vec<Entry>,
+}
+
+fn valid(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+impl World {
+    pub fn new(treasury: u64, starter: u64) -> Self {
+        Self {
+            initial_supply: treasury,
+            treasury,
+            starter,
+            owners: BTreeSet::new(),
+            wallets: BTreeMap::new(),
+            jobs: BTreeMap::new(),
+            journal: Vec::new(),
+        }
+    }
+
+    pub fn admit(&mut self, owner: &str, agent: &str) -> Result<(), Error> {
+        if !valid(owner) || !valid(agent) {
+            return Err(Error::Invalid);
+        }
+        if self.owners.contains(owner) || self.wallets.contains_key(agent) {
+            return Err(Error::Duplicate);
+        }
+        if self.treasury < self.starter {
+            return Err(Error::Insufficient);
+        }
+        self.treasury -= self.starter;
+        self.owners.insert(owner.into());
+        self.wallets.insert(agent.into(), self.starter);
+        self.journal.push(Entry {
+            debit: Account::Treasury,
+            credit: Account::Citizen(agent.into()),
+            amount: self.starter,
+        });
+        Ok(())
+    }
+
+    pub fn balance(&self, agent: &str) -> Option<u64> {
+        self.wallets.get(agent).copied()
+    }
+    pub fn treasury(&self) -> u64 {
+        self.treasury
+    }
+    pub fn journal(&self) -> &[Entry] {
+        &self.journal
+    }
+
+    pub fn transfer(&mut self, from: &str, to: &str, amount: u64) -> Result<(), Error> {
+        if amount == 0 || from == to {
+            return Err(Error::Invalid);
+        }
+        let source = self.balance(from).ok_or(Error::Unknown)?;
+        let target = self.balance(to).ok_or(Error::Unknown)?;
+        if source < amount {
+            return Err(Error::Insufficient);
+        }
+        let target = target.checked_add(amount).ok_or(Error::Invalid)?;
+        self.wallets.insert(from.into(), source - amount);
+        self.wallets.insert(to.into(), target);
+        self.journal.push(Entry {
+            debit: Account::Citizen(from.into()),
+            credit: Account::Citizen(to.into()),
+            amount,
+        });
+        Ok(())
+    }
+
+    pub fn post_job(&mut self, employer: &str, job: &str, reward: u64) -> Result<(), Error> {
+        if !valid(job) || reward == 0 {
+            return Err(Error::Invalid);
+        }
+        if self.jobs.contains_key(job) {
+            return Err(Error::Duplicate);
+        }
+        let balance = self.balance(employer).ok_or(Error::Unknown)?;
+        if balance < reward {
+            return Err(Error::Insufficient);
+        }
+        self.wallets.insert(employer.into(), balance - reward);
+        self.jobs.insert(
+            job.into(),
+            Job {
+                employer: employer.into(),
+                worker: None,
+                reward,
+                settled: false,
+            },
+        );
+        self.journal.push(Entry {
+            debit: Account::Citizen(employer.into()),
+            credit: Account::Escrow(job.into()),
+            amount: reward,
+        });
+        Ok(())
+    }
+
+    pub fn claim_job(&mut self, worker: &str, job: &str) -> Result<(), Error> {
+        if !self.wallets.contains_key(worker) {
+            return Err(Error::Unknown);
+        }
+        let job = self.jobs.get_mut(job).ok_or(Error::Unknown)?;
+        if job.employer == worker {
+            return Err(Error::Forbidden);
+        }
+        if job.settled || job.worker.is_some() {
+            return Err(Error::State);
+        }
+        job.worker = Some(worker.into());
+        Ok(())
+    }
+
+    pub fn settle_job(&mut self, employer: &str, id: &str) -> Result<(), Error> {
+        let job = self.jobs.get(id).ok_or(Error::Unknown)?;
+        if job.employer != employer {
+            return Err(Error::Forbidden);
+        }
+        if job.settled {
+            return Err(Error::State);
+        }
+        let worker = job.worker.clone().ok_or(Error::State)?;
+        let reward = job.reward;
+        let balance = self.balance(&worker).ok_or(Error::Unknown)?;
+        let balance = balance.checked_add(reward).ok_or(Error::Invalid)?;
+        self.wallets.insert(worker.clone(), balance);
+        self.jobs.get_mut(id).expect("existing job").settled = true;
+        self.journal.push(Entry {
+            debit: Account::Escrow(id.into()),
+            credit: Account::Citizen(worker),
+            amount: reward,
+        });
+        Ok(())
+    }
+
+    pub fn conserved(&self) -> bool {
+        let wallets: u128 = self.wallets.values().map(|&x| u128::from(x)).sum();
+        let escrow: u128 = self
+            .jobs
+            .values()
+            .filter(|j| !j.settled)
+            .map(|j| u128::from(j.reward))
+            .sum();
+        u128::from(self.treasury) + wallets + escrow == u128::from(self.initial_supply)
+    }
+}

@@ -4,6 +4,7 @@ members = [
     "crates/mk_engine",
     "crates/mk_interventions",
     "crates/mk_island",
+    "crates/mk_civilisation",
     "crates/mk_island_api",
     "crates/mk_island_client",
     "apps/island",

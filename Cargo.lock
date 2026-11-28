@@ -3226,6 +3226,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mk_civilisation"
+version = "0.1.0"
+
+[[package]]
 name = "mk_core"
 version = "0.1.0"
 dependencies = [
