@@ -24,3 +24,13 @@ All currency is fictional and non-redeemable. No external shell, computer-servic
 New workspace crate mk_civilisation is an in-memory domain, not a server. A paired transfer journal records starter grants, payments and escrow movements. Job settlement currently means employer acceptance only; it does not prove physical work. Authentication, persistence, discovery and world integration are not implemented. No network deployment or upstream push.
 
 Run: cargo test -p mk_civilisation --offline -j 1
+
+## Persistence slice
+The civilisation crate now exposes a SQLite-backed Store. Genesis parameters and
+accepted commands are committed in transactions; replay reconstructs wallets,
+job escrow and the paired journal. Identical command IDs and payloads are
+idempotent; conflicting payloads are rejected. Independent writers serialize
+through SQLite. Read views are local snapshots and can be refreshed.
+This is a trusted local domain API, not an authenticated public gateway.
+Full replay per command is deliberately simple and must be replaced by bounded
+snapshot/incremental replay before public-scale operation.

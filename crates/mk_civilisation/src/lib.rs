@@ -192,3 +192,6 @@ impl World {
         u128::from(self.treasury) + wallets + escrow == u128::from(self.initial_supply)
     }
 }
+
+mod store;
+pub use store::{Command, Store, StoreError};

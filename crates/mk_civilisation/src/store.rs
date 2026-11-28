@@ -1,0 +1,159 @@
+//! Local, transactional command journal. The trusted caller supplies actor IDs.
+use crate::{valid, Error, World};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+use std::{path::Path, time::Duration};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Command {
+    Admit {
+        owner: String,
+        agent: String,
+    },
+    Transfer {
+        from: String,
+        to: String,
+        amount: u64,
+    },
+    PostJob {
+        employer: String,
+        job: String,
+        reward: u64,
+    },
+    ClaimJob {
+        worker: String,
+        job: String,
+    },
+    SettleJob {
+        employer: String,
+        job: String,
+    },
+}
+impl Command {
+    fn apply(&self, w: &mut World) -> Result<(), Error> {
+        match self {
+            Self::Admit { owner, agent } => w.admit(owner, agent),
+            Self::Transfer { from, to, amount } => w.transfer(from, to, *amount),
+            Self::PostJob {
+                employer,
+                job,
+                reward,
+            } => w.post_job(employer, job, *reward),
+            Self::ClaimJob { worker, job } => w.claim_job(worker, job),
+            Self::SettleJob { employer, job } => w.settle_job(employer, job),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum StoreError {
+    Database(rusqlite::Error),
+    Encoding(serde_json::Error),
+    Domain(Error),
+    Conflict,
+    Corrupt,
+}
+impl From<rusqlite::Error> for StoreError {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Database(e)
+    }
+}
+impl From<serde_json::Error> for StoreError {
+    fn from(e: serde_json::Error) -> Self {
+        Self::Encoding(e)
+    }
+}
+
+pub struct Store {
+    db: Connection,
+    world: World,
+    treasury: u64,
+    starter: u64,
+}
+
+fn replay(db: &Connection, treasury: u64, starter: u64) -> Result<World, StoreError> {
+    let mut world = World::new(treasury, starter);
+    let mut query = db.prepare("SELECT payload FROM commands ORDER BY seq")?;
+    let rows = query.query_map([], |r| r.get::<_, String>(0))?;
+    for row in rows {
+        let command: Command = serde_json::from_str(&row?)?;
+        command.apply(&mut world).map_err(|_| StoreError::Corrupt)?;
+    }
+    if !world.conserved() {
+        return Err(StoreError::Corrupt);
+    }
+    Ok(world)
+}
+impl Store {
+    pub fn open(path: impl AsRef<Path>, treasury: u64, starter: u64) -> Result<Self, StoreError> {
+        let mut db = Connection::open(path)?;
+        db.busy_timeout(Duration::from_secs(5))?;
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS genesis (id INTEGER PRIMARY KEY CHECK (id=1), version INTEGER NOT NULL, treasury TEXT NOT NULL, starter TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS commands (seq INTEGER PRIMARY KEY, command_id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL);")?;
+        tx.execute(
+            "INSERT OR IGNORE INTO genesis VALUES(1, 1, ?1, ?2)",
+            params![treasury.to_string(), starter.to_string()],
+        )?;
+        let genesis: (i64, String, String) = tx.query_row(
+            "SELECT version,treasury,starter FROM genesis WHERE id=1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        if genesis != (1, treasury.to_string(), starter.to_string()) {
+            return Err(StoreError::Conflict);
+        }
+        let world = replay(&tx, treasury, starter)?;
+        tx.commit()?;
+        Ok(Self {
+            db,
+            world,
+            treasury,
+            starter,
+        })
+    }
+    /// Last committed local view; refresh before reading across writers.
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+    pub fn refresh(&mut self) -> Result<(), StoreError> {
+        self.world = replay(&self.db, self.treasury, self.starter)?;
+        Ok(())
+    }
+    pub fn execute(&mut self, id: &str, command: Command) -> Result<(), StoreError> {
+        if !valid(id) {
+            return Err(StoreError::Domain(Error::Invalid));
+        }
+        let payload = serde_json::to_string(&command)?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut world = replay(&tx, self.treasury, self.starter)?;
+        let existing: Option<String> = tx
+            .query_row(
+                "SELECT payload FROM commands WHERE command_id=?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(existing) = existing {
+            if existing != payload {
+                return Err(StoreError::Conflict);
+            }
+        } else {
+            command.apply(&mut world).map_err(StoreError::Domain)?;
+            if !world.conserved() {
+                return Err(StoreError::Corrupt);
+            }
+            tx.execute(
+                "INSERT INTO commands(command_id,payload) VALUES(?1,?2)",
+                params![id, payload],
+            )?;
+        }
+        tx.commit()?;
+        self.world = world;
+        Ok(())
+    }
+}
