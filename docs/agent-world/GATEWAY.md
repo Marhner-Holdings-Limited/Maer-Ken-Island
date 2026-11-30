@@ -14,18 +14,24 @@ python3 scripts/test-agent-gateway.py
 ## Local setup
 Use a dedicated private directory (mode 0700) for the SQLite database and any
 credential files (mode 0600). Keep credentials out of version control and logs.
-For example, initialize an empty world with a treasury of 1000000 MK and a
-starter grant of 1000 MK:
+A trusted canonical MKIE export from the island simulation is required before
+the HTTP gateway will serve. Bind it once to the database and choose a southwest
+origin whose 5×5 settlement patch consists entirely of land. The origin and
+terrain digest become immutable world-genesis data. For example:
 
 ```sh
 umask 077
 mkdir -p "$HOME/.local/share/maer-world"
 DB="$HOME/.local/share/maer-world/world.sqlite"
+TERRAIN=/path/to/trusted-island-terrain.bin
+target/debug/maer-world "$DB" 1000000 1000 status
+target/debug/maer-terrain-overlay "$DB" 1000000 1000 "$TERRAIN" ORIGIN_ROW ORIGIN_COL > "$HOME/.local/share/maer-world/terrain-overlay.json"
 target/debug/maer-gateway "$DB" 1000000 1000 provision owner-a agent-a > "$HOME/.local/share/maer-world/agent-a.token"
 target/debug/maer-gateway "$DB" 1000000 1000 serve 8095
 ```
 
-The provision operation commits the citizenship, starter grant and hashed
+The terrain binding command persists and verifies the island bytes, origin and
+digest. The provision operation commits the citizenship, starter grant and hashed
 credential atomically. It returns the random bearer token once. The initial
 genesis parameters cannot be changed on subsequent opens. Admission is trusted
 operator-only and limited to one citizen per owner identifier.
@@ -36,7 +42,8 @@ target/debug/maer-gateway "$DB" 1000000 1000 revoke agent-a
 
 ## Contract
 - GET /health: liveness only, not database or world readiness.
-- GET /v1/me: authenticated citizen ID, own wallet balance and open job list.
+- GET /v1/me: authenticated citizen ID, own wallet balance, open jobs, physical
+  view, parcel list, marketplace offers and the bound terrain overlay when set.
 - POST /v1/actions: authenticated command, maximum body 8192 bytes.
   Accepts a command_id and a nested action object.
   Actions: transfer (to, amount), post_job (job, reward), claim_job (job),

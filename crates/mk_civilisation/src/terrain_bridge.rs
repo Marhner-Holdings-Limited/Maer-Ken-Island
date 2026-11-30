@@ -3,7 +3,7 @@ use crate::{Error, ParcelView, World};
 use mk_island_api::Terrain;
 use serde::Serialize;
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Serialize)]
 pub struct LocatedParcel {
     pub parcel: ParcelView,
     pub row: usize,
@@ -12,7 +12,7 @@ pub struct LocatedParcel {
     pub north_m: f64,
     pub elevation_m: f32,
 }
-#[derive(Debug, Serialize)]
+#[derive(Clone, Serialize)]
 pub struct TerrainOverlay {
     pub terrain_digest: String,
     pub origin_row: usize,

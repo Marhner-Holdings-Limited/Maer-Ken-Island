@@ -14,21 +14,29 @@ No partial fills, fees, delivery contracts or automatic expiry yet.
 ## Terrain overlay
 The civilisation crate now depends on mk_island_api and reads the canonical
 MKIE elevation/land-mask wire format used by the existing island backend.
-The exporter maps the prototype grid onto a specified southwest origin in the
-original grid, rejects sea and invalid/out-of-range cells, and supplies original
-cell indices, metre coordinates, elevation and a terrain-content digest.
+The terrain-bound store maps the prototype settlement onto a specified southwest
+origin in the original grid, rejects sea and invalid/out-of-range cells, and
+supplies original cell indices, metre coordinates, elevation and a
+terrain-content digest. The exact MKIE bytes, origin and digest are written to
+SQLite as an immutable world binding. Reopening validates the persisted digest;
+opening the same database with a different terrain or origin returns a conflict.
+The authenticated /v1/me projection includes this overlay when the world is bound.
 
 With an existing civilisation database and a trusted terrain export:
 ```sh
 cargo run -p mk_civilisation --bin maer-terrain-overlay -- DB TREASURY STARTER elevation.bin ORIGIN_ROW ORIGIN_COL
 ```
 
-This is a read-only presentation bridge. The origin is not yet authoritative
-or stored in the civilisation genesis. Resource stocks, extraction, terrain
-physics and buildings remain in the prototype domain, not the regional engine.
-The mapping tests use synthetic canonical wire data; no actual island export
-or live regional engine has been exercised. The next gate is a fixed,
-persisted terrain binding and authoritative physical resource integration.
+The command now creates or verifies the immutable terrain binding in world
+genesis, then emits the overlay. It requires an existing world database and a
+trusted canonical export. The settlement is still only 5×5 prototype parcels;
+movement does not yet operate across the full island, and resource stocks,
+extraction, construction physics and ecology are not connected to the regional
+engine. Tests exercise canonical wire validation and persistence using test
+terrain; no production island export or live regional integration has yet been
+verified. The next gate is replacing the prototype settlement and static
+resource pools with the original engine's authoritative geographic and resource
+state.
 
 Verification: 16 crate tests and the two-client HTTP construction and purchase
 smoke test pass.

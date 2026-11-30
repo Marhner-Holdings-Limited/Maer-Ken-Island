@@ -1,5 +1,5 @@
-//! Local, read-only overlay exporter. Does not mutate the regional island.
-use mk_civilisation::{Store, TerrainOverlay};
+//! Local terrain binding and overlay exporter. It does not mutate the regional simulation.
+use mk_civilisation::Store;
 use std::{env, fs, io::Read};
 fn run() -> Result<(), String> {
     let a: Vec<_> = env::args().collect();
@@ -25,9 +25,11 @@ fn run() -> Result<(), String> {
     if !std::path::Path::new(&a[1]).is_file() {
         return Err("existing world database required".into());
     }
-    let store = Store::open(&a[1], treasury, starter).map_err(|e| format!("{e:?}"))?;
-    let overlay = TerrainOverlay::from_bytes(&bytes, row, col, store.world())
+    let store = Store::open_with_terrain(&a[1], treasury, starter, &bytes, row, col)
         .map_err(|e| format!("{e:?}"))?;
+    let overlay = store
+        .terrain_overlay()
+        .ok_or("terrain binding was not persisted")?;
     println!(
         "{}",
         serde_json::to_string(&overlay).map_err(|e| e.to_string())?

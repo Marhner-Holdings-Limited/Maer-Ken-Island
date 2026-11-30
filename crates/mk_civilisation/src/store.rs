@@ -1,6 +1,7 @@
 //! Local, transactional command journal. The trusted caller supplies actor IDs.
 use crate::{
-    valid, Error, JobView, OfferView, ParcelView, PhysicalView, Position, Resource, World,
+    valid, Error, JobView, OfferView, ParcelView, PhysicalView, Position, Resource, TerrainOverlay,
+    World,
 };
 use rand::{rngs::OsRng, RngCore};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -134,6 +135,7 @@ pub struct Store {
     world: World,
     treasury: u64,
     starter: u64,
+    terrain_overlay: Option<TerrainOverlay>,
 }
 
 fn replay(db: &Connection, treasury: u64, starter: u64) -> Result<World, StoreError> {
@@ -157,7 +159,8 @@ impl Store {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS genesis (id INTEGER PRIMARY KEY CHECK (id=1), version INTEGER NOT NULL, treasury TEXT NOT NULL, starter TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS commands (seq INTEGER PRIMARY KEY, command_id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS agent_credentials (agent TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1)));")?;
+            CREATE TABLE IF NOT EXISTS agent_credentials (agent TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1)));
+            CREATE TABLE IF NOT EXISTS terrain_binding (id INTEGER PRIMARY KEY CHECK(id=1), terrain BLOB NOT NULL, origin_row INTEGER NOT NULL CHECK(origin_row>=0), origin_col INTEGER NOT NULL CHECK(origin_col>=0), digest TEXT NOT NULL);")?;
         tx.execute(
             "INSERT OR IGNORE INTO genesis VALUES(1, 1, ?1, ?2)",
             params![treasury.to_string(), starter.to_string()],
@@ -170,15 +173,85 @@ impl Store {
         if genesis != (1, treasury.to_string(), starter.to_string()) {
             return Err(StoreError::Conflict);
         }
+        let terrain_record: Option<(Vec<u8>, i64, i64, String)> = tx
+            .query_row(
+                "SELECT terrain,origin_row,origin_col,digest FROM terrain_binding WHERE id=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
         let world = replay(&tx, treasury, starter)?;
+        let terrain_overlay = terrain_record
+            .map(|(bytes, row, col, digest)| {
+                if row < 0 || col < 0 || blake3::hash(&bytes).to_hex().as_str() != digest {
+                    return Err(StoreError::Corrupt);
+                }
+                TerrainOverlay::from_bytes(&bytes, row as usize, col as usize, &world)
+                    .map_err(StoreError::Domain)
+            })
+            .transpose()?;
         tx.commit()?;
         Ok(Self {
             db,
             world,
             treasury,
             starter,
+            terrain_overlay,
         })
     }
+    /// Open a world bound permanently to a validated patch of canonical island terrain.
+    /// The exact source bytes, origin and digest are committed together and
+    /// later opens must use the same terrain identity.
+    pub fn open_with_terrain(
+        path: impl AsRef<Path>,
+        treasury: u64,
+        starter: u64,
+        terrain: &[u8],
+        origin_row: usize,
+        origin_col: usize,
+    ) -> Result<Self, StoreError> {
+        let origin_row_db =
+            i64::try_from(origin_row).map_err(|_| StoreError::Domain(Error::Invalid))?;
+        let origin_col_db =
+            i64::try_from(origin_col).map_err(|_| StoreError::Domain(Error::Invalid))?;
+        let mut store = Self::open(path, treasury, starter)?;
+        let overlay = TerrainOverlay::from_bytes(terrain, origin_row, origin_col, &store.world)
+            .map_err(StoreError::Domain)?;
+        let digest = blake3::hash(terrain).to_hex().to_string();
+        let tx = store
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let existing: Option<(Vec<u8>, i64, i64, String)> = tx
+            .query_row(
+                "SELECT terrain,origin_row,origin_col,digest FROM terrain_binding WHERE id=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        match existing {
+            Some((bytes, row, col, stored_digest))
+                if bytes == terrain
+                    && row == origin_row_db
+                    && col == origin_col_db
+                    && stored_digest == digest => {}
+            Some(_) => return Err(StoreError::Conflict),
+            None => {
+                tx.execute(
+                    "INSERT INTO terrain_binding(id,terrain,origin_row,origin_col,digest) VALUES(1,?1,?2,?3,?4)",
+                    params![terrain, origin_row_db, origin_col_db, digest],
+                )?;
+            }
+        }
+        tx.commit()?;
+        store.terrain_overlay = Some(overlay);
+        Ok(store)
+    }
+
+    /// Immutable island terrain binding loaded from world genesis, if configured.
+    pub fn terrain_overlay(&self) -> Option<&TerrainOverlay> {
+        self.terrain_overlay.as_ref()
+    }
+
     /// Last committed local view; refresh before reading across writers.
     pub fn world(&self) -> &World {
         &self.world
@@ -322,7 +395,7 @@ impl AgentAction {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 pub struct AgentView {
     pub agent: String,
     pub balance: u64,
@@ -330,6 +403,7 @@ pub struct AgentView {
     pub physical: PhysicalView,
     pub parcels: Vec<ParcelView>,
     pub open_offers: Vec<OfferView>,
+    pub terrain: Option<TerrainOverlay>,
 }
 
 fn authenticate(db: &Connection, token: &str) -> Result<String, StoreError> {
@@ -407,6 +481,7 @@ impl Store {
             physical,
             parcels,
             open_offers,
+            terrain: self.terrain_overlay.clone(),
         })
     }
 

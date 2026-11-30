@@ -63,6 +63,9 @@ async fn run() -> Result<(), String> {
     let treasury = args[2].parse().map_err(|_| "invalid treasury")?;
     let starter = args[3].parse().map_err(|_| "invalid starter")?;
     let mut store = Store::open(&args[1], treasury, starter).map_err(|e| format!("{e:?}"))?;
+    if args[4] == "serve" && store.terrain_overlay().is_none() {
+        return Err("world has no canonical terrain binding; run maer-terrain-overlay with the trusted island export before serving".into());
+    }
     match (args[4].as_str(), args.len()) {
         ("provision", 7) => {
             let token = store

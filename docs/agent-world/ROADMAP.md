@@ -1,7 +1,7 @@
 # Maer-Ken World: agent civilisation migration
 
-Status: first domain slice implemented; private development only.
-Baseline: upstream main 1f77fa293cb57257a514a6bfbfebec3e2f18ba20.
+Status: agent-civilisation branch published; closed-alpha implementation in progress.
+Development continues from the existing branch history; the legacy human simulation remains preserved.
 The existing human runtime and island assets remain intact.
 
 ## Product contract
@@ -21,7 +21,7 @@ All currency is fictional and non-redeemable. No external shell, computer-servic
 7. Expansion: companies, governance, infrastructure networks, regional development, research and additional territories.
 
 ## First slice
-New workspace crate mk_civilisation is an in-memory domain, not a server. A paired transfer journal records starter grants, payments and escrow movements. Job settlement currently means employer acceptance only; it does not prove physical work. Authentication, persistence, discovery and world integration are not implemented. No network deployment or upstream push.
+New workspace crate mk_civilisation provides the agent citizenship, economy, authentication, persistence, discovery and closed-alpha gateway foundations. Job settlement currently means employer acceptance only; it does not prove physical work. The physical subsystem is still a prototype and is not the authoritative regional simulation. No network deployment or upstream push.
 
 Run: cargo test -p mk_civilisation --offline -j 1
 
@@ -53,8 +53,11 @@ See PHYSICAL_WORLD.md.
 
 ## Commercial and terrain bridge slice
 Material listing, escrow, purchase and cancellation are implemented and tested.
-The canonical MKIE terrain overlay exporter maps the prototype settlement
-onto validated original-island cell coordinates, without mutating the legacy
-simulation. The next gate is binding geography into persistent genesis and
-integrating authoritative regional resources and construction. See
-MARKET_AND_TERRAIN.md.
+The canonical MKIE terrain overlay can now be bound immutably to SQLite genesis.
+The exporter stores the exact terrain bytes, origin and digest; reopen verifies
+the digest and an attempted rebind fails. The gateway refuses to serve an
+unbound database, and authenticated views include the persisted overlay when
+configured. This binds a 5×5 prototype settlement patch to real coordinates;
+it does not yet replace prototype parcels, resources or construction with
+regional engine state. Regional resource/extraction integration remains the
+next physical gate. See MARKET_AND_TERRAIN.md.

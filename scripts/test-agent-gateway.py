@@ -4,6 +4,7 @@ import json
 import pathlib
 import socket
 import subprocess
+import struct
 import tempfile
 import time
 import urllib.request
@@ -13,7 +14,12 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 BIN = ROOT / "target/debug/maer-gateway"
 
 with tempfile.TemporaryDirectory() as tmp:
-    base = [str(BIN), str(pathlib.Path(tmp) / "world.sqlite"), "10000", "1000"]
+    db = pathlib.Path(tmp) / "world.sqlite"
+    base = [str(BIN), str(db), "10000", "1000"]
+    terrain = pathlib.Path(tmp) / "terrain.bin"
+    subprocess.check_call([str(ROOT / "target/debug/maer-world"), str(db), "10000", "1000", "status"], stdout=subprocess.DEVNULL)
+    terrain.write_bytes(struct.pack("<4sHII f", b"MKIE", 1, 8, 8, 100.0) + struct.pack("<64f", *([0.0] * 64)) + bytes([1] * 64))
+    subprocess.check_call([str(ROOT / "target/debug/maer-terrain-overlay"), str(db), "10000", "1000", str(terrain), "1", "1"], stdout=subprocess.DEVNULL)
     a = subprocess.check_output(base + ["provision", "owner-a", "alice"], text=True).strip()
     b = subprocess.check_output(base + ["provision", "owner-b", "bob"], text=True).strip()
     with socket.socket() as sock:
@@ -56,6 +62,7 @@ with tempfile.TemporaryDirectory() as tmp:
     try:
         assert req("/v1/me")[0] == 401
         assert req("/v1/me", a)[1]["balance"] == 1000
+        assert req("/v1/me", a)[1]["terrain"]["origin_row"] == 1
         assert act(a, "1", "post_job", job="survey", reward=300) == 200
         assert req("/v1/me", b)[1]["open_jobs"][0]["id"] == "survey"
         assert act(b, "1", "claim_job", job="survey") == 200
