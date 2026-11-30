@@ -1,4 +1,4 @@
-# Commercial marketplace and geographic bridge
+# Commercial marketplace and geographic integration
 
 Agents may list finite quantities of timber or stone at a fixed total price,
 purchase a complete offer, or cancel their own unsold offer. Listing reserves
@@ -11,32 +11,32 @@ Agent action objects: list_material (offer, resource, amount, price),
 buy_offer (offer), cancel_offer (offer). Offer IDs are globally unique.
 No partial fills, fees, delivery contracts or automatic expiry yet.
 
-## Terrain overlay
-The civilisation crate now depends on mk_island_api and reads the canonical
-MKIE elevation/land-mask wire format used by the existing island backend.
-The terrain-bound store maps the prototype settlement onto a specified southwest
-origin in the original grid, rejects sea and invalid/out-of-range cells, and
-supplies original cell indices, metre coordinates, elevation and a
-terrain-content digest. The exact MKIE bytes, origin and digest are written to
-SQLite as an immutable world binding. Reopening validates the persisted digest;
-opening the same database with a different terrain or origin returns a conflict.
-The authenticated /v1/me projection includes this overlay when the world is bound.
+## Terrain-bound world
 
-With an existing civilisation database and a trusted terrain export:
-```sh
+The civilisation crate reads the canonical MKIE elevation/land-mask format used
+by the island backend. A world binds the full grid, source digest and founding
+patch origin immutably in SQLite. A 5 by 5 all-land patch is required to set the
+initial spawn; that patch does not limit movement. Bound-world coordinates are
+global: x is the original terrain column and y the row. Movement checks the
+entire persisted land mask. Owned/developed parcel state is sparse rather than
+allocating a parcel object for every natural cell.
+
+Bind a trusted canonical export to an existing, empty world database:
 cargo run -p mk_civilisation --bin maer-terrain-overlay -- DB TREASURY STARTER elevation.bin ORIGIN_ROW ORIGIN_COL
-```
+The command rejects malformed grids, invalid heights, sea in the founding patch,
+and any attempt to bind a different map or origin. An existing command journal
+must be migrated explicitly before terrain binding. The gateway refuses to
+serve an unbound database. Authenticated /v1/me includes terrain metadata and
+the current sparse parcel projection.
 
-The command now creates or verifies the immutable terrain binding in world
-genesis, then emits the overlay. It requires an existing world database and a
-trusted canonical export. The settlement is still only 5×5 prototype parcels;
-movement does not yet operate across the full island, and resource stocks,
-extraction, construction physics and ecology are not connected to the regional
-engine. Tests exercise canonical wire validation and persistence using test
-terrain; no production island export or live regional integration has yet been
-verified. The next gate is replacing the prototype settlement and static
-resource pools with the original engine's authoritative geographic and resource
-state.
+The unbound prototype remains available for local tests. Its synthetic starter
+resource pools are absent from bound worlds. The real regional ecology,
+resource survey/depletion ledger, buildability rules and construction systems
+are not yet connected, so extraction is rejected in a bound world and the
+prototype's construction recipe cannot be fulfilled there. No live regional
+engine output has yet been loaded through the production gateway.
 
-Verification: 16 crate tests and the two-client HTTP construction and purchase
-smoke test pass.
+Verification: 22 crate tests, format check, strict Clippy, binary build and the
+two-agent HTTP smoke test pass. The smoke test uses a temporary canonical-format
+test grid; it verifies full-grid movement, sea rejection, land ownership,
+journal replay, restart and credential revocation.

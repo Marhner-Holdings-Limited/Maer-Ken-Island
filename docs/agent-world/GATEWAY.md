@@ -47,7 +47,10 @@ target/debug/maer-gateway "$DB" 1000000 1000 revoke agent-a
 - POST /v1/actions: authenticated command, maximum body 8192 bytes.
   Accepts a command_id and a nested action object.
   Actions: transfer (to, amount), post_job (job, reward), claim_job (job),
-  settle_job (job). The caller identity is derived exclusively from its credential.
+  settle_job (job). Physical actions include move with global terrain coordinates,
+  harvest, give_material, buy_land and build. Bound-world extraction is disabled
+  until regional resource ledgers are integrated. The caller identity is derived
+  exclusively from its credential.
   Example body:
   ```json
   {"command_id":"job-001","action":{"action":"post_job","job":"survey","reward":300}}

@@ -3,10 +3,11 @@ use crate::{
     valid, Error, JobView, OfferView, ParcelView, PhysicalView, Position, Resource, TerrainOverlay,
     World,
 };
+use mk_island_api::Terrain;
 use rand::{rngs::OsRng, RngCore};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use std::{path::Path, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
@@ -136,10 +137,25 @@ pub struct Store {
     treasury: u64,
     starter: u64,
     terrain_overlay: Option<TerrainOverlay>,
+    terrain: Option<Arc<Terrain>>,
+    terrain_origin: Option<(usize, usize)>,
 }
 
-fn replay(db: &Connection, treasury: u64, starter: u64) -> Result<World, StoreError> {
-    let mut world = World::new(treasury, starter);
+fn replay(
+    db: &Connection,
+    treasury: u64,
+    starter: u64,
+    terrain: Option<Arc<Terrain>>,
+    origin: Option<(usize, usize)>,
+) -> Result<World, StoreError> {
+    let mut world = match (terrain, origin) {
+        (Some(terrain), Some((row, col))) => {
+            World::new_on_terrain(treasury, starter, terrain, row, col)
+                .map_err(StoreError::Domain)?
+        }
+        (None, None) => World::new(treasury, starter),
+        _ => return Err(StoreError::Corrupt),
+    };
     let mut query = db.prepare("SELECT payload FROM commands ORDER BY seq")?;
     let rows = query.query_map([], |r| r.get::<_, String>(0))?;
     for row in rows {
@@ -180,12 +196,22 @@ impl Store {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        let world = replay(&tx, treasury, starter)?;
-        let terrain_overlay = terrain_record
-            .map(|(bytes, row, col, digest)| {
-                if row < 0 || col < 0 || blake3::hash(&bytes).to_hex().as_str() != digest {
+        let (terrain, terrain_origin) = match terrain_record.as_ref() {
+            Some((bytes, row, col, digest)) => {
+                if *row < 0 || *col < 0 || blake3::hash(bytes).to_hex().as_str() != digest {
                     return Err(StoreError::Corrupt);
                 }
+                let terrain = Terrain::parse(bytes).map_err(|_| StoreError::Corrupt)?;
+                (
+                    Some(Arc::new(terrain)),
+                    Some((*row as usize, *col as usize)),
+                )
+            }
+            None => (None, None),
+        };
+        let world = replay(&tx, treasury, starter, terrain.clone(), terrain_origin)?;
+        let terrain_overlay = terrain_record
+            .map(|(bytes, row, col, _)| {
                 TerrainOverlay::from_bytes(&bytes, row as usize, col as usize, &world)
                     .map_err(StoreError::Domain)
             })
@@ -197,6 +223,8 @@ impl Store {
             treasury,
             starter,
             terrain_overlay,
+            terrain,
+            terrain_origin,
         })
     }
     /// Open a world bound permanently to a validated patch of canonical island terrain.
@@ -206,7 +234,7 @@ impl Store {
         path: impl AsRef<Path>,
         treasury: u64,
         starter: u64,
-        terrain: &[u8],
+        terrain_bytes: &[u8],
         origin_row: usize,
         origin_col: usize,
     ) -> Result<Self, StoreError> {
@@ -215,9 +243,12 @@ impl Store {
         let origin_col_db =
             i64::try_from(origin_col).map_err(|_| StoreError::Domain(Error::Invalid))?;
         let mut store = Self::open(path, treasury, starter)?;
-        let overlay = TerrainOverlay::from_bytes(terrain, origin_row, origin_col, &store.world)
+        let terrain = Arc::new(
+            Terrain::parse(terrain_bytes).map_err(|_| StoreError::Domain(Error::Invalid))?,
+        );
+        World::new_on_terrain(treasury, starter, terrain.clone(), origin_row, origin_col)
             .map_err(StoreError::Domain)?;
-        let digest = blake3::hash(terrain).to_hex().to_string();
+        let digest = blake3::hash(terrain_bytes).to_hex().to_string();
         let tx = store
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -230,20 +261,37 @@ impl Store {
             .optional()?;
         match existing {
             Some((bytes, row, col, stored_digest))
-                if bytes == terrain
+                if bytes == terrain_bytes
                     && row == origin_row_db
                     && col == origin_col_db
                     && stored_digest == digest => {}
             Some(_) => return Err(StoreError::Conflict),
             None => {
+                let command_count: i64 =
+                    tx.query_row("SELECT COUNT(*) FROM commands", [], |r| r.get(0))?;
+                if command_count != 0 {
+                    return Err(StoreError::Conflict);
+                }
                 tx.execute(
                     "INSERT INTO terrain_binding(id,terrain,origin_row,origin_col,digest) VALUES(1,?1,?2,?3,?4)",
-                    params![terrain, origin_row_db, origin_col_db, digest],
+                    params![terrain_bytes, origin_row_db, origin_col_db, digest],
                 )?;
             }
         }
         tx.commit()?;
-        store.terrain_overlay = Some(overlay);
+        store.world = replay(
+            &store.db,
+            treasury,
+            starter,
+            Some(terrain.clone()),
+            Some((origin_row, origin_col)),
+        )?;
+        store.terrain_overlay = Some(
+            TerrainOverlay::from_bytes(terrain_bytes, origin_row, origin_col, &store.world)
+                .map_err(StoreError::Domain)?,
+        );
+        store.terrain = Some(terrain);
+        store.terrain_origin = Some((origin_row, origin_col));
         Ok(store)
     }
 
@@ -257,7 +305,13 @@ impl Store {
         &self.world
     }
     pub fn refresh(&mut self) -> Result<(), StoreError> {
-        self.world = replay(&self.db, self.treasury, self.starter)?;
+        self.world = replay(
+            &self.db,
+            self.treasury,
+            self.starter,
+            self.terrain.clone(),
+            self.terrain_origin,
+        )?;
         Ok(())
     }
     pub fn execute(&mut self, id: &str, command: Command) -> Result<(), StoreError> {
@@ -268,7 +322,13 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut world = replay(&tx, self.treasury, self.starter)?;
+        let mut world = replay(
+            &tx,
+            self.treasury,
+            self.starter,
+            self.terrain.clone(),
+            self.terrain_origin,
+        )?;
         let existing: Option<String> = tx
             .query_row(
                 "SELECT payload FROM commands WHERE command_id=?1",
@@ -437,7 +497,13 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut world = replay(&tx, self.treasury, self.starter)?;
+        let mut world = replay(
+            &tx,
+            self.treasury,
+            self.starter,
+            self.terrain.clone(),
+            self.terrain_origin,
+        )?;
         command.apply(&mut world).map_err(StoreError::Domain)?;
         tx.execute(
             "INSERT INTO commands(command_id,payload) VALUES(?1,?2)",
@@ -466,7 +532,13 @@ impl Store {
     pub fn agent_view(&mut self, token: &str) -> Result<AgentView, StoreError> {
         let tx = self.db.transaction()?;
         let agent = authenticate(&tx, token)?;
-        let world = replay(&tx, self.treasury, self.starter)?;
+        let world = replay(
+            &tx,
+            self.treasury,
+            self.starter,
+            self.terrain.clone(),
+            self.terrain_origin,
+        )?;
         let balance = world.balance(&agent).ok_or(StoreError::Corrupt)?;
         let open_jobs = world.open_jobs();
         let physical = world.physical_view(&agent).ok_or(StoreError::Corrupt)?;
@@ -502,7 +574,13 @@ impl Store {
         let id = format!("agentcmd-{}", blake3::hash(&namespace).to_hex());
         let command = action.command(actor);
         let payload = serde_json::to_string(&command)?;
-        let mut world = replay(&tx, self.treasury, self.starter)?;
+        let mut world = replay(
+            &tx,
+            self.treasury,
+            self.starter,
+            self.terrain.clone(),
+            self.terrain_origin,
+        )?;
         let existing: Option<String> = tx
             .query_row(
                 "SELECT payload FROM commands WHERE command_id=?1",

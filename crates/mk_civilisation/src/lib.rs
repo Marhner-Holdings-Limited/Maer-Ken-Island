@@ -1,6 +1,10 @@
 //! Authoritative in-memory domain for agent citizenship and economic actions.
 //! Callers must authenticate actor identities before invoking mutations.
-use std::collections::{BTreeMap, BTreeSet};
+use mk_island_api::Terrain;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -64,6 +68,69 @@ impl World {
             journal: Vec::new(),
             physical: Physical::new(),
         }
+    }
+
+    pub fn new_on_terrain(
+        treasury: u64,
+        starter: u64,
+        terrain: Arc<Terrain>,
+        origin_row: usize,
+        origin_col: usize,
+    ) -> Result<Self, Error> {
+        let terrain_ref = terrain.as_ref();
+        let cells = terrain_ref
+            .rows
+            .checked_mul(terrain_ref.cols)
+            .ok_or(Error::Invalid)?;
+        if terrain_ref.rows == 0
+            || terrain_ref.cols == 0
+            || terrain_ref.rows > usize::from(u16::MAX) + 1
+            || terrain_ref.cols > usize::from(u16::MAX) + 1
+            || cells != terrain_ref.elevation_m.len()
+            || cells != terrain_ref.land.len()
+            || !terrain_ref.cell_size_m.is_finite()
+            || terrain_ref.cell_size_m <= 0.0
+            || terrain_ref
+                .elevation_m
+                .iter()
+                .any(|height| !height.is_finite())
+            || terrain_ref
+                .elevation_m
+                .iter()
+                .zip(&terrain_ref.land)
+                .any(|(height, is_land)| (*height > 0.0) != *is_land)
+        {
+            return Err(Error::Invalid);
+        }
+        for row in origin_row..origin_row.checked_add(5).ok_or(Error::Invalid)? {
+            for col in origin_col..origin_col.checked_add(5).ok_or(Error::Invalid)? {
+                match terrain_ref.is_land(row, col) {
+                    Some(true) => {}
+                    Some(false) => return Err(Error::Forbidden),
+                    None => return Err(Error::Invalid),
+                }
+            }
+        }
+        let spawn_col = origin_col.checked_add(2).ok_or(Error::Invalid)?;
+        let spawn_row = origin_row.checked_add(2).ok_or(Error::Invalid)?;
+        let spawn = Position {
+            x: u16::try_from(spawn_col).map_err(|_| Error::Invalid)?,
+            y: u16::try_from(spawn_row).map_err(|_| Error::Invalid)?,
+        };
+        Ok(Self {
+            initial_supply: treasury,
+            treasury,
+            starter,
+            owners: BTreeSet::new(),
+            wallets: BTreeMap::new(),
+            jobs: BTreeMap::new(),
+            journal: Vec::new(),
+            physical: Physical::with_terrain(terrain, spawn),
+        })
+    }
+
+    pub fn has_authoritative_terrain(&self) -> bool {
+        self.physical.has_terrain()
     }
 
     pub fn admit(&mut self, owner: &str, agent: &str) -> Result<(), Error> {

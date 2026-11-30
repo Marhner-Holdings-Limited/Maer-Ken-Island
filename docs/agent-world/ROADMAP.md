@@ -53,11 +53,10 @@ See PHYSICAL_WORLD.md.
 
 ## Commercial and terrain bridge slice
 Material listing, escrow, purchase and cancellation are implemented and tested.
-The canonical MKIE terrain overlay can now be bound immutably to SQLite genesis.
-The exporter stores the exact terrain bytes, origin and digest; reopen verifies
-the digest and an attempted rebind fails. The gateway refuses to serve an
-unbound database, and authenticated views include the persisted overlay when
-configured. This binds a 5×5 prototype settlement patch to real coordinates;
-it does not yet replace prototype parcels, resources or construction with
-regional engine state. Regional resource/extraction integration remains the
-next physical gate. See MARKET_AND_TERRAIN.md.
+The complete MKIE grid, founding origin and digest are bound immutably to SQLite
+genesis. Terrain-bound agents now use global island coordinates across the full
+land mask, reject sea/off-grid moves, spawn in the validated founding patch, and
+create sparse parcel state only when land is owned. The gateway refuses to serve
+unbound worlds. Synthetic timber/stone pools remain confined to the unbound
+prototype path; real regional ecology, resource extraction, buildability and
+construction are still pending. See PHYSICAL_WORLD.md and MARKET_AND_TERRAIN.md.

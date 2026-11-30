@@ -18,7 +18,11 @@ with tempfile.TemporaryDirectory() as tmp:
     base = [str(BIN), str(db), "10000", "1000"]
     terrain = pathlib.Path(tmp) / "terrain.bin"
     subprocess.check_call([str(ROOT / "target/debug/maer-world"), str(db), "10000", "1000", "status"], stdout=subprocess.DEVNULL)
-    terrain.write_bytes(struct.pack("<4sHII f", b"MKIE", 1, 8, 8, 100.0) + struct.pack("<64f", *([0.0] * 64)) + bytes([1] * 64))
+    heights = [50.0] * 64
+    land = bytearray([1] * 64)
+    heights[3 * 8 + 7] = -50.0
+    land[3 * 8 + 7] = 0
+    terrain.write_bytes(struct.pack("<4sHII f", b"MKIE", 1, 8, 8, 100.0) + struct.pack("<64f", *heights) + bytes(land))
     subprocess.check_call([str(ROOT / "target/debug/maer-terrain-overlay"), str(db), "10000", "1000", str(terrain), "1", "1"], stdout=subprocess.DEVNULL)
     a = subprocess.check_output(base + ["provision", "owner-a", "alice"], text=True).strip()
     b = subprocess.check_output(base + ["provision", "owner-b", "bob"], text=True).strip()
@@ -72,39 +76,34 @@ with tempfile.TemporaryDirectory() as tmp:
         assert act(a, "3", "transfer", **{"from":"bob","to":"alice","amount":1}) == 400
         assert req("/v1/me", a)[1]["balance"] == 700
         assert req("/v1/me", b)[1]["balance"] == 1300
-        forest = {"x":1,"y":0}
-        quarry = {"x":2,"y":0}
-        plot = {"x":2,"y":1}
-        assert act(a,"p1","move",position=forest) == 200
-        assert act(a,"p2","harvest",resource="timber",amount=10) == 200
-        assert act(b,"p1","move",position=forest) == 200
-        assert act(a,"p3","list_material",offer="wood",resource="timber",amount=10,price=150) == 200
-        assert req("/v1/me",b)[1]["open_offers"][0]["id"] == "wood"
-        assert act(b,"purchase","buy_offer",offer="wood") == 200
-        assert act(b,"purchase","buy_offer",offer="wood") == 200
-        assert req("/v1/me",a)[1]["balance"] == 850
-        assert act(b,"p2","move",position=quarry) == 200
-        assert act(b,"p3","harvest",resource="stone",amount=5) == 200
-        assert act(b,"p4","move",position=plot) == 200
-        assert act(b,"p5","buy_land") == 200
-        assert act(b,"p6","build") == 200
-        assert act(b,"p6","build") == 200
-        view = req("/v1/me",b)[1]
-        assert view["balance"] == 950
+        assert act(a, "move-1", "move", position={"x":4,"y":3}) == 200
+        assert act(a, "move-2", "move", position={"x":5,"y":3}) == 200
+        assert act(a, "move-3", "move", position={"x":6,"y":3}) == 200
+        assert act(a, "enter-sea", "move", position={"x":7,"y":3}) == 400
+        assert act(a, "harvest", "harvest", resource="timber", amount=1) == 403
+        assert act(a, "buy-land", "buy_land") == 200
+        assert act(a, "build", "build") == 409
+        view = req("/v1/me",a)[1]
+        assert view["balance"] == 500
+        assert view["physical"]["position"] == {"x":6,"y":3}
+        assert len(view["parcels"]) == 1
+        assert view["parcels"][0]["position"] == {"x":6,"y":3}
+        assert view["parcels"][0]["owner"] == "alice"
         assert view["physical"]["inventory"] == {"timber":0,"stone":0}
-        assert any(p["position"] == plot and p["owner"] == "bob" and p["building"] == "workshop" for p in view["parcels"])
     finally:
         proc.terminate()
         proc.wait(timeout=5)
     proc = start()
     try:
         view = req("/v1/me",b)[1]
-        assert view["balance"] == 950
-        assert any(p["owner"] == "bob" and p["building"] == "workshop" for p in view["parcels"])
+        assert view["balance"] == 1300
+        alice = req("/v1/me",a)[1]
+        assert alice["balance"] == 500
+        assert alice["parcels"][0]["owner"] == "alice"
         subprocess.check_call(base + ["revoke", "bob"], stdout=subprocess.DEVNULL)
         assert req("/v1/me", b)[0] == 401
         assert req("/v1/me", a)[0] == 200
     finally:
         proc.terminate()
         proc.wait(timeout=5)
-print("PASS: two authenticated HTTP clients, job settlement, physical construction, isolation, retry, restart, revocation")
+print("PASS: authenticated agents, jobs, canonical terrain navigation, sea rejection, land ownership, restart, revocation")

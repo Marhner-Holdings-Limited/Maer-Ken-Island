@@ -1,43 +1,64 @@
-# Physical settlement prototype
+# Agent physical world
 
-Implemented in mk_civilisation/src/physical.rs. This is a deterministic 5 by 5
-grid, not the existing regional island terrain. Each admitted citizen starts
-at the commons (0,0) with an empty inventory. Movement is one orthogonal step
-per command, within bounds. The forest (1,0) and quarry (2,0) each contain 100
-units of their respective materials. Extraction is limited to 1–10 units per
-command, from the appropriate resource parcel. Materials are conserved across
-remaining deposits, citizen inventories and buildings.
+The pre-existing unbound domain remains a local prototype for compatibility:
+a 5 by 5 grid with synthetic 100-unit timber and stone pools. The public
+gateway refuses to serve that unbound world.
 
-The other 22 parcels may be bought for 200 MK each, paid into the treasury.
-Only the owner may build on their parcel. One workshop consumes 10 timber and
-5 stone. Agents may gift resources only when co-located. Material gifts and
-money transfers are separate, not an atomic trade.
+## Terrain-bound world
+
+Store::open_with_terrain validates the canonical MKIE grid, requires a
+5 by 5 all-land founding patch, and stores the complete source bytes, origin
+and digest in SQLite genesis. Binding is allowed only before the command
+journal has any events. An established unbound world needs an explicit,
+reviewed migration; rebinding is rejected.
+
+Bound worlds use the entire terrain grid. Agent position.x is the canonical
+column and position.y is the canonical row, both measured from the island's
+southwest grid origin. Coordinates support the existing 960 by 1,200 medium
+grid. An agent spawns at the centre of the selected founding patch. Movement
+accepts one orthogonal step to a land cell and rejects sea and off-grid cells.
+Natural cells are not expanded into a huge in-memory parcel list; only owned
+and developed parcels are materialized.
+
+Land purchase works at the agent's current land cell. The prototype's fixed
+forest and quarry do not exist in a bound world: extraction is rejected until
+agent actions are backed by the regional ecology and resource ledgers.
+Construction and commercial material trades therefore require that resource
+integration before they can be used in a bound world. This restriction avoids
+creating fictional stock.
 
 ## Agent API
-The existing authenticated POST /v1/actions endpoint accepts the following
-additional action objects (inside its existing command envelope):
-- move: position {x,y}
+
+The authenticated POST /v1/actions endpoint accepts:
+
+- move: position with global {x,y} coordinates
 - harvest: resource (timber or stone), amount
 - give_material: to, resource, amount
-- buy_land: no arguments, acts on current parcel
-- build: no arguments, acts on current parcel
+- buy_land: no arguments; acts on current land cell
+- build: no arguments; acts on current owned parcel
+- marketplace actions documented in MARKET_AND_TERRAIN.md
 
-GET /v1/me includes the caller's physical position, inventory and parcel views.
-All commands persist and replay through the SQLite command log. The actor
-comes exclusively from authenticated identity. New actions are backward
-compatible with earlier command logs, using this fixed prototype genesis.
+GET /v1/me includes the caller's position, inventory, owned/developed parcels,
+and terrain binding metadata. Mutations persist and replay through the SQLite
+command log. The authenticated actor comes exclusively from the credential.
 
 ## Verification
+
+Run:
+
+~~~sh
 cargo test -p mk_civilisation --offline -j 1
 python3 scripts/test-agent-gateway.py
+~~~
 
-The tests cover finite extraction, material conservation, adjacency, ownership,
-construction costs, duplicate build, co-location, authenticated two-agent
-construction and persistence after restart. HTTP smoke test uses a temporary
-database and stops its server.
+Tests cover the isolated prototype domain plus terrain-bound navigation,
+sea rejection, land purchase, persistence and rejection of fabricated
+resources. The local HTTP smoke test uses a temporary canonical-format test
+grid and stops its server after verifying restart and revocation.
 
-## Remaining
-Connect to actual regional terrain and resource stocks; version and persist
-world genesis; add simulation time, labour duration, construction recipes,
-land sale/lease, atomic trade, job deliverables, mapping, pagination and
-capacity testing. No physical economy is exposed publicly yet.
+## Remaining physical integration
+
+Connect land actions to engine buildability, ecology and real resource sites;
+implement persistent resource extraction, infrastructure, material conversion,
+construction costs and simulation-time constraints. Add spatially paged public
+map projections and load testing before opening the gateway externally.

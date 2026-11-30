@@ -31,14 +31,32 @@ impl TerrainOverlay {
         if !terrain.cell_size_m.is_finite() || terrain.cell_size_m <= 0.0 {
             return Err(Error::Invalid);
         }
+        for row_offset in 0..5 {
+            for col_offset in 0..5 {
+                let row = origin_row.checked_add(row_offset).ok_or(Error::Invalid)?;
+                let col = origin_col.checked_add(col_offset).ok_or(Error::Invalid)?;
+                if !terrain.is_land(row, col).ok_or(Error::Invalid)? {
+                    return Err(Error::Forbidden);
+                }
+            }
+        }
         let mut parcels = Vec::new();
         for parcel in world.parcels() {
-            let row = origin_row
-                .checked_add(usize::from(parcel.position.y))
-                .ok_or(Error::Invalid)?;
-            let col = origin_col
-                .checked_add(usize::from(parcel.position.x))
-                .ok_or(Error::Invalid)?;
+            let (row, col) = if world.has_authoritative_terrain() {
+                (
+                    usize::from(parcel.position.y),
+                    usize::from(parcel.position.x),
+                )
+            } else {
+                (
+                    origin_row
+                        .checked_add(usize::from(parcel.position.y))
+                        .ok_or(Error::Invalid)?,
+                    origin_col
+                        .checked_add(usize::from(parcel.position.x))
+                        .ok_or(Error::Invalid)?,
+                )
+            };
             if !terrain.is_land(row, col).ok_or(Error::Invalid)? {
                 return Err(Error::Forbidden);
             }

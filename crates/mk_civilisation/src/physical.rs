@@ -1,13 +1,16 @@
 //! Deterministic prototype settlement grid. Not yet connected to regional terrain.
 use crate::{Account, Entry, Error, World};
+use mk_island_api::Terrain;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Position {
-    pub x: u8,
-    pub y: u8,
+    /// Column from the island's western boundary.
+    pub x: u16,
+    /// Row from the island's southern boundary.
+    pub y: u16,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -51,6 +54,9 @@ pub(crate) struct Physical {
     agents: BTreeMap<String, PhysicalView>,
     parcels: BTreeMap<Position, ParcelView>,
     offers: BTreeMap<String, OfferView>,
+    terrain: Option<Arc<Terrain>>,
+    spawn: Position,
+    initial_materials: Inventory,
 }
 const LAND_PRICE: u64 = 200;
 const TIMBER_COST: u32 = 10;
@@ -95,13 +101,33 @@ impl Physical {
             agents: BTreeMap::new(),
             parcels,
             offers: BTreeMap::new(),
+            terrain: None,
+            spawn: Position { x: 0, y: 0 },
+            initial_materials: Inventory {
+                timber: 100,
+                stone: 100,
+            },
         }
     }
+    pub(crate) fn with_terrain(terrain: Arc<Terrain>, spawn: Position) -> Self {
+        Self {
+            agents: BTreeMap::new(),
+            parcels: BTreeMap::new(),
+            offers: BTreeMap::new(),
+            terrain: Some(terrain),
+            spawn,
+            initial_materials: Inventory::default(),
+        }
+    }
+    pub(crate) fn has_terrain(&self) -> bool {
+        self.terrain.is_some()
+    }
+
     pub(crate) fn admit(&mut self, agent: &str) {
         self.agents.insert(
             agent.into(),
             PhysicalView {
-                position: Position { x: 0, y: 0 },
+                position: self.spawn,
                 inventory: Inventory::default(),
             },
         );
@@ -116,9 +142,15 @@ impl World {
     }
     pub fn move_to(&mut self, agent: &str, position: Position) -> Result<(), Error> {
         let a = self.physical.agents.get_mut(agent).ok_or(Error::Unknown)?;
-        let distance = u16::from(a.position.x.abs_diff(position.x))
-            + u16::from(a.position.y.abs_diff(position.y));
-        if distance != 1 || !self.physical.parcels.contains_key(&position) {
+        let distance = u32::from(a.position.x.abs_diff(position.x))
+            + u32::from(a.position.y.abs_diff(position.y));
+        let is_land = self.physical.terrain.as_ref().map_or_else(
+            || self.physical.parcels.contains_key(&position),
+            |terrain| {
+                terrain.is_land(usize::from(position.y), usize::from(position.x)) == Some(true)
+            },
+        );
+        if distance != 1 || !is_land {
             return Err(Error::Invalid);
         }
         a.position = position;
@@ -127,6 +159,9 @@ impl World {
     pub fn harvest(&mut self, agent: &str, resource: Resource, amount: u32) -> Result<(), Error> {
         if !(1..=10).contains(&amount) {
             return Err(Error::Invalid);
+        }
+        if self.physical.terrain.is_some() {
+            return Err(Error::Forbidden);
         }
         let a = self.physical.agents.get_mut(agent).ok_or(Error::Unknown)?;
         let p = self
@@ -192,29 +227,48 @@ impl World {
         Ok(())
     }
     pub fn buy_land(&mut self, agent: &str) -> Result<(), Error> {
-        let a = self.physical.agents.get(agent).ok_or(Error::Unknown)?;
-        let p = self
+        let position = self
             .physical
-            .parcels
-            .get_mut(&a.position)
-            .ok_or(Error::State)?;
-        if p.kind != "land" {
-            return Err(Error::Forbidden);
+            .agents
+            .get(agent)
+            .ok_or(Error::Unknown)?
+            .position;
+        let terrain_land = self.physical.terrain.as_ref().is_some_and(|terrain| {
+            terrain.is_land(usize::from(position.y), usize::from(position.x)) == Some(true)
+        });
+        let existing = self.physical.parcels.get(&position);
+        if let Some(parcel) = existing {
+            if parcel.kind != "land" {
+                return Err(Error::Forbidden);
+            }
+            if parcel.owner.is_some() {
+                return Err(Error::Duplicate);
+            }
+        } else if !terrain_land {
+            return Err(Error::State);
         }
-        if p.owner.is_some() {
-            return Err(Error::Duplicate);
-        }
-        let wallet = self.wallets.get_mut(agent).ok_or(Error::Unknown)?;
-        if *wallet < LAND_PRICE {
+        let wallet = self.wallets.get(agent).copied().ok_or(Error::Unknown)?;
+        if wallet < LAND_PRICE {
             return Err(Error::Insufficient);
         }
         let treasury = self
             .treasury
             .checked_add(LAND_PRICE)
             .ok_or(Error::Invalid)?;
-        *wallet -= LAND_PRICE;
+        self.wallets.insert(agent.into(), wallet - LAND_PRICE);
         self.treasury = treasury;
-        p.owner = Some(agent.into());
+        let parcel = self
+            .physical
+            .parcels
+            .entry(position)
+            .or_insert_with(|| ParcelView {
+                position,
+                kind: "land".into(),
+                owner: None,
+                remaining: Inventory::default(),
+                building: None,
+            });
+        parcel.owner = Some(agent.into());
         self.journal.push(Entry {
             debit: Account::Citizen(agent.into()),
             credit: Account::Treasury,
@@ -268,7 +322,8 @@ impl World {
                 Resource::Stone => stone += u64::from(o.amount),
             }
         }
-        timber == 100 && stone == 100
+        timber == u64::from(self.physical.initial_materials.timber)
+            && stone == u64::from(self.physical.initial_materials.stone)
     }
 }
 
