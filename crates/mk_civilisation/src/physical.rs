@@ -144,13 +144,15 @@ impl World {
         let a = self.physical.agents.get_mut(agent).ok_or(Error::Unknown)?;
         let distance = u32::from(a.position.x.abs_diff(position.x))
             + u32::from(a.position.y.abs_diff(position.y));
-        let is_land = self.physical.terrain.as_ref().map_or_else(
+        let is_navigable = self.physical.terrain.as_ref().map_or_else(
             || self.physical.parcels.contains_key(&position),
             |terrain| {
-                terrain.is_land(usize::from(position.y), usize::from(position.x)) == Some(true)
+                terrain
+                    .index(usize::from(position.y), usize::from(position.x))
+                    .is_some()
             },
         );
-        if distance != 1 || !is_land {
+        if distance != 1 || !is_navigable {
             return Err(Error::Invalid);
         }
         a.position = position;

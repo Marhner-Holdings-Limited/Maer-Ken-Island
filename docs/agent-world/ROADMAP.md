@@ -55,8 +55,8 @@ See PHYSICAL_WORLD.md.
 Material listing, escrow, purchase and cancellation are implemented and tested.
 The complete MKIE grid, founding origin and digest are bound immutably to SQLite
 genesis. Terrain-bound agents now use global island coordinates across the full
-land mask, reject sea/off-grid moves, spawn in the validated founding patch, and
+full grid bounds, allow sea travel while retaining land-only claims, spawn in the validated founding patch, and
 create sparse parcel state only when land is owned. The gateway refuses to serve
 unbound worlds. Synthetic timber/stone pools remain confined to the unbound
-prototype path; real regional ecology, resource extraction, buildability and
+prototype path; real regional ecology, marine fishing, resource extraction, buildability and
 construction are still pending. See PHYSICAL_WORLD.md and MARKET_AND_TERRAIN.md.

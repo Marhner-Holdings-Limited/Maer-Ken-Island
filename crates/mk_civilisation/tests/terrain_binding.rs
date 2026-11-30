@@ -73,7 +73,7 @@ fn terrain_binding_rejects_sea_and_out_of_bounds_without_creating_binding() {
 }
 
 #[test]
-fn bound_agents_navigate_real_grid_coordinates_and_cannot_enter_sea() {
+fn bound_agents_can_navigate_water_but_cannot_claim_a_sea_parcel() {
     let path = path("navigation");
     let _ = std::fs::remove_file(&path);
     let mut source = terrain();
@@ -102,20 +102,32 @@ fn bound_agents_navigate_real_grid_coordinates_and_cannot_enter_sea() {
             },
         )
         .unwrap();
-    assert!(matches!(
-        store.agent_execute(
+    store
+        .agent_execute(
             &token,
             "enter-sea",
             AgentAction::Move {
-                position: Position { x: 7, y: 3 }
+                position: Position { x: 7, y: 3 },
             },
-        ),
-        Err(StoreError::Domain(Error::Invalid))
-    ));
+        )
+        .unwrap();
     assert_eq!(
         store.agent_view(&token).unwrap().physical.position,
-        Position { x: 6, y: 3 }
+        Position { x: 7, y: 3 }
     );
+    assert!(matches!(
+        store.agent_execute(&token, "claim-sea", AgentAction::BuyLand),
+        Err(StoreError::Domain(Error::State))
+    ));
+    store
+        .agent_execute(
+            &token,
+            "return-to-land",
+            AgentAction::Move {
+                position: Position { x: 6, y: 3 },
+            },
+        )
+        .unwrap();
     assert!(store.world().parcels().is_empty());
     store
         .agent_execute(&token, "claim-cell", AgentAction::BuyLand)

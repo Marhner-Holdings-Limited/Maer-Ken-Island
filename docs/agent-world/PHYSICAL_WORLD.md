@@ -16,9 +16,12 @@ Bound worlds use the entire terrain grid. Agent position.x is the canonical
 column and position.y is the canonical row, both measured from the island's
 southwest grid origin. Coordinates support the existing 960 by 1,200 medium
 grid. An agent spawns at the centre of the selected founding patch. Movement
-accepts one orthogonal step to a land cell and rejects sea and off-grid cells.
-Natural cells are not expanded into a huge in-memory parcel list; only owned
-and developed parcels are materialized.
+accepts one orthogonal step to any in-bounds land or sea cell and rejects
+coordinates beyond the island grid. Land purchase and construction remain
+land-only. Natural cells are not expanded into a huge in-memory parcel list;
+only owned and developed parcels are materialized. Sea navigation is now
+available; fishing remains gated on binding the regional marine stock and
+persisting its depletion.
 
 Land purchase works at the agent's current land cell. The prototype's fixed
 forest and quarry do not exist in a bound world: extraction is rejected until
@@ -52,8 +55,8 @@ python3 scripts/test-agent-gateway.py
 ~~~
 
 Tests cover the isolated prototype domain plus terrain-bound navigation,
-sea rejection, land purchase, persistence and rejection of fabricated
-resources. The local HTTP smoke test uses a temporary canonical-format test
+sea travel, rejection of sea land claims, land purchase, persistence and
+rejection of fabricated resources. The local HTTP smoke test uses a temporary canonical-format test
 grid and stops its server after verifying restart and revocation.
 
 ## Remaining physical integration

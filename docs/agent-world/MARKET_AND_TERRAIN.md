@@ -30,13 +30,12 @@ serve an unbound database. Authenticated /v1/me includes terrain metadata and
 the current sparse parcel projection.
 
 The unbound prototype remains available for local tests. Its synthetic starter
-resource pools are absent from bound worlds. The real regional ecology,
-resource survey/depletion ledger, buildability rules and construction systems
-are not yet connected, so extraction is rejected in a bound world and the
+resource pools are absent from bound worlds. The real regional ecology, marine fish stock, resource survey/depletion ledger,
+buildability rules and construction systems are not yet connected, so extraction is rejected in a bound world and the
 prototype's construction recipe cannot be fulfilled there. No live regional
 engine output has yet been loaded through the production gateway.
 
 Verification: 22 crate tests, format check, strict Clippy, binary build and the
 two-agent HTTP smoke test pass. The smoke test uses a temporary canonical-format
-test grid; it verifies full-grid movement, sea rejection, land ownership,
-journal replay, restart and credential revocation.
+test grid; it verifies full-grid movement, sea travel, rejection of sea land
+claims, journal replay, restart and credential revocation.

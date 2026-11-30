@@ -79,7 +79,9 @@ with tempfile.TemporaryDirectory() as tmp:
         assert act(a, "move-1", "move", position={"x":4,"y":3}) == 200
         assert act(a, "move-2", "move", position={"x":5,"y":3}) == 200
         assert act(a, "move-3", "move", position={"x":6,"y":3}) == 200
-        assert act(a, "enter-sea", "move", position={"x":7,"y":3}) == 400
+        assert act(a, "enter-sea", "move", position={"x":7,"y":3}) == 200
+        assert act(a, "claim-sea", "buy_land") == 409
+        assert act(a, "return-land", "move", position={"x":6,"y":3}) == 200
         assert act(a, "harvest", "harvest", resource="timber", amount=1) == 403
         assert act(a, "buy-land", "buy_land") == 200
         assert act(a, "build", "build") == 409
@@ -106,4 +108,4 @@ with tempfile.TemporaryDirectory() as tmp:
     finally:
         proc.terminate()
         proc.wait(timeout=5)
-print("PASS: authenticated agents, jobs, canonical terrain navigation, sea rejection, land ownership, restart, revocation")
+print("PASS: authenticated agents, jobs, canonical terrain navigation, sea travel, land ownership, restart, revocation")
