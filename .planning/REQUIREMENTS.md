@@ -86,47 +86,47 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| EMBD-01 | Pending | Pending |
-| EMBD-02 | Pending | Pending |
-| EMBD-03 | Pending | Pending |
-| EMBD-04 | Pending | Pending |
-| EMBD-05 | Pending | Pending |
-| EMBD-06 | Pending | Pending |
-| ECON-01 | Pending | Pending |
-| ECON-02 | Pending | Pending |
-| ECON-03 | Pending | Pending |
-| ECON-04 | Pending | Pending |
-| ECON-05 | Pending | Pending |
-| SOCL-01 | Pending | Pending |
-| SOCL-02 | Pending | Pending |
-| SOCL-03 | Pending | Pending |
-| SOCL-04 | Pending | Pending |
-| SOCL-05 | Pending | Pending |
-| DETR-01 | Pending | Pending |
-| DETR-02 | Pending | Pending |
-| DETR-03 | Pending | Pending |
-| DETR-04 | Pending | Pending |
-| VIEW-01 | Pending | Pending |
-| VIEW-02 | Pending | Pending |
-| VIEW-03 | Pending | Pending |
-| VIEW-04 | Pending | Pending |
-| VIEW-05 | Pending | Pending |
-| PORT-01 | Pending | Pending |
-| PORT-02 | Pending | Pending |
-| PORT-03 | Pending | Pending |
-| PORT-04 | Pending | Pending |
-| PORT-05 | Pending | Pending |
-| PORT-06 | Pending | Pending |
-| VALD-01 | Pending | Pending |
-| VALD-02 | Pending | Pending |
-| VALD-03 | Pending | Pending |
-| VALD-04 | Pending | Pending |
+| EMBD-01 | Phase 1 | Pending |
+| EMBD-02 | Phase 1 | Pending |
+| EMBD-03 | Phase 1 | Pending |
+| EMBD-04 | Phase 2 | Pending |
+| EMBD-05 | Phase 2 | Pending |
+| EMBD-06 | Phase 1 | Pending |
+| ECON-01 | Phase 3 | Pending |
+| ECON-02 | Phase 3 | Pending |
+| ECON-03 | Phase 4 | Pending |
+| ECON-04 | Phase 4 | Pending |
+| ECON-05 | Phase 4 | Pending |
+| SOCL-01 | Phase 5 | Pending |
+| SOCL-02 | Phase 5 | Pending |
+| SOCL-03 | Phase 5 | Pending |
+| SOCL-04 | Phase 5 | Pending |
+| SOCL-05 | Phase 5 | Pending |
+| DETR-01 | Phase 6 | Pending |
+| DETR-02 | Phase 6 | Pending |
+| DETR-03 | Phase 6 | Pending |
+| DETR-04 | Phase 6 | Pending |
+| VIEW-01 | Phase 7 | Pending |
+| VIEW-02 | Phase 7 | Pending |
+| VIEW-03 | Phase 7 | Pending |
+| VIEW-04 | Phase 7 | Pending |
+| VIEW-05 | Phase 7 | Pending |
+| PORT-01 | Phase 8 | Pending |
+| PORT-02 | Phase 8 | Pending |
+| PORT-03 | Phase 8 | Pending |
+| PORT-04 | Phase 8 | Pending |
+| PORT-05 | Phase 8 | Pending |
+| PORT-06 | Phase 8 | Pending |
+| VALD-01 | Phase 9 | Pending |
+| VALD-02 | Phase 9 | Pending |
+| VALD-03 | Phase 9 | Pending |
+| VALD-04 | Phase 9 | Pending |
 
 **Coverage:**
 - v1 requirements: 35 total
-- Mapped to phases: 0
-- Unmapped: 35 ⚠️
+- Mapped to phases: 35
+- Unmapped: 0
 
 ---
 *Requirements defined: 2026-12-02*
-*Last updated: 2026-12-02 after initialization*
+*Last updated: 2026-12-02 after roadmap creation*
