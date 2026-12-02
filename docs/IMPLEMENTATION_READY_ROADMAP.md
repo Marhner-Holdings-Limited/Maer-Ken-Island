@@ -6,6 +6,10 @@
 
 **Progress** is not tracked here (§9): `HANDOFF.md` says where the build stands, `WORK_REMAINING.md` lists every open item with what it needs, and `docs/ISLAND_SYSTEM_STATUS.md` holds the evidence.
 
+## Owner-approved hybrid extension (2026-12-02)
+
+The original scope, canon, native simulated humans, founders, upstream authority, realism and delivery gates remain in force. Maer-Ken World adds external AI cognition providers controlling authorized biological inhabitants in the same world. Native humans remain autonomous and coexist with external embodiments, including reciprocal adult relationships and canonical reproduction, lineage and generational evolution. Do not replace the native population, fork the biological simulation or create a parallel authoritative physical/economic world. The [hybrid architecture](agent-world/HYBRID_CIVILISATION.md) and [agent-world delivery roadmap](agent-world/ROADMAP.md) specify the additional requirements. Existing prototype capabilities are not production acceptance evidence. Changes to native behavior and biology remain upstream-first.
+
 ## 1. Locked product scope
 
 Build a **single New-Zealand-sized Maer-Ken island** surrounded by ocean, not a full rendered planet, as a **realistic simulation of a planet and its people**.
