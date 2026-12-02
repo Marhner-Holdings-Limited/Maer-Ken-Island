@@ -14,6 +14,7 @@
 
 use std::collections::BTreeMap;
 
+use mk_core::flux::Ledger;
 use serde::{Deserialize, Serialize};
 
 use super::construction::{Builder, HouseModel};
@@ -24,6 +25,9 @@ use super::forestry::{Plantation, PlantationModel, Stand};
 use super::livestock::{LivestockModel, Meat, Stock};
 use super::petroleum::MissingReference;
 use super::sawmill::SawmillModel;
+use crate::regional::economy::island::{IslandEconomy, IslandEconomyError, FOUNDERS};
+use crate::regional::economy::money::{Cents, Holder, MoneyError};
+use crate::regional::materials::{Material, MaterialError, MaterialLedger};
 use crate::validation::ReferenceLibrary;
 
 pub const YEAR_S: f64 = 365.25 * 86_400.0;
@@ -99,6 +103,8 @@ impl EnterpriseModels {
 pub enum EstateError {
     InvalidInput(&'static str),
     Fishery(FisheryError),
+    Material(MaterialError),
+    Economy(IslandEconomyError),
     ConservationViolation(String),
 }
 
@@ -107,6 +113,8 @@ impl std::fmt::Display for EstateError {
         match self {
             Self::InvalidInput(msg) => f.write_str(msg),
             Self::Fishery(err) => write!(f, "fishery error: {err}"),
+            Self::Material(err) => write!(f, "material error: {err:?}"),
+            Self::Economy(err) => write!(f, "economy error: {err:?}"),
             Self::ConservationViolation(msg) => write!(f, "conservation violation: {msg}"),
         }
     }
@@ -118,6 +126,48 @@ impl From<FisheryError> for EstateError {
     fn from(err: FisheryError) -> Self {
         Self::Fishery(err)
     }
+}
+
+impl From<MaterialError> for EstateError {
+    fn from(err: MaterialError) -> Self {
+        Self::Material(err)
+    }
+}
+
+impl From<IslandEconomyError> for EstateError {
+    fn from(err: IslandEconomyError) -> Self {
+        Self::Economy(err)
+    }
+}
+
+impl From<MoneyError> for EstateError {
+    fn from(err: MoneyError) -> Self {
+        Self::Economy(IslandEconomyError::Money(err))
+    }
+}
+
+/// Pricing and counterparty configuration for settling estate harvests into `IslandEconomy`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EstateMarketSettlement {
+    pub enterprise_name: String,
+    /// Optional individual buyer; when `None`, the founders' household pays 50/50.
+    pub buyer_id: Option<String>,
+    pub plant_food_cents_per_kg: f64,
+    pub meat_cents_per_kg: f64,
+    pub wood_cents_per_kg: f64,
+}
+
+/// Result of stepping [`FoodTimberEstate`] and settling outputs into
+/// [`MaterialLedger`] and optionally [`IslandEconomy`].
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct EstateSettlementReport {
+    pub step: EstateStep,
+    pub soil_npp_modifier: f64,
+    pub plant_food_settled_kg: f64,
+    pub meat_settled_kg: f64,
+    pub fish_settled_kg: f64,
+    pub wood_settled_kg: f64,
+    pub revenue_cents: Cents,
 }
 
 /// Summary of one [`FoodTimberEstate::step`] execution.
@@ -350,6 +400,167 @@ impl FoodTimberEstate {
         dt_s: f64,
         fish_wanted_t: f64,
     ) -> Result<EstateStep, EstateError> {
+        let (step, _) = self.step_internal(models, dt_s, fish_wanted_t, 1.0)?;
+        Ok(step)
+    }
+
+    /// Advances all chains deterministically by `dt_s` seconds, scaling primary
+    /// farm crop and milk productivity by `soil_npp_modifier` in `[0.0, 1.0]`.
+    pub fn step_with_soil_modifier(
+        &mut self,
+        models: &EnterpriseModels,
+        dt_s: f64,
+        fish_wanted_t: f64,
+        soil_npp_modifier: f64,
+    ) -> Result<EstateStep, EstateError> {
+        let (step, _) = self.step_internal(models, dt_s, fish_wanted_t, soil_npp_modifier)?;
+        Ok(step)
+    }
+
+    /// Atomically advance [`FoodTimberEstate`], settle newly produced `PlantFood`,
+    /// `Meat` (livestock + landed fish), and `Wood` into `materials` and `ledger`,
+    /// verify estate conservation, and optionally settle market proceeds in
+    /// `IslandEconomy`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_and_settle(
+        &mut self,
+        models: &EnterpriseModels,
+        dt_s: f64,
+        fish_wanted_t: f64,
+        soil_npp_modifier: f64,
+        materials: &mut MaterialLedger,
+        ledger: &mut Ledger,
+        market: Option<(&mut IslandEconomy, u64, &EstateMarketSettlement)>,
+    ) -> Result<EstateSettlementReport, EstateError> {
+        if let Some((economy, _, cfg)) = market.as_ref() {
+            if !cfg.plant_food_cents_per_kg.is_finite()
+                || cfg.plant_food_cents_per_kg < 0.0
+                || !cfg.meat_cents_per_kg.is_finite()
+                || cfg.meat_cents_per_kg < 0.0
+                || !cfg.wood_cents_per_kg.is_finite()
+                || cfg.wood_cents_per_kg < 0.0
+            {
+                return Err(EstateError::InvalidInput(
+                    "settlement prices must be finite and non-negative",
+                ));
+            }
+            if economy.enterprise(&cfg.enterprise_name).is_none() {
+                return Err(EstateError::Economy(IslandEconomyError::UnknownEnterprise(
+                    cfg.enterprise_name.clone(),
+                )));
+            }
+        }
+
+        let mut next_estate = self.clone();
+        let (step, plant_food_settled_kg) =
+            next_estate.step_internal(models, dt_s, fish_wanted_t, soil_npp_modifier)?;
+        next_estate.verify_conservation(models)?;
+
+        let mut next_materials = materials.clone();
+        let mut next_ledger = ledger.clone();
+        if plant_food_settled_kg > 0.0 {
+            next_materials.inject(Material::PlantFood, plant_food_settled_kg, &mut next_ledger)?;
+        }
+        let livestock_meat_kg =
+            step.meat_produced.lamb_kg + step.meat_produced.beef_kg + step.meat_produced.pork_kg;
+        if livestock_meat_kg > 0.0 {
+            next_materials.inject(Material::Meat, livestock_meat_kg, &mut next_ledger)?;
+        }
+        let fish_settled_kg = step.fish_landed_t * 1_000.0;
+        if fish_settled_kg > 0.0 {
+            next_materials.land_fish(fish_settled_kg, &mut next_ledger)?;
+        }
+        let meat_settled_kg = livestock_meat_kg + fish_settled_kg;
+        let wood_kgc = step.logs_felled_carbon_t * 1_000.0;
+        let wood_settled_kg = if wood_kgc > 0.0 {
+            next_materials.receive_felled_wood(wood_kgc, &mut next_ledger)
+        } else {
+            0.0
+        };
+
+        let revenue_cents = if let Some((economy, at_s, cfg)) = market {
+            let food_cents = (plant_food_settled_kg * cfg.plant_food_cents_per_kg).round() as Cents;
+            let meat_cents = (meat_settled_kg * cfg.meat_cents_per_kg).round() as Cents;
+            let wood_cents = (wood_settled_kg * cfg.wood_cents_per_kg).round() as Cents;
+            let total_cents = food_cents
+                .checked_add(meat_cents)
+                .and_then(|v| v.checked_add(wood_cents))
+                .ok_or(EstateError::InvalidInput("settlement revenue overflow"))?;
+            if total_cents > 0 {
+                let seller = economy
+                    .enterprise(&cfg.enterprise_name)
+                    .expect("checked above")
+                    .holder();
+                let shares: Vec<(Holder, Cents)> = match cfg.buyer_id.as_deref() {
+                    Some(buyer_id) => vec![(Holder::Person(buyer_id.to_string()), total_cents)],
+                    None => FOUNDERS
+                        .iter()
+                        .enumerate()
+                        .map(|(i, f)| {
+                            let share = if i == 0 {
+                                total_cents - total_cents / 2
+                            } else {
+                                total_cents / 2
+                            };
+                            (Holder::Person((*f).to_string()), share)
+                        })
+                        .collect(),
+                };
+                for (payer, share) in &shares {
+                    let held = economy.ledger.balance(payer);
+                    if held < *share {
+                        return Err(EstateError::Economy(IslandEconomyError::Money(
+                            MoneyError::Insufficient {
+                                holder: payer.clone(),
+                                held,
+                                asked: *share,
+                            },
+                        )));
+                    }
+                }
+                for (payer, share) in &shares {
+                    if *share > 0 {
+                        economy
+                            .ledger
+                            .transfer(at_s, payer, &seller, *share, "estate harvest")?;
+                    }
+                }
+                if let Some(ent) = economy
+                    .enterprises
+                    .iter_mut()
+                    .find(|e| e.name == cfg.enterprise_name)
+                {
+                    ent.book_income(total_cents);
+                }
+                economy.ledger.audit()?;
+            }
+            total_cents
+        } else {
+            0
+        };
+
+        *self = next_estate;
+        *materials = next_materials;
+        *ledger = next_ledger;
+
+        Ok(EstateSettlementReport {
+            step,
+            soil_npp_modifier,
+            plant_food_settled_kg,
+            meat_settled_kg,
+            fish_settled_kg,
+            wood_settled_kg,
+            revenue_cents,
+        })
+    }
+
+    fn step_internal(
+        &mut self,
+        models: &EnterpriseModels,
+        dt_s: f64,
+        fish_wanted_t: f64,
+        soil_npp_modifier: f64,
+    ) -> Result<(EstateStep, f64), EstateError> {
         if !dt_s.is_finite() || dt_s < 0.0 {
             return Err(EstateError::InvalidInput(
                 "dt_s must be finite and non-negative",
@@ -358,6 +569,11 @@ impl FoodTimberEstate {
         if !fish_wanted_t.is_finite() || fish_wanted_t < 0.0 {
             return Err(EstateError::InvalidInput(
                 "fish_wanted_t must be finite and non-negative",
+            ));
+        }
+        if !soil_npp_modifier.is_finite() || !(0.0..=1.0).contains(&soil_npp_modifier) {
+            return Err(EstateError::InvalidInput(
+                "soil_npp_modifier must be finite and within [0, 1]",
             ));
         }
 
@@ -372,21 +588,26 @@ impl FoodTimberEstate {
         let next_s = self.elapsed_s + dt_s;
         let fraction_year = dt_s / YEAR_S;
 
-        // 1. Farm harvest & first-stage food processing.
-        let harvest = self.farm.produce(&models.farm, fraction_year);
+        // 1. Farm harvest & first-stage food processing (modulated by soil nutrients).
+        let harvest = self
+            .farm
+            .produce(&models.farm, fraction_year * soil_npp_modifier);
         let mut crops_harvested_kg = 0.0;
+        let mut plant_food_net_kg = 0.0;
         for (crop, kg) in harvest.crops_kg {
             crops_harvested_kg += kg;
             self.total_harvested_crop_kg += kg;
             let milled = models.processing.mill(crop, kg);
             if milled.is_empty() {
                 *self.grain_store_kg.entry(crop).or_insert(0.0) += kg;
+                plant_food_net_kg += kg;
             } else {
                 let mut milled_sum = 0.0;
                 for (product, out_kg) in milled {
                     milled_sum += out_kg;
                     *self.processed_food_kg.entry(product).or_insert(0.0) += out_kg;
                 }
+                plant_food_net_kg += milled_sum;
                 self.processing_loss_kg += (kg - milled_sum).max(0.0);
             }
         }
@@ -398,6 +619,7 @@ impl FoodTimberEstate {
             .processed_food_kg
             .entry(self.dairy_product_choice)
             .or_insert(0.0) += dairy_out_kg;
+        plant_food_net_kg += dairy_out_kg;
         self.processing_loss_kg += (harvest.milk_kg - dairy_out_kg).max(0.0);
 
         // 2. Livestock farrowing, seasonal births, and finishing.
@@ -458,18 +680,21 @@ impl FoodTimberEstate {
 
         self.elapsed_s = next_s;
 
-        Ok(EstateStep {
-            dt_s,
-            milk_kg: harvest.milk_kg,
-            crops_harvested_kg,
-            meat_produced,
-            logs_felled_m3,
-            logs_felled_carbon_t,
-            logs_sawn_m3,
-            sawnwood_m3,
-            houses_built,
-            fish_landed_t: fish_catch_t,
-        })
+        Ok((
+            EstateStep {
+                dt_s,
+                milk_kg: harvest.milk_kg,
+                crops_harvested_kg,
+                meat_produced,
+                logs_felled_m3,
+                logs_felled_carbon_t,
+                logs_sawn_m3,
+                sawnwood_m3,
+                houses_built,
+                fish_landed_t: fish_catch_t,
+            },
+            plant_food_net_kg,
+        ))
     }
 
     /// Verifies strict food mass, timber volume, timber carbon, and fishery

@@ -1,0 +1,672 @@
+//! Phase 4b industry and founding town integration tests (`ECON-03`, `ECON-04`, `ECON-05`):
+//! - `ECON-03`: Petroleum, refinery, and gas plant sales-gas/LPG delivery closure
+//!   across carbon, oxygen, energy, and `IslandEconomy` with zero invented fuel.
+//! - `ECON-04`: `FoodTimberEstate` + `SoilNutrientState` conservation closure and
+//!   atomic settlement into `MaterialLedger` and `IslandEconomy`.
+//! - `ECON-05`: Founding town payroll, enterprises, dividends, home/enterprise sales,
+//!   and delinquency/eviction across both `Native` and `External` inhabitants.
+
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+
+use mk_core::biomes::BiomeType;
+use mk_core::canon::CanonLocked;
+use mk_core::flux::{FluxKind, Ledger, Reservoir};
+use mk_core::human::BiologicalSex;
+use mk_engine::conservation::O2_PER_CARBON;
+use mk_engine::regional::actions::{
+    ExternalTimedActionCommand, NativeTimedActionCommand, TimedActionRequest,
+};
+use mk_engine::regional::commands::{Applied, IslandCommand};
+use mk_engine::regional::create_human::{CreateLocation, IslandCreateHuman};
+use mk_engine::regional::economy::enterprise::PayReference;
+use mk_engine::regional::economy::island::{IslandEconomy, Tenancy, PETROLEUM};
+use mk_engine::regional::economy::market::{Meters, Tariffs};
+use mk_engine::regional::economy::money::{BillingAccount, FinanceReference, Holder, MoneyError};
+use mk_engine::regional::embodiment::{AdmitExternalAccountRequest, DisconnectFallbackPolicy};
+use mk_engine::regional::geophysics::is_buildable_cell;
+use mk_engine::regional::industry::chain::{ChainModels, IndustryChain};
+use mk_engine::regional::industry::food_timber_estate::{
+    EnterpriseModels, EstateError, EstateMarketSettlement, FoodTimberEstate, MinimalStartConfig,
+    YEAR_S,
+};
+use mk_engine::regional::industry::petroleum::{PetroleumField, PetroleumModel};
+use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
+use mk_engine::regional::materials::{Material, MaterialLedger};
+use mk_engine::regional::replay::replay_island;
+use mk_engine::regional::society::{ExternalSocietyCommand, SocietyAction};
+use mk_engine::regional::soil::{SoilInputs, SoilNutrientState};
+use mk_engine::regional::town;
+use mk_engine::validation::{default_reference_dir, ReferenceLibrary};
+use mk_island::{DomainLevel, IslandProfile, IslandScenario};
+
+const STEP: u64 = 60;
+
+fn repo(path: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(path)
+}
+
+fn canon() -> Arc<CanonLocked> {
+    Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).expect("canon"))
+}
+
+fn scenario() -> IslandScenario {
+    let mut scenario =
+        IslandScenario::load(&repo("fixtures/island/default_scenario.json")).expect("scenario");
+    scenario.profile = IslandProfile::test_small();
+    scenario.seed = [0; 32];
+    scenario.seed[0] = 16;
+    scenario.canon_path = repo("fixtures/island/canon.json");
+    scenario.spin_up_years = 0;
+    scenario.estate_patch.tree_cap = 50;
+    scenario
+}
+
+fn island() -> IslandLife {
+    static BOOTSTRAPPED: OnceLock<IslandLifeSnapshot> = OnceLock::new();
+    let snapshot = BOOTSTRAPPED
+        .get_or_init(|| {
+            IslandLife::bootstrap(scenario(), canon())
+                .expect("test island bootstraps")
+                .snapshot()
+        })
+        .clone();
+    IslandLife::restore(canon(), snapshot).expect("test island restores")
+}
+
+fn find_buildable_cell(life: &IslandLife) -> (usize, usize) {
+    let mask = &life.physical.geophysics.land_mask;
+    let elev = &life.physical.geophysics.elevation_m;
+    let cell_m = life.domain.cell_size_m(DomainLevel::Medium);
+    for r in 0..mask.nlat() {
+        for c in 0..mask.nlon() {
+            if is_buildable_cell(elev, mask, cell_m, r, c)
+                && (r.abs_diff(life.placed.location.0) > 2
+                    || c.abs_diff(life.placed.location.1) > 2)
+                && life.town_cell != Some((r, c))
+            {
+                return (r, c);
+            }
+        }
+    }
+    panic!("expected at least one buildable land cell");
+}
+
+fn admit_external(
+    life: &mut IslandLife,
+    account_id: &str,
+    name: &str,
+    sex: BiologicalSex,
+    cell: (usize, usize),
+) -> String {
+    let applied = life
+        .apply_command(IslandCommand::AdmitExternalAccount(Box::new(
+            AdmitExternalAccountRequest {
+                account_id: account_id.to_string(),
+                provider_kind: "external.llm-v1".to_string(),
+                fallback_policy: DisconnectFallbackPolicy::SafeSurvival,
+                minor_parent_placement: None,
+                human: IslandCreateHuman {
+                    name: name.to_string(),
+                    biological_sex: sex,
+                    birth_timestamp: "1996-05-10T04:00:00Z".to_string(),
+                    age_years: 26.0,
+                    height_cm: 172.0,
+                    build: "average".to_string(),
+                    hair_color: "dark_brown".to_string(),
+                    eye_color: "brown".to_string(),
+                    skin_tone: "olive".to_string(),
+                    location: CreateLocation::IslandCell {
+                        row: cell.0,
+                        col: cell.1,
+                    },
+                    birthplace_here: true,
+                    birth_latitude: 0.0,
+                    birth_longitude: 0.0,
+                },
+            },
+        )))
+        .expect("external inhabitant admitted");
+    match applied {
+        Applied::ExternalAdmitted(admitted) => admitted.created.agent_id,
+        other => panic!("unexpected Applied variant: {other:?}"),
+    }
+}
+
+fn advance_until_idle(life: &mut IslandLife, actor: &str, max_ticks: usize) {
+    for _ in 0..max_ticks {
+        if !life.actions.has_active(actor) {
+            return;
+        }
+        life.advance(STEP).expect("advance succeeds");
+    }
+    panic!("timed action for {actor} did not finish within {max_ticks} ticks");
+}
+
+fn net_flux(ledger: &Ledger, reservoir: Reservoir, kind: FluxKind) -> f64 {
+    ledger
+        .entries
+        .iter()
+        .filter(|e| e.kind == kind)
+        .map(|e| {
+            let into = if e.sink == reservoir { e.amount } else { 0.0 };
+            let out = if e.source == reservoir { e.amount } else { 0.0 };
+            into - out
+        })
+        .sum()
+}
+
+fn synthetic_field(model: &PetroleumModel) -> PetroleumField {
+    let analogue = &model.analogues[0];
+    PetroleumField {
+        deposit_id: 4_201,
+        cell: (0, 0),
+        analogue: analogue.name.clone(),
+        ultimate_oil_m3: analogue.ultimate_oil_m3,
+        ultimate_gas_gj: analogue.ultimate_gas_gj,
+        produced_oil_m3: 0.0,
+        produced_gas_gj: 0.0,
+        tank_oil_m3: 0.0,
+        tank_gas_gj: 0.0,
+        leaked_kgc: 0.0,
+        wells: 0,
+        blowout_expectation: 0.0,
+        blowouts: 0,
+        produced_water_m3: 0.0,
+        water_cut_depletion_slope: 0.0,
+        blowout_spill_m3_per_event: 0.0,
+        spill_oil_m3: 0.0,
+    }
+}
+
+#[test]
+fn petroleum_refinery_gas_plant_delivery_closes_carbon_oxygen_energy_and_money() {
+    let models = ChainModels::load_default().expect("chain models load");
+    let library = ReferenceLibrary::load(&default_reference_dir()).expect("reference library");
+    let finance = FinanceReference::from_reference(&library).expect("finance");
+
+    let mut chain = IndustryChain {
+        fields: vec![synthetic_field(&models.petroleum)],
+        ..IndustryChain::default()
+    };
+    let mut production_ledger = Ledger::new();
+    let step = chain.step(86_400.0, &models, &mut production_ledger);
+    assert!(step.refined_m3 > 0.0);
+    assert!(step.sales_gas_gj > 0.0 && step.lpg_t > 0.0);
+    assert!(chain.gas.sales_gj > 0.0 && chain.gas.lpg_t > 0.0);
+
+    let mut economy =
+        IslandEconomy::open(&finance, 288 * 36 * 3_600, 0, &[PETROLEUM]).expect("economy opens");
+    economy
+        .ledger
+        .issue(0, Holder::Person("ext-buyer".into()), 500_000, "wallet")
+        .expect("buyer funded");
+
+    let kgc_before = chain.material_kgc(&models);
+    let energy_before = chain.gas.energy_gj(&models.gas_plant);
+    let mut delivery_ledger = Ledger::new();
+    let wanted_sales = (chain.gas.sales_gj * 0.4).max(1e-3);
+    let wanted_lpg = (chain.gas.lpg_t * 0.4).max(1e-6);
+    let report = chain
+        .settle_gas_delivery(
+            &models,
+            &mut economy,
+            3_600,
+            Some("ext-buyer"),
+            wanted_sales,
+            wanted_lpg,
+            1_500.0,
+            &mut delivery_ledger,
+        )
+        .expect("gas delivery settles");
+
+    assert!(report.settled);
+    assert!(report.total_cents > 0);
+    assert!(report.delivery.energy_gj > 0.0);
+    assert!(
+        (chain.material_kgc(&models) - (kgc_before - report.delivery.total_kgc())).abs() < 1e-9
+    );
+    assert!(
+        (chain.gas.energy_gj(&models.gas_plant) - (energy_before - report.delivery.energy_gj))
+            .abs()
+            < 1e-9
+    );
+    assert!(
+        (net_flux(
+            &delivery_ledger,
+            Reservoir::MaterialCarbon,
+            FluxKind::Carbon
+        ) + report.delivery.total_kgc())
+        .abs()
+            < 1e-9
+    );
+    assert!(
+        (net_flux(&delivery_ledger, Reservoir::AtmosCO2, FluxKind::Carbon)
+            - report.delivery.total_kgc())
+        .abs()
+            < 1e-9
+    );
+    assert!(
+        (net_flux(&delivery_ledger, Reservoir::AtmosO2, FluxKind::Oxygen)
+            + report.delivery.total_kgc() * O2_PER_CARBON)
+            .abs()
+            < 1e-9
+    );
+    assert_eq!(
+        economy.enterprise(PETROLEUM).expect("petro").month_income,
+        report.total_cents
+    );
+    economy.ledger.audit().expect("money audit closes");
+
+    // Exhausting remaining gas store never invents fuel; subsequent requests deliver 0.
+    let mut exhaust_ledger = Ledger::new();
+    let remaining_energy = chain.gas.energy_gj(&models.gas_plant);
+    let drained = chain.deliver_gas_to_town_use(&models, 1.0e12, 1.0e12, &mut exhaust_ledger);
+    assert!((drained.energy_gj - remaining_energy).abs() < 1e-9);
+    assert_eq!(chain.gas.sales_gj, 0.0);
+    assert_eq!(chain.gas.lpg_t, 0.0);
+    assert_eq!(chain.gas.kgc(), 0.0);
+
+    let zero_report = chain
+        .settle_gas_delivery(
+            &models,
+            &mut economy,
+            7_200,
+            None,
+            10.0,
+            1.0,
+            1_500.0,
+            &mut exhaust_ledger,
+        )
+        .expect("empty gas store settles 0 cleanly");
+    assert!(!zero_report.settled);
+    assert_eq!(zero_report.total_cents, 0);
+    assert_eq!(zero_report.delivery.energy_gj, 0.0);
+}
+
+#[test]
+fn food_timber_estate_and_soil_nutrients_settle_into_material_ledger_and_economy() {
+    let library = ReferenceLibrary::load(&default_reference_dir()).expect("reference library");
+    let models = EnterpriseModels::from_reference(&library).expect("estate models");
+    let finance = FinanceReference::from_reference(&library).expect("finance");
+
+    // Derive a depleted soil nutrient modifier (< 1.0) from SoilNutrientState.
+    let life = island();
+    let mut soil = life.ecology.soil.clone().expect("island has soil");
+    let biomes = life.ecology.biome_grid.data().to_vec();
+    let cell = biomes
+        .iter()
+        .enumerate()
+        .find(|(i, b)| {
+            matches!(b, BiomeType::TemperateForest | BiomeType::Grassland) && soil.total(*i) > 0.0
+        })
+        .map(|(i, _)| i)
+        .expect("vegetated cell");
+    let nutrients = SoilNutrientState::with_min_modifier(&soil, 0.2);
+    assert!((nutrients.npp_nutrient_modifier(&soil, cell) - 1.0).abs() < 1e-12);
+
+    let zero_inputs = vec![SoilInputs::default(); biomes.len()];
+    let bare = vec![false; biomes.len()];
+    for _ in 0..8 {
+        soil.step(1.0, &biomes, &zero_inputs, &bare);
+    }
+    let depleted_modifier = nutrients.npp_nutrient_modifier(&soil, cell);
+    assert!(depleted_modifier < 1.0 && depleted_modifier >= 0.2);
+
+    let config = MinimalStartConfig {
+        fishery: Some((
+            mk_engine::regional::industry::fishery::Resilience::Medium,
+            1_000.0,
+        )),
+        ..MinimalStartConfig::default()
+    };
+    let mut healthy_estate =
+        FoodTimberEstate::minimal_start(&models, config.clone()).expect("healthy estate");
+    let mut depleted_estate =
+        FoodTimberEstate::minimal_start(&models, config).expect("depleted estate");
+    // Position fishery biomass at MSY (0.5 * k_t) so Schaefer surplus production is active.
+    if let Some(fish) = healthy_estate.fishery.as_mut() {
+        fish.biomass_t = 0.5 * fish.k_t;
+    }
+    if let Some(fish) = depleted_estate.fishery.as_mut() {
+        fish.biomass_t = 0.5 * fish.k_t;
+    }
+
+    let mut healthy_materials = MaterialLedger::new();
+    let mut healthy_ledger = Ledger::new();
+    let mut economy = IslandEconomy::open(&finance, YEAR_S as u64, 0, &["food_timber_estate"])
+        .expect("economy opens");
+    let market = EstateMarketSettlement {
+        enterprise_name: "food_timber_estate".to_string(),
+        buyer_id: None,
+        plant_food_cents_per_kg: 120.0,
+        meat_cents_per_kg: 500.0,
+        wood_cents_per_kg: 30.0,
+    };
+
+    let healthy_report = healthy_estate
+        .step_and_settle(
+            &models,
+            YEAR_S,
+            10.0,
+            1.0,
+            &mut healthy_materials,
+            &mut healthy_ledger,
+            Some((&mut economy, 100, &market)),
+        )
+        .expect("healthy settlement succeeds");
+    assert!(healthy_report.plant_food_settled_kg > 0.0);
+    assert!(healthy_report.fish_settled_kg > 0.0);
+    assert!(healthy_report.wood_settled_kg > 0.0);
+    assert!(healthy_report.revenue_cents > 0);
+    assert!(
+        (healthy_materials.stock_kg(Material::PlantFood) - healthy_report.plant_food_settled_kg)
+            .abs()
+            < 1e-9
+    );
+    assert!(
+        (healthy_materials.stock_kg(Material::Meat) - healthy_report.meat_settled_kg).abs() < 1e-9
+    );
+    assert!(
+        (healthy_materials.stock_kg(Material::Wood) - healthy_report.wood_settled_kg).abs() < 1e-9
+    );
+    assert!(
+        (healthy_materials.stock_of(Reservoir::MaterialCarbon)
+            - net_flux(&healthy_ledger, Reservoir::MaterialCarbon, FluxKind::Carbon))
+        .abs()
+            < 1e-9
+    );
+    assert_eq!(
+        economy
+            .enterprise("food_timber_estate")
+            .expect("enterprise")
+            .month_income,
+        healthy_report.revenue_cents
+    );
+    economy.ledger.audit().expect("money audit closes");
+    healthy_estate
+        .verify_conservation(&models)
+        .expect("healthy estate conserved");
+
+    let mut depleted_materials = MaterialLedger::new();
+    let mut depleted_ledger = Ledger::new();
+    let depleted_report = depleted_estate
+        .step_and_settle(
+            &models,
+            YEAR_S,
+            10.0,
+            depleted_modifier,
+            &mut depleted_materials,
+            &mut depleted_ledger,
+            None,
+        )
+        .expect("depleted settlement succeeds");
+    assert!(depleted_report.plant_food_settled_kg < healthy_report.plant_food_settled_kg);
+    depleted_estate
+        .verify_conservation(&models)
+        .expect("depleted estate conserved");
+
+    // Insufficient buyer funds fail atomically without mutating estate, materials, or ledger.
+    let broke_market = EstateMarketSettlement {
+        enterprise_name: "food_timber_estate".to_string(),
+        buyer_id: Some("penniless-buyer".to_string()),
+        plant_food_cents_per_kg: 120.0,
+        meat_cents_per_kg: 500.0,
+        wood_cents_per_kg: 30.0,
+    };
+    let estate_snap = depleted_estate.clone();
+    let materials_snap = depleted_materials.clone();
+    let ledger_len = depleted_ledger.entries.len();
+    let err = depleted_estate.step_and_settle(
+        &models,
+        YEAR_S / 4.0,
+        1.0,
+        1.0,
+        &mut depleted_materials,
+        &mut depleted_ledger,
+        Some((&mut economy, 200, &broke_market)),
+    );
+    assert!(matches!(
+        err,
+        Err(EstateError::Economy(
+            mk_engine::regional::economy::island::IslandEconomyError::Money(
+                MoneyError::Insufficient { .. }
+            )
+        ))
+    ));
+    assert_eq!(depleted_estate, estate_snap);
+    assert_eq!(depleted_materials, materials_snap);
+    assert_eq!(depleted_ledger.entries.len(), ledger_len);
+}
+
+#[test]
+fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_and_external() {
+    let mut life = island();
+    let cell = find_buildable_cell(&life);
+    let aria_id = admit_external(&mut life, "acct-aria", "Aria", BiologicalSex::Female, cell);
+
+    // Enable soil nutrients & food-timber estate on IslandLife cleanly.
+    life.enable_soil_nutrients(0.1).expect("soil nutrients");
+    life.enable_food_timber_estate(MinimalStartConfig::default())
+        .expect("food timber estate");
+
+    // Register shared town/power enterprise and hire both a native and an external resident.
+    life.apply_command(IslandCommand::NativeSocietyAction(
+        mk_engine::regional::society::NativeSocietyCommand {
+            inhabitant_id: "Gem-D".to_string(),
+            action: SocietyAction::RegisterEnterprise {
+                name: town::POWER.to_string(),
+                initial_capital_cents: 100_000,
+            },
+        },
+    ))
+    .expect("Gem Power registered");
+
+    // Native Gem-K and external Aria join Gem Power on equal minimum-or-higher wage terms.
+    life.apply_command(IslandCommand::NativeSocietyAction(
+        mk_engine::regional::society::NativeSocietyCommand {
+            inhabitant_id: "Gem-D".to_string(),
+            action: SocietyAction::OfferEmployment {
+                offer_id: "power-offer-native".to_string(),
+                enterprise: town::POWER.to_string(),
+                candidate_id: "Gem-K".to_string(),
+                hourly_cents: 3_500,
+            },
+        },
+    ))
+    .expect("native offer");
+    life.apply_command(IslandCommand::NativeSocietyAction(
+        mk_engine::regional::society::NativeSocietyCommand {
+            inhabitant_id: "Gem-K".to_string(),
+            action: SocietyAction::AcceptEmployment {
+                offer_id: "power-offer-native".to_string(),
+            },
+        },
+    ))
+    .expect("native accepts");
+
+    life.apply_command(IslandCommand::NativeSocietyAction(
+        mk_engine::regional::society::NativeSocietyCommand {
+            inhabitant_id: "Gem-D".to_string(),
+            action: SocietyAction::OfferEmployment {
+                offer_id: "power-offer-ext".to_string(),
+                enterprise: town::POWER.to_string(),
+                candidate_id: aria_id.clone(),
+                hourly_cents: 3_500,
+            },
+        },
+    ))
+    .expect("external offer");
+    life.apply_command(IslandCommand::ExternalSocietyAction(
+        ExternalSocietyCommand {
+            account_id: "acct-aria".to_string(),
+            command_id: "accept-power-ext".to_string(),
+            action: SocietyAction::AcceptEmployment {
+                offer_id: "power-offer-ext".to_string(),
+            },
+        },
+    ))
+    .expect("external accepts");
+
+    // Both native and external employees work timed shifts and earn KiwiSaver + wages.
+    life.apply_command(IslandCommand::NativeTimedAction(NativeTimedActionCommand {
+        inhabitant_id: "Gem-K".to_string(),
+        request: TimedActionRequest::WorkEnterpriseShift {
+            enterprise: town::POWER.to_string(),
+            hours: 4.0,
+        },
+    }))
+    .expect("Gem-K starts shift");
+    life.apply_command(IslandCommand::ExternalTimedAction(
+        ExternalTimedActionCommand {
+            account_id: "acct-aria".to_string(),
+            command_id: "aria-shift-1".to_string(),
+            request: TimedActionRequest::WorkEnterpriseShift {
+                enterprise: town::POWER.to_string(),
+                hours: 4.0,
+            },
+        },
+    ))
+    .expect("Aria starts shift");
+    advance_until_idle(&mut life, "Gem-K", 600);
+    advance_until_idle(&mut life, &aria_id, 600);
+
+    let aria_before = life
+        .money
+        .as_ref()
+        .unwrap()
+        .ledger
+        .balance(&Holder::Person(aria_id.clone()));
+    let gem_k_before = life
+        .money
+        .as_ref()
+        .unwrap()
+        .ledger
+        .balance(&Holder::Person("Gem-K".to_string()));
+    let payroll = life
+        .apply_command(IslandCommand::RunEnterprisePayroll)
+        .expect("payroll runs");
+    assert!(matches!(
+        payroll,
+        Applied::PayrollRun { payslips } if payslips >= 2
+    ));
+
+    let money = life.money.as_ref().unwrap();
+    assert_eq!(
+        money.ledger.balance(&Holder::Person(aria_id.clone())),
+        aria_before + 14_000
+    );
+    assert_eq!(
+        money.ledger.balance(&Holder::Person("Gem-K".to_string())),
+        gem_k_before + 14_000
+    );
+    assert!(money.ledger.balance(&Holder::KiwiSaver(aria_id.clone())) > 0);
+    assert!(money.ledger.balance(&Holder::KiwiSaver("Gem-K".into())) > 0);
+
+    // Aria buys a town home via IslandLife::sell_home_to_villager and pays utility bills.
+    life.sell_home_to_villager(&aria_id, 10_000, None, "town cottage")
+        .expect("Aria buys home");
+    let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
+    let tariffs = Tariffs::from_reference(&library).unwrap();
+    let pay = PayReference::from_reference(&library).unwrap();
+
+    // Revenue from utility bills generates monthly enterprise profit and dividends.
+    {
+        let economy = life.money.as_mut().unwrap();
+        economy.register_enterprise("Gem Water");
+        let mut meters = Meters::default();
+        meters.record_electricity(1_000.0);
+        meters.record_water(20.0);
+        let mut p_acct = BillingAccount::new();
+        let mut w_acct = BillingAccount::new();
+        economy
+            .settle_household_utility_bill(
+                100_000,
+                "Gem-D",
+                &mut meters,
+                &tariffs,
+                &mut p_acct,
+                &mut w_acct,
+                town::POWER,
+                "Gem Water",
+                None,
+            )
+            .expect("utility bill settles");
+        economy.enable_payroll(0);
+        let month_end = economy.next_month_s;
+        let (_slips, closes) = economy
+            .advance_with_payroll(month_end, &pay)
+            .expect("month closes");
+        assert!(!closes.is_empty());
+        economy
+            .ledger
+            .audit()
+            .expect("ledger closes after dividends");
+    }
+
+    // DelinquencyNotice + explicit housing manager eviction for unpaid tenancy.
+    {
+        let mut tenancy = Tenancy::new("Town Flat 1", &aria_id, 5_000);
+        let mut meters = Meters::default();
+        meters.record_electricity(50.0);
+        let mut p_acct = BillingAccount::new();
+        let mut w_acct = BillingAccount::new();
+        let month_s = life.money.as_ref().unwrap().month_s;
+        life.money
+            .as_mut()
+            .unwrap()
+            .register_enterprise("Town Housing");
+        life.settle_household_rent_and_bills(
+            &mut tenancy,
+            &mut meters,
+            &mut p_acct,
+            &mut w_acct,
+            "Town Housing",
+            town::POWER,
+            "Gem Water",
+            Some(0),
+        )
+        .expect("unpaid billing recorded");
+        assert!(!tenancy.evicted, "world never auto-evicts");
+
+        life.sim_time_s += month_s + 1;
+        let notice = life
+            .document_delinquency("Gem-D", &tenancy, &p_acct, &w_acct)
+            .expect("accountant documents DelinquencyNotice");
+        assert_eq!(notice.tenant, aria_id);
+        assert!(life.execute_eviction("Gem-K", &notice, &mut tenancy));
+        assert!(tenancy.evicted);
+    }
+
+    // Replay equivalence check on recorded commands.
+    let mut replay_life = island();
+    let aria_replay_id = admit_external(
+        &mut replay_life,
+        "acct-aria",
+        "Aria",
+        BiologicalSex::Female,
+        cell,
+    );
+    assert_eq!(aria_replay_id, aria_id);
+    replay_life
+        .apply_command(IslandCommand::NativeSocietyAction(
+            mk_engine::regional::society::NativeSocietyCommand {
+                inhabitant_id: "Gem-D".to_string(),
+                action: SocietyAction::RegisterEnterprise {
+                    name: town::POWER.to_string(),
+                    initial_capital_cents: 100_000,
+                },
+            },
+        ))
+        .unwrap();
+    let replayed = replay_island(
+        canon(),
+        scenario(),
+        replay_life.replay_log(),
+        replay_life.tick,
+    )
+    .expect("replay succeeds");
+    assert_eq!(replayed.state_digest(), replay_life.state_digest());
+}

@@ -24,10 +24,12 @@ use mk_core::flux::{FluxEntry, FluxKind, Ledger, Reservoir};
 
 use crate::conservation::O2_PER_CARBON;
 
-use super::gas_plant::{process, GasPlantModel, GasStore};
+use super::gas_plant::{process, GasDelivery, GasPlantModel, GasStore};
 use super::petroleum::{PetroleumField, PetroleumModel, BARREL_M3};
 use super::refinery::{products_kgc, refine, Product, RefineryModel, PRODUCTS};
 use crate::regional::deposits::MineralDeposit;
+use crate::regional::economy::island::{IslandEconomy, IslandEconomyError, FOUNDERS, PETROLEUM};
+use crate::regional::economy::money::{Cents, Holder, MoneyError};
 
 const SECONDS_PER_YEAR: f64 = 365.25 * 86_400.0;
 
@@ -273,4 +275,134 @@ impl IndustryChain {
         self.store_kgc[k] -= kgc;
         (taken, kgc)
     }
+
+    /// Deliver up to `wanted_sales_gj` of sales gas and `wanted_lpg_t` of LPG
+    /// from the gas plant store for town use without inventing fuel, booking
+    /// combustion carbon and oxygen into `ledger`.
+    pub fn deliver_gas_to_town_use(
+        &mut self,
+        models: &ChainModels,
+        wanted_sales_gj: f64,
+        wanted_lpg_t: f64,
+        ledger: &mut Ledger,
+    ) -> GasDelivery {
+        self.gas
+            .deliver_to_town_use(&models.gas_plant, wanted_sales_gj, wanted_lpg_t, ledger)
+    }
+
+    /// Deliver sales gas and LPG up to both physical store availability and the
+    /// buyer's monetary budget, settling payment to [`PETROLEUM`] in
+    /// `IslandEconomy` atomically before drawing down [`GasStore`] and booking
+    /// carbon/oxygen fluxes into `ledger`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn settle_gas_delivery(
+        &mut self,
+        models: &ChainModels,
+        economy: &mut IslandEconomy,
+        at_s: u64,
+        buyer: Option<&str>,
+        wanted_sales_gj: f64,
+        wanted_lpg_t: f64,
+        cents_per_gj: f64,
+        ledger: &mut Ledger,
+    ) -> Result<GasSettlementReport, IslandEconomyError> {
+        if !cents_per_gj.is_finite() || cents_per_gj <= 0.0 {
+            return Err(MoneyError::NotPositive(0).into());
+        }
+        let seller = economy
+            .enterprise(PETROLEUM)
+            .ok_or_else(|| IslandEconomyError::UnknownEnterprise(PETROLEUM.to_string()))?
+            .holder();
+
+        let available_budget_cents: Cents = match buyer {
+            Some(buyer_id) => economy
+                .ledger
+                .balance(&Holder::Person(buyer_id.to_string()))
+                .max(0),
+            None => economy.diesel_budget().unwrap_or(0).max(0),
+        };
+        let max_affordable_gj = if available_budget_cents <= 0 {
+            0.0
+        } else {
+            (((available_budget_cents - 1).max(0) as f64) / cents_per_gj).max(0.0)
+        };
+
+        let sales_wanted = if wanted_sales_gj.is_finite() && wanted_sales_gj > 0.0 {
+            wanted_sales_gj
+        } else {
+            0.0
+        };
+        let lpg_wanted = if wanted_lpg_t.is_finite() && wanted_lpg_t > 0.0 {
+            wanted_lpg_t
+        } else {
+            0.0
+        };
+
+        let sales_take = sales_wanted.min(self.gas.sales_gj).min(max_affordable_gj);
+        let remaining_gj = (max_affordable_gj - sales_take).max(0.0);
+        let ncv = models.gas_plant.lpg_ncv_gj_t.max(1e-12);
+        let lpg_take = lpg_wanted.min(self.gas.lpg_t).min(remaining_gj / ncv);
+        let energy_gj = sales_take + lpg_take * models.gas_plant.lpg_ncv_gj_t;
+        let total_cents = (energy_gj * cents_per_gj).round() as Cents;
+
+        if total_cents <= 0 || (sales_take <= 0.0 && lpg_take <= 0.0) {
+            return Ok(GasSettlementReport::default());
+        }
+
+        let shares: Vec<(Holder, Cents)> = match buyer {
+            Some(buyer_id) => vec![(Holder::Person(buyer_id.to_string()), total_cents)],
+            None => FOUNDERS
+                .iter()
+                .enumerate()
+                .map(|(i, f)| {
+                    let share = if i == 0 {
+                        total_cents - total_cents / 2
+                    } else {
+                        total_cents / 2
+                    };
+                    (Holder::Person((*f).to_string()), share)
+                })
+                .collect(),
+        };
+
+        for (payer, share) in &shares {
+            let held = economy.ledger.balance(payer);
+            if held < *share {
+                return Err(MoneyError::Insufficient {
+                    holder: payer.clone(),
+                    held,
+                    asked: *share,
+                }
+                .into());
+            }
+        }
+        for (payer, share) in &shares {
+            if *share > 0 {
+                economy
+                    .ledger
+                    .transfer(at_s, payer, &seller, *share, "sales gas and LPG")?;
+            }
+        }
+        if let Some(company) = economy.enterprises.iter_mut().find(|e| e.name == PETROLEUM) {
+            company.book_income(total_cents);
+        }
+        economy.ledger.audit()?;
+
+        let delivery =
+            self.gas
+                .deliver_to_town_use(&models.gas_plant, sales_take, lpg_take, ledger);
+        Ok(GasSettlementReport {
+            delivery,
+            total_cents,
+            settled: true,
+        })
+    }
+}
+
+/// Result of delivering and settling sales gas and LPG into `IslandEconomy`.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct GasSettlementReport {
+    pub delivery: GasDelivery,
+    pub total_cents: Cents,
+    pub settled: bool,
 }

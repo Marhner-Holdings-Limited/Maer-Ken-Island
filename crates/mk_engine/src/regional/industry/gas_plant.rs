@@ -160,6 +160,25 @@ pub fn process(
     }
 }
 
+/// What a town/economy gas and LPG delivery took and booked.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct GasDelivery {
+    pub sales_gj_delivered: f64,
+    pub sales_kgc: f64,
+    pub lpg_t_delivered: f64,
+    pub lpg_kgc: f64,
+    /// Total thermal energy delivered (GJ): `sales_gj_delivered + lpg_t_delivered * lpg_ncv_gj_t`.
+    pub energy_gj: f64,
+    /// Atmospheric O2 consumed if combusted for town heat/power (kg O2).
+    pub o2_consumed_kg: f64,
+}
+
+impl GasDelivery {
+    pub fn total_kgc(&self) -> f64 {
+        self.sales_kgc + self.lpg_kgc
+    }
+}
+
 /// The plant's products waiting to be taken.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct GasStore {
@@ -181,15 +200,28 @@ impl GasStore {
         self.sales_kgc + self.lpg_kgc
     }
 
+    /// Total thermal energy held in sales gas and LPG (GJ).
+    pub fn energy_gj(&self, model: &GasPlantModel) -> f64 {
+        self.sales_gj.max(0.0) + self.lpg_t.max(0.0) * model.lpg_ncv_gj_t
+    }
+
     /// Take up to `tonnes` of LPG; returns the tonnes and their carbon.
     pub fn take_lpg(&mut self, tonnes: f64) -> (f64, f64) {
         let taken = tonnes.max(0.0).min(self.lpg_t);
         if taken <= 0.0 {
             return (0.0, 0.0);
         }
-        let kgc = self.lpg_kgc * taken / self.lpg_t;
-        self.lpg_t -= taken;
-        self.lpg_kgc -= kgc;
+        let kgc = if taken >= self.lpg_t {
+            let exact = self.lpg_kgc;
+            self.lpg_t = 0.0;
+            self.lpg_kgc = 0.0;
+            exact
+        } else {
+            let exact = self.lpg_kgc * taken / self.lpg_t;
+            self.lpg_t -= taken;
+            self.lpg_kgc -= exact;
+            exact
+        };
         (taken, kgc)
     }
 
@@ -199,10 +231,67 @@ impl GasStore {
         if taken <= 0.0 {
             return (0.0, 0.0);
         }
-        let kgc = self.sales_kgc * taken / self.sales_gj;
-        self.sales_gj -= taken;
-        self.sales_kgc -= kgc;
+        let kgc = if taken >= self.sales_gj {
+            let exact = self.sales_kgc;
+            self.sales_gj = 0.0;
+            self.sales_kgc = 0.0;
+            exact
+        } else {
+            let exact = self.sales_kgc * taken / self.sales_gj;
+            self.sales_gj -= taken;
+            self.sales_kgc -= exact;
+            exact
+        };
         (taken, kgc)
+    }
+
+    /// Deliver up to `wanted_sales_gj` of sales gas and `wanted_lpg_t` of LPG
+    /// for town heat/power use without inventing fuel, booking combustion
+    /// carbon (`MaterialCarbon -> AtmosCO2`) and stoichiometric oxygen
+    /// (`AtmosO2 -> AtmosCO2`) into `ledger`.
+    pub fn deliver_to_town_use(
+        &mut self,
+        model: &GasPlantModel,
+        wanted_sales_gj: f64,
+        wanted_lpg_t: f64,
+        ledger: &mut Ledger,
+    ) -> GasDelivery {
+        let sales_req = if wanted_sales_gj.is_finite() && wanted_sales_gj > 0.0 {
+            wanted_sales_gj
+        } else {
+            0.0
+        };
+        let lpg_req = if wanted_lpg_t.is_finite() && wanted_lpg_t > 0.0 {
+            wanted_lpg_t
+        } else {
+            0.0
+        };
+        let (sales_gj_delivered, sales_kgc) = self.take_sales_gas(sales_req);
+        let (lpg_t_delivered, lpg_kgc) = self.take_lpg(lpg_req);
+        let total_kgc = sales_kgc + lpg_kgc;
+        let o2_consumed_kg = total_kgc * O2_PER_CARBON;
+        if total_kgc > 0.0 {
+            ledger.push(FluxEntry::new(
+                Reservoir::MaterialCarbon,
+                Reservoir::AtmosCO2,
+                total_kgc,
+                FluxKind::Carbon,
+            ));
+            ledger.push(FluxEntry::new(
+                Reservoir::AtmosO2,
+                Reservoir::AtmosCO2,
+                o2_consumed_kg,
+                FluxKind::Oxygen,
+            ));
+        }
+        GasDelivery {
+            sales_gj_delivered,
+            sales_kgc,
+            lpg_t_delivered,
+            lpg_kgc,
+            energy_gj: sales_gj_delivered + lpg_t_delivered * model.lpg_ncv_gj_t,
+            o2_consumed_kg,
+        }
     }
 }
 

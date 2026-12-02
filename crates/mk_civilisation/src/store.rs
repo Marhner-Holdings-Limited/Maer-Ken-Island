@@ -229,6 +229,131 @@ pub struct GatewayReconciliationSnapshot {
     pub discarded_synthetic_units: u64,
 }
 
+/// Wire-exact citizen balance entry matching `mk_engine::regional::society::ReconciledCitizenBalance`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewayImportCitizenBalance {
+    pub account_id: String,
+    pub inhabitant_id: String,
+    pub balance_cents: i64,
+}
+
+/// Wire-exact open escrowed job entry matching `mk_engine::regional::society::ReconciledJobContract`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewayImportJobContract {
+    pub job_id: String,
+    pub employer_inhabitant_id: String,
+    pub worker_inhabitant_id: Option<String>,
+    pub reward_cents: i64,
+}
+
+/// Wire-exact land parcel claim matching `mk_engine::regional::society::ReconciledParcelClaim`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewayImportParcelClaim {
+    pub row: usize,
+    pub col: usize,
+    pub owner_inhabitant_id: String,
+}
+
+/// Wire-exact atomic import payload matching `mk_engine::regional::society::GatewayReconciliationImport`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewayReconciliationImport {
+    pub reconciliation_id: String,
+    pub citizens: Vec<GatewayImportCitizenBalance>,
+    pub open_jobs: Vec<GatewayImportJobContract>,
+    pub parcels: Vec<GatewayImportParcelClaim>,
+}
+
+/// Persistent SQLite handoff marker recorded once the prototype ledger is sealed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReconciliationMarker {
+    pub reconciliation_id: String,
+    pub scenario_digest: String,
+    pub reconciled_at: String,
+}
+
+impl GatewayReconciliationSnapshot {
+    /// Convert this rich gateway snapshot into the exact `GatewayReconciliationImport`
+    /// schema consumed by `mk_engine::regional::society::IslandLife::reconcile_gateway_ledger`.
+    pub fn to_import(&self) -> GatewayReconciliationImport {
+        let mut citizens: Vec<GatewayImportCitizenBalance> = self
+            .citizen_balances
+            .iter()
+            .map(|c| GatewayImportCitizenBalance {
+                account_id: c.account_id.clone(),
+                inhabitant_id: c.inhabitant_id.clone(),
+                balance_cents: c.balance_cents,
+            })
+            .collect();
+        citizens.sort_by(|a, b| a.account_id.cmp(&b.account_id));
+
+        let mut open_jobs: Vec<GatewayImportJobContract> = self
+            .unsettled_jobs
+            .iter()
+            .map(|j| GatewayImportJobContract {
+                job_id: j.job_id.clone(),
+                employer_inhabitant_id: j.employer_inhabitant_id.clone(),
+                worker_inhabitant_id: j.worker_inhabitant_id.clone(),
+                reward_cents: j.reward_cents,
+            })
+            .collect();
+        open_jobs.sort_by(|a, b| a.job_id.cmp(&b.job_id));
+
+        // Gateway `Position` stores `x` = column and `y` = row; sort canonically by `(row, col)`.
+        let mut parcels: Vec<GatewayImportParcelClaim> = self
+            .owned_parcels
+            .iter()
+            .map(|p| GatewayImportParcelClaim {
+                row: usize::from(p.y),
+                col: usize::from(p.x),
+                owner_inhabitant_id: p.owner_inhabitant_id.clone(),
+            })
+            .collect();
+        parcels.sort_by_key(|p| (p.row, p.col));
+
+        GatewayReconciliationImport {
+            reconciliation_id: self.reconciliation_id.clone(),
+            citizens,
+            open_jobs,
+            parcels,
+        }
+    }
+}
+
+/// Deterministic reconciliation export helper producing the exact
+/// `GatewayReconciliationImport` payload (excluding all credentials/secrets)
+/// and sealing the legacy SQLite economy against further mutations.
+pub fn export_reconciliation_payload(
+    store: &mut Store,
+    reconciliation_id: &str,
+) -> Result<GatewayReconciliationImport, StoreError> {
+    store.export_reconciliation_import(reconciliation_id)
+}
+
+fn current_utc_timestamp() -> Result<String, StoreError> {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| StoreError::Corrupt)?
+        .as_secs();
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let hour = rem / 3_600;
+    let minute = (rem % 3_600) / 60;
+    let second = rem % 60;
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = y + if m <= 2 { 1 } else { 0 };
+    Ok(format!(
+        "{y:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z"
+    ))
+}
+
 fn ensure_not_reconciled(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
     let reconciled: Option<i64> = tx
         .query_row("SELECT 1 FROM ledger_reconciliations WHERE id=1", [], |r| {
@@ -309,7 +434,24 @@ impl Store {
             CREATE TABLE IF NOT EXISTS agent_credentials (agent TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1)));
             CREATE TABLE IF NOT EXISTS terrain_binding (id INTEGER PRIMARY KEY CHECK(id=1), terrain BLOB NOT NULL, origin_row INTEGER NOT NULL CHECK(origin_row>=0), origin_col INTEGER NOT NULL CHECK(origin_col>=0), digest TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS embodiment_bindings (account_id TEXT PRIMARY KEY, inhabitant_id TEXT NOT NULL UNIQUE, scenario_digest TEXT NOT NULL, provider_kind TEXT NOT NULL, lifecycle_state TEXT NOT NULL CHECK(lifecycle_state IN ('connected','disconnected','revoked','deceased')), admitted_tick INTEGER NOT NULL CHECK(admitted_tick >= 0), starter_grant_issued INTEGER NOT NULL DEFAULT 1 CHECK(starter_grant_issued IN (0,1)));
-            CREATE TABLE IF NOT EXISTS ledger_reconciliations (id INTEGER PRIMARY KEY CHECK(id=1), reconciliation_id TEXT NOT NULL, scenario_digest TEXT NOT NULL, snapshot_json TEXT NOT NULL);")?;
+            CREATE TABLE IF NOT EXISTS ledger_reconciliations (id INTEGER PRIMARY KEY CHECK(id=1), reconciliation_id TEXT NOT NULL, scenario_digest TEXT NOT NULL, snapshot_json TEXT NOT NULL, reconciled_at TEXT NOT NULL DEFAULT '');")?;
+        let mut has_reconciled_at = false;
+        {
+            let mut stmt = tx.prepare("PRAGMA table_info(ledger_reconciliations)")?;
+            let cols = stmt.query_map([], |r| r.get::<_, String>(1))?;
+            for col in cols {
+                if col? == "reconciled_at" {
+                    has_reconciled_at = true;
+                    break;
+                }
+            }
+        }
+        if !has_reconciled_at {
+            tx.execute(
+                "ALTER TABLE ledger_reconciliations ADD COLUMN reconciled_at TEXT NOT NULL DEFAULT ''",
+                [],
+            )?;
+        }
         tx.execute(
             "INSERT OR IGNORE INTO genesis VALUES(1, 1, ?1, ?2)",
             params![treasury.to_string(), starter.to_string()],
@@ -1053,6 +1195,103 @@ impl Store {
             .transpose()
     }
 
+    pub fn reconciliation_marker(&self) -> Result<Option<ReconciliationMarker>, StoreError> {
+        self.db
+            .query_row(
+                "SELECT reconciliation_id, scenario_digest, reconciled_at FROM ledger_reconciliations WHERE id=1",
+                [],
+                |r| {
+                    Ok(ReconciliationMarker {
+                        reconciliation_id: r.get(0)?,
+                        scenario_digest: r.get(1)?,
+                        reconciled_at: r.get(2)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(StoreError::from)
+    }
+
+    pub fn reconciliation_import(&self) -> Result<Option<GatewayReconciliationImport>, StoreError> {
+        Ok(self
+            .reconciliation_snapshot()?
+            .map(|snapshot| snapshot.to_import()))
+    }
+
+    /// Export a deterministic `GatewayReconciliationImport` payload matching
+    /// `mk_engine::regional::society::GatewayReconciliationImport`, inferring
+    /// the single bound `scenario_digest` from `embodiment_bindings` (or
+    /// `terrain_binding` when no citizens exist), and seal the legacy ledger.
+    pub fn export_reconciliation_import(
+        &mut self,
+        reconciliation_id: &str,
+    ) -> Result<GatewayReconciliationImport, StoreError> {
+        if !valid(reconciliation_id) {
+            return Err(StoreError::Domain(Error::Invalid));
+        }
+        if let Some(marker) = self.reconciliation_marker()? {
+            if marker.reconciliation_id == reconciliation_id {
+                return self
+                    .export_reconciliation_snapshot(reconciliation_id, &marker.scenario_digest)
+                    .map(|snapshot| snapshot.to_import());
+            }
+            return Err(StoreError::Conflict);
+        }
+
+        let scenario_digest = self.resolve_reconciliation_digest()?;
+        self.export_reconciliation_snapshot(reconciliation_id, &scenario_digest)
+            .map(|snapshot| snapshot.to_import())
+    }
+
+    /// Export a deterministic `GatewayReconciliationImport` payload for an
+    /// explicit `scenario_digest` and seal the legacy ledger.
+    pub fn export_reconciliation_import_with_digest(
+        &mut self,
+        reconciliation_id: &str,
+        scenario_digest: &str,
+    ) -> Result<GatewayReconciliationImport, StoreError> {
+        self.export_reconciliation_snapshot(reconciliation_id, scenario_digest)
+            .map(|snapshot| snapshot.to_import())
+    }
+
+    /// Seal the legacy prototype SQLite ledger as reconciled into `mk_engine::regional`
+    /// and return the persistent handoff marker (`reconciliation_id` + `reconciled_at`).
+    pub fn mark_reconciled(
+        &mut self,
+        reconciliation_id: &str,
+    ) -> Result<ReconciliationMarker, StoreError> {
+        self.export_reconciliation_import(reconciliation_id)?;
+        self.reconciliation_marker()?.ok_or(StoreError::Corrupt)
+    }
+
+    fn resolve_reconciliation_digest(&self) -> Result<String, StoreError> {
+        let mut digests = std::collections::BTreeSet::new();
+        {
+            let mut stmt = self
+                .db
+                .prepare("SELECT DISTINCT scenario_digest FROM embodiment_bindings")?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            for row in rows {
+                digests.insert(row?);
+            }
+        }
+        if digests.len() > 1 {
+            return Err(StoreError::Conflict);
+        }
+        if let Some(digest) = digests.into_iter().next() {
+            return Ok(digest);
+        }
+        if !self.world.citizens().is_empty() {
+            return Err(StoreError::Domain(Error::State));
+        }
+        self.db
+            .query_row("SELECT digest FROM terrain_binding WHERE id=1", [], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .ok_or(StoreError::Domain(Error::State))
+    }
+
     /// Export a canonical reconciliation snapshot and permanently lock this prototype store
     /// against further local economic mutations.
     pub fn export_reconciliation_snapshot(
@@ -1066,15 +1305,29 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some((existing_id, existing_digest, existing_json)) = tx
+        if let Some((existing_id, existing_digest, existing_json, existing_reconciled_at)) = tx
             .query_row(
-                "SELECT reconciliation_id, scenario_digest, snapshot_json FROM ledger_reconciliations WHERE id=1",
+                "SELECT reconciliation_id, scenario_digest, snapshot_json, reconciled_at FROM ledger_reconciliations WHERE id=1",
                 [],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                    ))
+                },
             )
             .optional()?
         {
             if existing_id == reconciliation_id && existing_digest == scenario_digest {
+                if existing_reconciled_at.is_empty() {
+                    let reconciled_at = current_utc_timestamp()?;
+                    tx.execute(
+                        "UPDATE ledger_reconciliations SET reconciled_at=?1 WHERE id=1",
+                        params![reconciled_at],
+                    )?;
+                }
                 let snapshot: GatewayReconciliationSnapshot = serde_json::from_str(&existing_json)?;
                 tx.commit()?;
                 return Ok(snapshot);
@@ -1176,9 +1429,10 @@ impl Store {
             discarded_synthetic_units: world.synthetic_inventory_total(),
         };
         let snapshot_json = serde_json::to_string(&snapshot)?;
+        let reconciled_at = current_utc_timestamp()?;
         tx.execute(
-            "INSERT INTO ledger_reconciliations(id, reconciliation_id, scenario_digest, snapshot_json) VALUES(1, ?1, ?2, ?3)",
-            params![reconciliation_id, scenario_digest, snapshot_json],
+            "INSERT INTO ledger_reconciliations(id, reconciliation_id, scenario_digest, snapshot_json, reconciled_at) VALUES(1, ?1, ?2, ?3, ?4)",
+            params![reconciliation_id, scenario_digest, snapshot_json, reconciled_at],
         )?;
         tx.commit()?;
         self.world = world;

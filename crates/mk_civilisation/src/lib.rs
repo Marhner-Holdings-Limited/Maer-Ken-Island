@@ -21,6 +21,7 @@ pub enum Account {
     Treasury,
     Citizen(String),
     Escrow(String),
+    Business(String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -44,6 +45,8 @@ pub struct World {
     owners: BTreeSet<String>,
     wallets: BTreeMap<String, u64>,
     jobs: BTreeMap<String, Job>,
+    businesses: BTreeMap<String, business::Business>,
+    governance: governance::Governance,
     journal: Vec<Entry>,
     physical: Physical,
 }
@@ -56,23 +59,13 @@ fn valid(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-impl World {
-    pub fn new(treasury: u64, starter: u64) -> Self {
-        Self {
-            initial_supply: treasury,
-            treasury,
-            starter,
-            owners: BTreeSet::new(),
-            wallets: BTreeMap::new(),
-            jobs: BTreeMap::new(),
-            journal: Vec::new(),
-            physical: Physical::new(),
-        }
-    }
+struct TerrainGenesis {
+    terrain: Arc<Terrain>,
+    spawn: Position,
+}
 
-    pub fn new_on_terrain(
-        treasury: u64,
-        starter: u64,
+impl TerrainGenesis {
+    fn validate(
         terrain: Arc<Terrain>,
         origin_row: usize,
         origin_col: usize,
@@ -117,16 +110,47 @@ impl World {
             x: u16::try_from(spawn_col).map_err(|_| Error::Invalid)?,
             y: u16::try_from(spawn_row).map_err(|_| Error::Invalid)?,
         };
-        Ok(Self {
+        Ok(Self { terrain, spawn })
+    }
+}
+
+impl World {
+    pub fn new(treasury: u64, starter: u64) -> Self {
+        Self::with_physical(treasury, starter, Physical::new())
+    }
+
+    pub fn new_on_terrain(
+        treasury: u64,
+        starter: u64,
+        terrain: Arc<Terrain>,
+        origin_row: usize,
+        origin_col: usize,
+    ) -> Result<Self, Error> {
+        let genesis = TerrainGenesis::validate(terrain, origin_row, origin_col)?;
+        Ok(Self::from_terrain_genesis(treasury, starter, &genesis))
+    }
+
+    fn from_terrain_genesis(treasury: u64, starter: u64, genesis: &TerrainGenesis) -> Self {
+        Self::with_physical(
+            treasury,
+            starter,
+            Physical::with_terrain(genesis.terrain.clone(), genesis.spawn),
+        )
+    }
+
+    fn with_physical(treasury: u64, starter: u64, physical: Physical) -> Self {
+        Self {
             initial_supply: treasury,
             treasury,
             starter,
             owners: BTreeSet::new(),
             wallets: BTreeMap::new(),
             jobs: BTreeMap::new(),
+            businesses: BTreeMap::new(),
+            governance: governance::Governance::default(),
             journal: Vec::new(),
-            physical: Physical::with_terrain(terrain, spawn),
-        })
+            physical,
+        }
     }
 
     pub fn has_authoritative_terrain(&self) -> bool {
@@ -171,17 +195,29 @@ impl World {
         }
         let source = self.balance(from).ok_or(Error::Unknown)?;
         let target = self.balance(to).ok_or(Error::Unknown)?;
-        if source < amount {
-            return Err(Error::Insufficient);
-        }
+        let tax = (u128::from(amount) * u128::from(self.governance.transfer_tax_basis_points)
+            / 10_000) as u64;
+        let remaining = source
+            .checked_sub(amount)
+            .and_then(|balance| balance.checked_sub(tax))
+            .ok_or(Error::Insufficient)?;
         let target = target.checked_add(amount).ok_or(Error::Invalid)?;
-        self.wallets.insert(from.into(), source - amount);
+        let treasury = self.treasury.checked_add(tax).ok_or(Error::Invalid)?;
+        self.wallets.insert(from.into(), remaining);
         self.wallets.insert(to.into(), target);
+        self.treasury = treasury;
         self.journal.push(Entry {
             debit: Account::Citizen(from.into()),
             credit: Account::Citizen(to.into()),
             amount,
         });
+        if tax != 0 {
+            self.journal.push(Entry {
+                debit: Account::Citizen(from.into()),
+                credit: Account::Treasury,
+                amount: tax,
+            });
+        }
         Ok(())
     }
 
@@ -259,12 +295,29 @@ impl World {
             .filter(|j| !j.settled)
             .map(|j| u128::from(j.reward))
             .sum();
-        u128::from(self.treasury) + wallets + escrow == u128::from(self.initial_supply)
+        let businesses: u128 = self
+            .businesses
+            .values()
+            .map(|b| u128::from(b.balance))
+            .sum();
+        u128::from(self.treasury) + wallets + escrow + businesses == u128::from(self.initial_supply)
     }
 }
 
+mod governance;
+pub use governance::{GovernanceView, TaxProposalView};
+
+mod business;
+pub use business::BusinessView;
+
 mod store;
-pub use store::{AgentAction, AgentView, Command, Store, StoreError};
+pub use store::{
+    export_reconciliation_payload, AgentAction, AgentView, Command, GatewayImportCitizenBalance,
+    GatewayImportJobContract, GatewayImportParcelClaim, GatewayReconciliationImport,
+    GatewayReconciliationSnapshot, PersistedEmbodimentBinding, ReconciledCitizenBalance,
+    ReconciledJobContract, ReconciledParcelClaim, ReconciliationMarker, Store, StoreError,
+    MK_TO_CENTS,
+};
 
 #[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
 pub struct JobView {
@@ -299,12 +352,20 @@ impl World {
     pub fn citizens(&self) -> Vec<String> {
         self.wallets.keys().cloned().collect()
     }
+
+    pub(crate) fn unsettled_jobs(&self) -> Vec<JobView> {
+        self.jobs
+            .iter()
+            .filter(|(_, job)| !job.settled)
+            .filter_map(|(id, _)| self.job(id))
+            .collect()
+    }
 }
 
 mod physical;
 use physical::Physical;
 pub use physical::{
-    Inventory, OfferStatus, OfferView, ParcelView, PhysicalView, Position, Resource,
+    Inventory, OfferStatus, OfferView, ParcelView, PhysicalView, Position, PublicCell, Resource,
 };
 
 mod terrain_bridge;
