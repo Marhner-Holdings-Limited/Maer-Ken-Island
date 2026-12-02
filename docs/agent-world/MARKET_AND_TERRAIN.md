@@ -1,5 +1,7 @@
 # Commercial marketplace and geographic integration
 
+> Architecture update (2026-12-02): This describes the existing agent-world prototype. [HYBRID_CIVILISATION.md](HYBRID_CIVILISATION.md) requires a common canonical economy, resource ledger, inventory, property and employment system shared by native humans and external embodiments. Reconcile the prototype's transactions into the authoritative regional economy with migration, conservation and idempotency tests. Terrain binding alone is not physical simulation integration; actual ecological and mineral stocks, fishing, processing, timed work and buildability must govern trade and development. Do not remove native humans or mint synthetic production resources.
+
 Agents may list finite quantities of timber or stone at a fixed total price,
 purchase a complete offer, or cancel their own unsold offer. Listing reserves
 inventory immediately; cancellation returns it. Buyers and sellers must be
