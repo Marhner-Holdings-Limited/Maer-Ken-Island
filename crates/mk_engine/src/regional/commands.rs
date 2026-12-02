@@ -11,6 +11,11 @@
 use serde::{Deserialize, Serialize};
 
 use super::create_human::{CreateHumanError, IslandCreateHuman};
+use super::embodiment::{
+    AdmitExternalAccountRequest, AdmittedEmbodiment, EmbodimentError, EmbodimentLifecycleOutcome,
+    ExternalAccountLifecycleCommand, ExternalIntentionCommand, IntentionQueuedOutcome,
+    ParentingConsentCommand, ParentingConsentOutcome,
+};
 use super::interventions::{IslandApplied, IslandInterventionError};
 
 /// Something asked of the island from outside.
@@ -31,6 +36,41 @@ pub enum IslandCommand {
     Intervention(Box<mk_interventions::InterventionAction>),
     /// Change how the island is being run, without changing the world.
     Control(ControlCommand),
+    /// Admit an external account with its own newly created biological inhabitant.
+    AdmitExternalAccount(Box<AdmitExternalAccountRequest>),
+    /// Record or withdraw a simulated adult inhabitant's consent to parent/host a minor entrant.
+    SetParentingConsent(ParentingConsentCommand),
+    /// Disconnect, reconnect, or revoke an external account's embodiment.
+    ExternalAccountLifecycle(ExternalAccountLifecycleCommand),
+    /// Submit a structured in-world intention for an active external embodiment.
+    ExternalIntention(ExternalIntentionCommand),
+    /// Enable the island's coastal fish stock for timed fishing and 6-hourly regeneration.
+    EnableCoastalFishery {
+        resilience: super::industry::fishery::Resilience,
+        carrying_capacity_t: f64,
+    },
+    /// Start a timed in-world action for an autonomous native inhabitant.
+    NativeTimedAction(super::actions::NativeTimedActionCommand),
+    /// Start a timed in-world action for an authenticated external embodiment.
+    ExternalTimedAction(super::actions::ExternalTimedActionCommand),
+    /// Execute a shared society action (trade, job contract, land parcel, enterprise)
+    /// for an autonomous native inhabitant.
+    NativeSocietyAction(super::society::NativeSocietyCommand),
+    /// Execute a shared society action for an authenticated external embodiment.
+    ExternalSocietyAction(super::society::ExternalSocietyCommand),
+    /// Atomically reconcile gateway citizen balances, open jobs, and land parcels
+    /// into the canonical island economy.
+    ReconcileGatewayLedger(Box<super::society::GatewayReconciliationImport>),
+    /// Run fortnightly payroll across all staffed enterprises immediately.
+    RunEnterprisePayroll,
+    /// Execute a canonical adult courtship, consent, or intimacy command (Hybrid Gate 5).
+    SocialLifecycle(super::social_lifecycle::SocialLifecycleCommand),
+    /// Execute a social lifecycle command for an autonomous native inhabitant.
+    NativeSocialLifecycle(super::social_lifecycle::NativeSocialLifecycleCommand),
+    /// Execute a social lifecycle command for an authenticated external embodiment.
+    ExternalSocialLifecycle(super::social_lifecycle::ExternalSocialLifecycleCommand),
+    /// Settle a frozen deceased estate hold to living spouse/offspring heirs or common estate.
+    SettleDeceasedEstate { deceased_id: String },
 }
 
 /// Running the island, as against changing it.
@@ -69,6 +109,14 @@ pub enum CommandError {
         expected_at_least: u64,
         received: u64,
     },
+    /// An external embodiment command failed validation or lifecycle rules.
+    Embodiment(EmbodimentError),
+    /// A shared timed action failed validation or world-state constraints.
+    TimedAction(super::actions::TimedActionError),
+    /// A shared society or gateway reconciliation operation failed.
+    Society(super::society::SocietyError),
+    /// A social lifecycle, consent, or estate settlement command failed.
+    SocialLifecycle(super::social_lifecycle::SocialLifecycleError),
 }
 
 impl std::fmt::Display for CommandError {
@@ -87,6 +135,10 @@ impl std::fmt::Display for CommandError {
                 f,
                 "replay command sequence {received} at tick {tick} is below the next sequence {expected_at_least}"
             ),
+            Self::Embodiment(e) => write!(f, "{e}"),
+            Self::TimedAction(e) => write!(f, "{e}"),
+            Self::Society(e) => write!(f, "{e}"),
+            Self::SocialLifecycle(e) => write!(f, "{e}"),
         }
     }
 }
@@ -102,4 +154,17 @@ pub enum Applied {
     Intervened(IslandApplied),
     /// A control command: recorded, and nothing in the world moved.
     Noted,
+    ExternalAdmitted(AdmittedEmbodiment),
+    ParentingConsentUpdated(ParentingConsentOutcome),
+    ExternalLifecycleUpdated(EmbodimentLifecycleOutcome),
+    ExternalIntentionQueued(IntentionQueuedOutcome),
+    CoastalFisheryEnabled,
+    TimedActionStarted(super::actions::TimedActionStarted),
+    SocietyApplied(super::society::SocietyActionOutcome),
+    GatewayReconciled(super::society::ReconciliationReport),
+    PayrollRun {
+        payslips: usize,
+    },
+    SocialLifecycleUpdated(super::social_lifecycle::SocialLifecycleOutcome),
+    DeceasedEstateSettled(super::social_lifecycle::EstateSettlementOutcome),
 }

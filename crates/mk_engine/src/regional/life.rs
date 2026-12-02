@@ -40,8 +40,8 @@ use super::household_water::{
 };
 use super::human_store::{open_run, HumanStore, HumanStoreError, RunId};
 use super::humans::{
-    bootstrap_regional_humans, settle_in_town, step_regional_humans, HumanEstatePositions,
-    Newcomer, RegionalHumanContext, RegionalHumanError,
+    bootstrap_regional_humans, settle_in_town, HumanEstatePositions, Newcomer,
+    RegionalHumanContext, RegionalHumanError,
 };
 use super::hydrology::discharge_m3_s;
 use super::industry::chain::{ChainModels, IndustryChain};
@@ -76,7 +76,7 @@ use crate::topology::GridTopology;
 /// sleeps depends on whether they are in a house they can darken (D23), and
 /// expenditure has to follow it.
 const ASLEEP_ACTIVITY: &str = "sleeping";
-const AWAKE_AT_HOME_ACTIVITY: &str = "sitting_quietly";
+pub(super) const AWAKE_AT_HOME_ACTIVITY: &str = "sitting_quietly";
 /// The Compendium activity a forager works at (R3).
 const FORAGING_ACTIVITY: &str = "foraging_with_pack";
 
@@ -151,7 +151,7 @@ fn mother_of(human: &crate::humans::HumanBeing) -> Option<String> {
 }
 
 /// Share of the body's water loss that is excretion to the soil.
-const EXCRETION_TO_SOIL_FRACTION: f64 = 0.6;
+pub(super) const EXCRETION_TO_SOIL_FRACTION: f64 = 0.6;
 
 #[derive(Debug)]
 pub enum IslandLifeError {
@@ -182,6 +182,14 @@ pub enum IslandLifeError {
     FoodTimber(super::industry::food_timber_estate::EstateError),
     /// A required reference pack entry was missing.
     MissingReference(String),
+    /// An external embodiment binding or snapshot invariant failed.
+    Embodiment(super::embodiment::EmbodimentError),
+    /// A shared timed action or snapshot invariant failed.
+    TimedAction(super::actions::TimedActionError),
+    /// A shared society ledger or snapshot invariant failed.
+    Society(super::society::SocietyError),
+    /// A social lifecycle, consent, or estate settlement invariant failed.
+    SocialLifecycle(super::social_lifecycle::SocialLifecycleError),
 }
 
 impl std::fmt::Display for IslandLifeError {
@@ -403,6 +411,18 @@ pub struct IslandLifeSnapshot {
     /// Opt-in D3 diurnal sea/land breeze and katabatic wind configuration.
     #[serde(default)]
     pub diurnal_wind: Option<super::weather::DiurnalWindConfig>,
+    /// External cognition-provider embodiment bindings (Hybrid Gate 2).
+    #[serde(default)]
+    pub embodiments: super::embodiment::EmbodimentRegistry,
+    /// Shared timed actions, vessels, and coastal fishery (Hybrid Gate 3).
+    #[serde(default)]
+    pub actions: super::actions::TimedActionState,
+    /// Shared society ledger, contracts, parcels, and enterprises (Hybrid Gate 4).
+    #[serde(default)]
+    pub society: super::society::SocietyState,
+    /// Shared adult courtship, consent, lineage & estate settlement (Hybrid Gate 5).
+    #[serde(default)]
+    pub social_lifecycle: super::social_lifecycle::SocialLifecycleState,
 }
 
 pub struct IslandLife {
@@ -430,10 +450,10 @@ pub struct IslandLife {
     pub shortfalls: Shortfalls,
     /// Carbon each founder has respired since their last meal (kg), which is
     /// what the next meal has to put back.
-    respired_since_meal: BTreeMap<String, f64>,
+    pub(super) respired_since_meal: BTreeMap<String, f64>,
     /// Water each founder has lost since their last drink (kg), which is
     /// what the next drink has to put back.
-    lost_since_drink: BTreeMap<String, f64>,
+    pub(super) lost_since_drink: BTreeMap<String, f64>,
     /// The tree each founder is felling and how long they have worked at
     /// it: felling a stem takes the felling pack's time, across as many
     /// steps as that is, and a founder who stops comes back to the same
@@ -455,13 +475,13 @@ pub struct IslandLife {
     hauling: BTreeMap<String, HaulJob>,
     /// Energy (kcal) each founder's labour has cost since their respiration
     /// was last charged, above what the same time awake at home costs.
-    labour_kcal: BTreeMap<String, f64>,
+    pub(super) labour_kcal: BTreeMap<String, f64>,
     /// What every person has learnt by doing (R11): each task they have
     /// done, how much, and when they last did it.
     pub skills: Skills,
     /// Every living person's genome and trained body (R12, R13).
     pub physiques: super::physique::Physiques,
-    physique_models: super::physique::PhysiqueModels,
+    pub(super) physique_models: super::physique::PhysiqueModels,
     /// Each person's own mind about work (R14).
     pub wills: super::choice::Wills,
     /// Water each founder has drunk since the island began (kg): the record
@@ -473,9 +493,9 @@ pub struct IslandLife {
     /// at whichever state happened to be current at the end of it.
     sleep_seconds: BTreeMap<String, (f64, f64)>,
     pub scheduler: IslandScheduler,
-    labour: LabourTable,
+    pub(super) labour: LabourTable,
     /// How fast people learn a task and forget it (R11).
-    learning: LearningRates,
+    pub(super) learning: LearningRates,
     /// The world's keyed streams. Readable because creating a person in the
     /// world draws from them (`create_human`), and a creation keyed on
     /// anything else would not replay.
@@ -518,6 +538,14 @@ pub struct IslandLife {
     pub household_water: Option<HouseholdWater>,
     /// Who is walking to water, or home with it (realism programme R1b).
     pub water_trips: BTreeMap<String, WaterTrip>,
+    /// External cognition-provider embodiment bindings (Hybrid Gate 2).
+    pub embodiments: super::embodiment::EmbodimentRegistry,
+    /// Shared timed actions, vessels, and coastal fishery (Hybrid Gate 3).
+    pub actions: super::actions::TimedActionState,
+    /// Shared society ledger, contracts, parcels, and enterprises (Hybrid Gate 4).
+    pub society: super::society::SocietyState,
+    /// Shared adult courtship, consent, lineage & estate settlement (Hybrid Gate 5).
+    pub social_lifecycle: super::social_lifecycle::SocialLifecycleState,
     /// The house's log burner with its wetback (realism programme R4, D59).
     pub wood_burner: Option<WoodBurner>,
     /// Who is out gathering their next meal (realism programme R3).
@@ -777,9 +805,12 @@ impl IslandLife {
             scenario.seed,
         )
         .map_err(IslandLifeError::Vegetation)?;
-        let (humans, positions) =
+        let (humans, positions) = if scenario.founders_enabled {
             bootstrap_regional_humans(&placed.property, &placed.layout, &domain)
-                .map_err(IslandLifeError::Human)?;
+                .map_err(IslandLifeError::Human)?
+        } else {
+            (HumanSystem::new(), HumanEstatePositions::default())
+        };
         let estate = placed
             .property
             .properties
@@ -874,6 +905,10 @@ impl IslandLife {
             water_cell,
             household_water: None,
             water_trips: BTreeMap::new(),
+            embodiments: super::embodiment::EmbodimentRegistry::default(),
+            actions: super::actions::TimedActionState::default(),
+            society: super::society::SocietyState::default(),
+            social_lifecycle: super::social_lifecycle::SocialLifecycleState::default(),
             wood_burner: None,
             foraging: BTreeMap::new(),
             industry: None,
@@ -930,12 +965,16 @@ impl IslandLife {
         life.install_industry()?;
         // Saved before the island kept money, or newly built.
         life.install_economy()?;
+        let needs_physique_migration = life.physiques.genomes.is_empty();
+        let townsfolk_before = life.townsfolk.len();
         // Saved before the island had a town, or newly built.
         life.install_town()?;
-        // Admit everyone after founding the town, including its initial
-        // residents. Otherwise a fresh snapshot lacks their physiques and
-        // restoring it silently changes the state digest.
-        life.admit_physiques();
+        // Admit everyone only when migrating a pre-physique snapshot or when
+        // `install_town()` just founded a town on a legacy snapshot; modern
+        // snapshots must restore losslessly without mutating `state_digest()`.
+        if needs_physique_migration || life.townsfolk.len() > townsfolk_before {
+            life.admit_physiques();
+        }
         if life.ecology.soil.is_none() {
             life.install_soil()?;
         }
@@ -998,6 +1037,10 @@ impl IslandLife {
             water_cell: self.water_cell,
             household_water: self.household_water.clone(),
             water_trips: self.water_trips.clone(),
+            embodiments: self.embodiments.clone(),
+            actions: self.actions.clone(),
+            society: self.society.clone(),
+            social_lifecycle: self.social_lifecycle.clone(),
             wood_burner: self.wood_burner.clone(),
             foraging: self.foraging.clone(),
             industry: self.industry.clone(),
@@ -1128,8 +1171,30 @@ impl IslandLife {
                 timber::HaulMethod::OnFoot => {}
             }
         }
+        snapshot
+            .embodiments
+            .validate_against_humans(&snapshot.humans)
+            .map_err(IslandLifeError::Embodiment)?;
         let domain = IslandDomain::from_profile(snapshot.scenario.profile.clone())
             .map_err(IslandLifeError::Domain)?;
+        snapshot
+            .actions
+            .validate(&snapshot.humans, &domain, &snapshot.physical.geophysics)
+            .map_err(IslandLifeError::TimedAction)?;
+        snapshot
+            .society
+            .validate(
+                &snapshot.humans,
+                &materials,
+                snapshot.money.as_ref(),
+                &domain,
+                &snapshot.physical.geophysics,
+            )
+            .map_err(IslandLifeError::Society)?;
+        snapshot
+            .social_lifecycle
+            .validate_against_humans(&snapshot.humans)
+            .map_err(IslandLifeError::SocialLifecycle)?;
         let topology = GridTopology::regional(&domain, DomainLevel::Medium);
         let labour = LabourTable::load_default().map_err(IslandLifeError::Labour)?;
         let learning =
@@ -1188,6 +1253,10 @@ impl IslandLife {
             water_cell: snapshot.water_cell,
             household_water: snapshot.household_water,
             water_trips: snapshot.water_trips,
+            embodiments: snapshot.embodiments,
+            actions: snapshot.actions,
+            society: snapshot.society,
+            social_lifecycle: snapshot.social_lifecycle,
             wood_burner: snapshot.wood_burner,
             foraging: snapshot.foraging,
             industry: snapshot.industry,
@@ -1224,12 +1293,16 @@ impl IslandLife {
         life.install_industry()?;
         // Saved before the island kept money, or newly built.
         life.install_economy()?;
+        let needs_physique_migration = life.physiques.genomes.is_empty();
+        let townsfolk_before = life.townsfolk.len();
         // Saved before the island had a town, or newly built.
         life.install_town()?;
-        // Admit everyone after founding the town, including its initial
-        // residents. Otherwise a fresh snapshot lacks their physiques and
-        // restoring it silently changes the state digest.
-        life.admit_physiques();
+        // Admit everyone only when migrating a pre-physique snapshot or when
+        // `install_town()` just founded a town on a legacy snapshot; modern
+        // snapshots must restore losslessly without mutating `state_digest()`.
+        if needs_physique_migration || life.townsfolk.len() > townsfolk_before {
+            life.admit_physiques();
+        }
         if life.ecology.soil.is_none() {
             // Saved before the island had soil carbon.
             life.install_soil()?;
@@ -1321,6 +1394,10 @@ impl IslandLife {
     /// This run's records, if any are being kept.
     pub fn human_store(&self) -> Option<&HumanStore> {
         self.human_store.as_ref()
+    }
+
+    pub(super) fn human_store_mut(&mut self) -> Option<&mut HumanStore> {
+        self.human_store.as_mut()
     }
 
     /// Identifies the scenario this island is running, so two runs of the
@@ -1471,6 +1548,7 @@ impl IslandLife {
         self.skills.0.remove(id);
         self.physiques.forget(id);
         self.wills.0.remove(id);
+        self.actions.cancel_for(id);
     }
 
     /// Every living human of the founders' household (everyone but the
@@ -1689,6 +1767,7 @@ impl IslandLife {
             .registry
             .iter()
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
+            .filter(|h| !self.actions.has_active(h.agent_id()))
             .map(|h| h.agent_id().to_string())
             .collect();
         ids.sort();
@@ -2135,7 +2214,7 @@ impl IslandLife {
     /// The climb (m) walking straight from `from` to `to` over the ground:
     /// the estate patch's terrain where the walk crosses it, the medium
     /// grid's elsewhere, sampled every patch cell (§1c routes).
-    fn climb_m(&self, from: (f64, f64), to: (f64, f64)) -> f64 {
+    pub(super) fn climb_m(&self, from: (f64, f64), to: (f64, f64)) -> f64 {
         let layout = &self.placed.layout;
         let elevation = &self.physical.geophysics.elevation_m;
         let medium_m = self.domain.cell_size_m(DomainLevel::Medium);
@@ -2583,8 +2662,8 @@ impl IslandLife {
             .registry
             .iter()
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
-            .filter(|h| crate::humans::lifecycle::is_eating(h.economy_action.kind))
             .filter(|h| !self.foraging.contains_key(h.agent_id()))
+            .filter(|h| crate::humans::lifecycle::is_eating(h.economy_action.kind))
             .filter_map(|h| {
                 let owed = self.respired_since_meal.get(h.agent_id()).copied()?;
                 (owed > 0.0).then(|| (h.agent_id().to_string(), owed))
@@ -3277,7 +3356,7 @@ impl IslandLife {
 
     /// Whether a medium cell is home: one of the four cells the estate's
     /// patch covers.
-    fn at_home(&self, cell: (usize, usize)) -> bool {
+    pub(super) fn at_home(&self, cell: (usize, usize)) -> bool {
         let (row, col) = self.placed.location;
         (row..=row + 1).contains(&cell.0) && (col..=col + 1).contains(&cell.1)
     }
@@ -3475,6 +3554,9 @@ impl IslandLife {
     /// their staff at the industry's ordinary hourly rate (Stats NZ QES).
     /// An island whose river has no town-sized plant has no town yet.
     fn install_town(&mut self) -> Result<(), IslandLifeError> {
+        if !self.scenario.founders_enabled {
+            return Ok(());
+        }
         let Some(money) = self.money.as_ref() else {
             return Ok(());
         };
@@ -3587,7 +3669,14 @@ impl IslandLife {
             .humans
             .registry
             .iter()
-            .filter(|h| self.townsfolk.contains(h.agent_id()))
+            .filter(|h| {
+                self.townsfolk.contains(h.agent_id())
+                    || (!self.actions.has_active(h.agent_id())
+                        && matches!(
+                            self.embodiments.cognition_provider(h.agent_id()),
+                            super::embodiment::CognitionProvider::External { .. }
+                        ))
+            })
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
             .filter(|h| !h.circadian.asleep)
             .filter(|h| (h.position.row, h.position.col) == (cell.0 as i32, cell.1 as i32))
@@ -3894,12 +3983,43 @@ impl IslandLife {
                 }
             }
         }
-        if let (Some(estate), Some(models)) =
-            (self.food_timber.as_mut(), self.enterprise_models.as_ref())
-        {
-            estate
-                .step(models, dt_s, 0.0)
-                .map_err(IslandLifeError::FoodTimber)?;
+        if self.food_timber.is_some() && self.enterprise_models.is_some() {
+            let soil_modifier = self
+                .soil_nutrients
+                .as_ref()
+                .and_then(|nutrients| {
+                    let cols = self.domain.cols(DomainLevel::Medium);
+                    let cell = self.placed.location.0 * cols + self.placed.location.1;
+                    self.ecology
+                        .soil
+                        .as_ref()
+                        .filter(|soil| {
+                            cell < soil.pools.len()
+                                && nutrients.reference_soc_kgc_m2.len() == soil.pools.len()
+                        })
+                        .map(|soil| nutrients.npp_nutrient_modifier(soil, cell))
+                })
+                .unwrap_or(1.0);
+            let mut step_result: Result<(), IslandLifeError> = Ok(());
+            self.audited(|life, ledger| {
+                let (Some(estate), Some(models)) =
+                    (life.food_timber.as_mut(), life.enterprise_models.as_ref())
+                else {
+                    return;
+                };
+                if let Err(err) = estate.step_and_settle(
+                    models,
+                    dt_s,
+                    0.0,
+                    soil_modifier,
+                    &mut life.materials,
+                    ledger,
+                    None,
+                ) {
+                    step_result = Err(IslandLifeError::FoodTimber(err));
+                }
+            })?;
+            step_result?;
         }
         Ok(())
     }
@@ -3946,6 +4066,7 @@ impl IslandLife {
             .registry
             .iter()
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
+            .filter(|h| !self.actions.has_active(h.agent_id()))
             .filter(|h| h.economy_action.kind == crate::humans::ActionKind::Mine)
             .filter_map(|h| {
                 let at = self
@@ -4181,6 +4302,7 @@ impl IslandLife {
             .registry
             .iter()
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
+            .filter(|h| !self.actions.has_active(h.agent_id()))
             .filter(|h| h.economy_action.kind == crate::humans::ActionKind::Build)
             .filter(|h| {
                 matches!(
@@ -4441,7 +4563,7 @@ impl IslandLife {
 
     /// The medium-grid cell a person stands on; the food cell for anyone
     /// the registry does not know.
-    fn standing_cell(&self, id: &str, rows: usize, cols: usize) -> (usize, usize) {
+    pub(super) fn standing_cell(&self, id: &str, rows: usize, cols: usize) -> (usize, usize) {
         self.humans
             .registry
             .get_human(id)
@@ -4462,6 +4584,7 @@ impl IslandLife {
             self.soil_nutrients.as_ref(),
         );
         self.vegetation.step(&self.ecology, dt_ecology);
+        self.regenerate_coastal_fishery(dt_ecology as f64)?;
         Ok(())
     }
 
@@ -4498,6 +4621,10 @@ impl IslandLife {
         })?;
         for id in &dead {
             self.positions.0.remove(id);
+            self.embodiments.mark_deceased(id, self.tick);
+            self.actions.cancel_for(id);
+            self.society
+                .freeze_estate_on_death(id, self.tick, self.money.as_ref());
         }
         Ok(())
     }
@@ -4648,6 +4775,82 @@ impl IslandLife {
         }
     }
 
+    /// Deterministic parental caregiving for minors placed with consenting
+    /// guardians: keeps dependents co-located with a living guardian and
+    /// stabilizes critical hydration/nutrition needs when co-located with an
+    /// able guardian. No-op when `self.embodiments.is_empty()`.
+    fn apply_guardian_caregiving(&mut self) {
+        if self.embodiments.is_empty() {
+            return;
+        }
+        let mut updates: Vec<(
+            String,
+            crate::humans::GridPosition,
+            Option<super::humans::EstatePosition>,
+            bool,
+        )> = Vec::new();
+        for binding in self.embodiments.by_account.values() {
+            if binding.guardian_parent_ids.is_empty() {
+                continue;
+            }
+            let Some(child) = self.humans.registry.get_human(&binding.inhabitant_id) else {
+                continue;
+            };
+            if !matches!(child.profile.status, mk_core::human::HumanStatus::Alive)
+                || child.development.age_years >= super::embodiment::MINIMUM_ADULT_CONSENT_AGE_YEARS
+            {
+                continue;
+            }
+            let Some(guardian) = binding
+                .guardian_parent_ids
+                .iter()
+                .filter_map(|pid| self.humans.registry.get_human(pid))
+                .find(|p| matches!(p.profile.status, mk_core::human::HumanStatus::Alive))
+            else {
+                continue;
+            };
+            let dist = (child.position.row - guardian.position.row).abs()
+                + (child.position.col - guardian.position.col).abs();
+            let guardian_able = guardian.needs.thirst < 0.85 && guardian.needs.hunger < 0.85;
+            let follow = child.development.age_years < DEPENDENT_AGE_YEARS;
+            let guardian_estate = self.positions.0.get(guardian.agent_id()).copied();
+            if follow || (dist <= 1 && guardian_able) {
+                updates.push((
+                    binding.inhabitant_id.clone(),
+                    guardian.position,
+                    guardian_estate,
+                    dist <= 1 && guardian_able,
+                ));
+            }
+        }
+        for (child_id, guardian_grid, guardian_estate, stabilize_needs) in updates {
+            let follow_child = self
+                .humans
+                .registry
+                .get_human(&child_id)
+                .is_some_and(|c| c.development.age_years < DEPENDENT_AGE_YEARS);
+            if follow_child {
+                if let Some(child) = self.humans.registry.get_human_mut(&child_id) {
+                    child.set_runtime_position(guardian_grid);
+                }
+                match guardian_estate {
+                    Some(at) => {
+                        self.positions.0.insert(child_id.clone(), at);
+                    }
+                    None => {
+                        self.positions.0.remove(&child_id);
+                    }
+                }
+            }
+            if stabilize_needs {
+                if let Some(child) = self.humans.registry.get_human_mut(&child_id) {
+                    child.needs.thirst = child.needs.thirst.min(0.35);
+                    child.needs.hunger = child.needs.hunger.min(0.35);
+                }
+            }
+        }
+    }
+
     /// Advance by `seconds` of simulated time in human substeps; a
     /// remainder shorter than a substep is carried to the next call.
     pub fn advance(&mut self, seconds: u64) -> Result<(), IslandLifeError> {
@@ -4669,7 +4872,9 @@ impl IslandLife {
                     domain: &self.domain,
                     solar_kw: 0.0,
                 };
-                step_regional_humans(
+                let embodiments = &self.embodiments;
+                let actions = &self.actions;
+                super::humans::step_regional_humans_with_decisions(
                     &mut self.humans,
                     &mut self.positions,
                     &mut self.economy,
@@ -4678,12 +4883,29 @@ impl IslandLife {
                     self.tick,
                     human_s,
                     &self.rng,
+                    |human, obs, tick| {
+                        actions
+                            .decision_override(human)
+                            .or_else(|| embodiments.decision_for(human, obs, tick))
+                    },
                 );
+            }
+            if !self.embodiments.is_empty() {
+                let alive_bound_ids: std::collections::BTreeSet<String> = self
+                    .humans
+                    .registry
+                    .iter()
+                    .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
+                    .map(|h| h.agent_id().to_string())
+                    .collect();
+                self.embodiments
+                    .consume_executed_intentions(self.tick, &alive_bound_ids);
             }
             let humans_done = std::time::Instant::now();
             self.timings.humans += humans_done - started;
             self.bury_the_dead()?;
             self.keep_children_with_mothers();
+            self.apply_guardian_caregiving();
             self.adopt_newborns();
             self.admit_physiques();
             self.timings.households += humans_done.elapsed();
@@ -4717,6 +4939,7 @@ impl IslandLife {
                         || self.skills.0.contains_key(human.agent_id())
                         || self.wills.0.contains_key(human.agent_id())
                         || self.physiques.fitness.contains_key(human.agent_id())
+                        || self.actions.has_active(human.agent_id())
                     {
                         forget.push(human.agent_id().to_string());
                     }
@@ -4752,10 +4975,12 @@ impl IslandLife {
                 self.skills.0.remove(&id);
                 self.physiques.forget(&id);
                 self.wills.0.remove(&id);
+                self.actions.cancel_for(&id);
             }
             self.work(human_s as f64)?;
             self.mine(human_s as f64)?;
             self.build(human_s as f64)?;
+            self.step_timed_actions(human_s as f64)?;
             self.household_water_step(human_s as f64)?;
             self.wood_burner_step(human_s as f64)?;
             self.close_physique_days();
@@ -4897,6 +5122,18 @@ impl IslandLife {
         }
         if let Some(diurnal_wind) = &self.diurnal_wind {
             h.update(canonical(diurnal_wind).as_bytes());
+        }
+        if !self.embodiments.is_empty() {
+            h.update(canonical(&self.embodiments).as_bytes());
+        }
+        if !self.actions.is_empty() {
+            h.update(canonical(&self.actions).as_bytes());
+        }
+        if !self.society.is_empty() {
+            h.update(canonical(&self.society).as_bytes());
+        }
+        if !self.social_lifecycle.is_empty() {
+            h.update(canonical(&self.social_lifecycle).as_bytes());
         }
         h.update(canonical(&self.sleep_seconds).as_bytes());
         h.update(&self.sim_time_s.to_le_bytes());

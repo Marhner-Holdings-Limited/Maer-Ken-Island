@@ -38,6 +38,8 @@ pub enum ControlAuth {
 pub enum ReadAuth {
     /// Anyone who can reach the server may read it.
     Open,
+    /// Reads are restricted to loopback connections.
+    LoopbackOnly,
     /// Reads need `Authorization: Bearer <token>`.
     BearerToken(String),
 }
@@ -67,6 +69,7 @@ impl ReadAuth {
     pub fn permits(&self, header: Option<&str>, control: &ControlAuth) -> bool {
         match self {
             ReadAuth::Open => true,
+            ReadAuth::LoopbackOnly => !matches!(control, ControlAuth::Disabled),
             ReadAuth::BearerToken(expected) => match bearer(header) {
                 None => false,
                 Some(given) => {
@@ -84,6 +87,7 @@ impl ReadAuth {
     pub fn describe(&self) -> &'static str {
         match self {
             ReadAuth::Open => "reading is open to anyone who can reach this server",
+            ReadAuth::LoopbackOnly => "reading is restricted to loopback connections",
             ReadAuth::BearerToken(_) => "reading needs the read token",
         }
     }
@@ -144,6 +148,254 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
         return false;
     }
     a.iter().zip(b).fold(0u8, |diff, (x, y)| diff | (x ^ y)) == 0
+}
+
+/// Errors returned when a server bind configuration violates off-host
+/// authentication or TLS proxy invariants (`PORT-01`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PublicBindAuthError {
+    InsecureReadAuth(&'static str),
+    MissingControlToken,
+    TlsProxyRequired,
+}
+
+impl std::fmt::Display for PublicBindAuthError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InsecureReadAuth(reason) => write!(f, "insecure read auth: {reason}"),
+            Self::MissingControlToken => {
+                write!(
+                    f,
+                    "a non-empty control token is required on non-loopback binds"
+                )
+            }
+            Self::TlsProxyRequired => write!(
+                f,
+                "non-loopback binds must run behind a TLS-terminating reverse proxy"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for PublicBindAuthError {}
+
+/// Fail closed when a non-loopback bind attempts to serve without explicit
+/// bearer read auth, a control token, and reverse-proxy TLS termination (`PORT-01`).
+pub fn validate_public_bind_auth(
+    bind: std::net::SocketAddr,
+    read_auth: &ReadAuth,
+    control_token: Option<&str>,
+    behind_tls_proxy: bool,
+) -> Result<(), PublicBindAuthError> {
+    if let ReadAuth::BearerToken(token) = read_auth {
+        if token.trim().is_empty() {
+            return Err(PublicBindAuthError::InsecureReadAuth(
+                "read bearer token must not be empty",
+            ));
+        }
+    }
+
+    if bind.ip().is_loopback() {
+        return Ok(());
+    }
+
+    match read_auth {
+        ReadAuth::Open => {
+            return Err(PublicBindAuthError::InsecureReadAuth(
+                "ReadAuth::Open is forbidden on non-loopback binds",
+            ));
+        }
+        ReadAuth::LoopbackOnly => {
+            return Err(PublicBindAuthError::InsecureReadAuth(
+                "ReadAuth::LoopbackOnly is forbidden on non-loopback binds",
+            ));
+        }
+        ReadAuth::BearerToken(_) => {}
+    }
+
+    if !control_token.is_some_and(|token| !token.trim().is_empty()) {
+        return Err(PublicBindAuthError::MissingControlToken);
+    }
+
+    if !behind_tls_proxy {
+        return Err(PublicBindAuthError::TlsProxyRequired);
+    }
+
+    Ok(())
+}
+
+/// Errors returned when constructing or executing a moderation action.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModerationError {
+    InvalidAuditId,
+    InvalidOperatorId,
+    InvalidAccountId,
+    EmptyReason,
+}
+
+impl std::fmt::Display for ModerationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidAuditId => write!(f, "moderation audit_id must not be empty"),
+            Self::InvalidOperatorId => write!(f, "moderation operator_id must not be empty"),
+            Self::InvalidAccountId => {
+                write!(
+                    f,
+                    "moderation account_id must be 1..=128 ASCII alphanumeric, '-' or '_' characters"
+                )
+            }
+            Self::EmptyReason => write!(f, "moderation reason must not be empty"),
+        }
+    }
+}
+
+impl std::error::Error for ModerationError {}
+
+/// Operator moderation actions targeting an external controller (`PORT-06`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ModerationAction {
+    /// Detach or permanently revoke an external account while leaving the living
+    /// biological inhabitant intact under [`DisconnectFallbackPolicy::SafeSurvival`].
+    SuspendExternalAccount {
+        account_id: String,
+        reason: String,
+        revoke: bool,
+    },
+}
+
+/// Auditable record emitted when an operator suspends or revokes an external
+/// account without harming or removing its canonical biological body (`PORT-06`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ModerationAuditEntry {
+    pub audit_id: String,
+    pub tick: u64,
+    pub operator_id: String,
+    pub action: ModerationAction,
+    pub resulting_command: mk_engine::regional::embodiment::ExternalAccountLifecycleCommand,
+    pub fallback_policy: mk_engine::regional::embodiment::DisconnectFallbackPolicy,
+    pub preserves_biological_body: bool,
+}
+
+impl ModerationAction {
+    /// Convert a moderation action into its canonical lifecycle command and
+    /// secret-scrubbed [`ModerationAuditEntry`].
+    pub fn execute(
+        &self,
+        audit_id: impl Into<String>,
+        tick: u64,
+        operator_id: impl Into<String>,
+    ) -> Result<
+        (
+            mk_engine::regional::embodiment::ExternalAccountLifecycleCommand,
+            ModerationAuditEntry,
+        ),
+        ModerationError,
+    > {
+        use mk_engine::regional::embodiment::{
+            valid_identifier, DisconnectFallbackPolicy, ExternalAccountLifecycleCommand,
+        };
+
+        let audit_id = audit_id.into();
+        if audit_id.trim().is_empty() {
+            return Err(ModerationError::InvalidAuditId);
+        }
+        let operator_id = operator_id.into();
+        if operator_id.trim().is_empty() {
+            return Err(ModerationError::InvalidOperatorId);
+        }
+
+        match self {
+            Self::SuspendExternalAccount {
+                account_id,
+                reason,
+                revoke,
+            } => {
+                if !valid_identifier(account_id, 128) {
+                    return Err(ModerationError::InvalidAccountId);
+                }
+                if reason.trim().is_empty() {
+                    return Err(ModerationError::EmptyReason);
+                }
+
+                let command = if *revoke {
+                    ExternalAccountLifecycleCommand::Revoke {
+                        account_id: account_id.clone(),
+                    }
+                } else {
+                    ExternalAccountLifecycleCommand::Disconnect {
+                        account_id: account_id.clone(),
+                    }
+                };
+                let sanitized_action = Self::SuspendExternalAccount {
+                    account_id: account_id.clone(),
+                    reason: scrub_audit_text(reason),
+                    revoke: *revoke,
+                };
+                let entry = ModerationAuditEntry {
+                    audit_id: scrub_audit_text(&audit_id),
+                    tick,
+                    operator_id: scrub_audit_text(&operator_id),
+                    action: sanitized_action,
+                    resulting_command: command.clone(),
+                    fallback_policy: DisconnectFallbackPolicy::SafeSurvival,
+                    preserves_biological_body: true,
+                };
+                Ok((command, entry))
+            }
+        }
+    }
+}
+
+fn scrub_audit_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let lower = rest.to_ascii_lowercase();
+        if lower.starts_with("bearer ") || lower.starts_with("bearer\t") {
+            let mut end = 7;
+            let bytes = rest.as_bytes();
+            while end < bytes.len() && (bytes[end] == b' ' || bytes[end] == b'\t') {
+                end += 1;
+            }
+            while end < bytes.len() && !bytes[end].is_ascii_whitespace() {
+                end += 1;
+            }
+            out.push_str("[REDACTED_BEARER]");
+            rest = &rest[end..];
+        } else if let Some(ch) = rest.chars().next() {
+            out.push(ch);
+            rest = &rest[ch.len_utf8()..];
+        } else {
+            break;
+        }
+    }
+
+    for needle in [
+        ".secret_storage_key",
+        "secret_storage_key",
+        "mk_storage_key",
+        "token_hash",
+    ] {
+        loop {
+            let lower = out.to_ascii_lowercase();
+            let Some(idx) = lower.find(needle) else {
+                break;
+            };
+            let mut end = idx + needle.len();
+            let bytes = out.as_bytes();
+            if bytes.get(end).is_some_and(|b| *b == b':' || *b == b'=') {
+                end += 1;
+                while end < bytes.len() && (bytes[end] == b' ' || bytes[end] == b'\t') {
+                    end += 1;
+                }
+                while end < bytes.len() && !bytes[end].is_ascii_whitespace() {
+                    end += 1;
+                }
+            }
+            out.replace_range(idx..end, "[REDACTED]");
+        }
+    }
+    out
 }
 
 #[cfg(test)]

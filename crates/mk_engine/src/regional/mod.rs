@@ -2,6 +2,8 @@
 //! the `mk_island` domain contract (dependency direction `mk_engine →
 //! mk_island → mk_core`).
 
+pub mod actions;
+pub mod agent_construction;
 pub mod boundary;
 pub mod choice;
 pub mod climate;
@@ -14,6 +16,7 @@ pub mod ecology;
 pub mod economy;
 pub mod edge;
 pub mod edible;
+pub mod embodiment;
 pub mod energy;
 pub mod estate_layout;
 pub mod fauna;
@@ -39,12 +42,15 @@ pub mod par;
 pub mod physical;
 pub mod physique;
 pub mod property;
+pub mod provenance;
 pub mod replay;
 pub mod resources;
 pub mod scheduler;
 pub mod seismicity;
 pub mod shape;
 pub mod skills;
+pub mod social_lifecycle;
+pub mod society;
 pub mod soil;
 pub mod species;
 pub mod synoptic;

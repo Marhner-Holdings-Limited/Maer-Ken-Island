@@ -588,6 +588,113 @@ impl IslandLife {
                 self.record_command(sequence, command);
                 Ok(Applied::Noted)
             }
+            IslandCommand::AdmitExternalAccount(request) => {
+                let admitted = self
+                    .admit_external_account((**request).clone())
+                    .map_err(CommandError::Embodiment)?;
+                self.record_command(sequence, command);
+                Ok(Applied::ExternalAdmitted(admitted))
+            }
+            IslandCommand::SetParentingConsent(cmd) => {
+                let outcome = self
+                    .set_parenting_consent(cmd.clone())
+                    .map_err(CommandError::Embodiment)?;
+                self.record_command(sequence, command);
+                Ok(Applied::ParentingConsentUpdated(outcome))
+            }
+            IslandCommand::ExternalAccountLifecycle(cmd) => {
+                let outcome = self
+                    .apply_external_lifecycle(cmd.clone())
+                    .map_err(CommandError::Embodiment)?;
+                self.record_command(sequence, command);
+                Ok(Applied::ExternalLifecycleUpdated(outcome))
+            }
+            IslandCommand::ExternalIntention(cmd) => {
+                let outcome = self
+                    .submit_external_intention(cmd.clone())
+                    .map_err(CommandError::Embodiment)?;
+                self.record_command(sequence, command);
+                Ok(Applied::ExternalIntentionQueued(outcome))
+            }
+            IslandCommand::EnableCoastalFishery {
+                resilience,
+                carrying_capacity_t,
+            } => {
+                self.enable_coastal_fishery(*resilience, *carrying_capacity_t)
+                    .map_err(CommandError::TimedAction)?;
+                self.record_command(sequence, command);
+                Ok(Applied::CoastalFisheryEnabled)
+            }
+            IslandCommand::NativeTimedAction(cmd) => {
+                let started = self
+                    .submit_native_timed_action(cmd.clone())
+                    .map_err(CommandError::TimedAction)?;
+                self.record_command(sequence, command);
+                Ok(Applied::TimedActionStarted(started))
+            }
+            IslandCommand::ExternalTimedAction(cmd) => {
+                let started = self
+                    .submit_external_timed_action(cmd.clone())
+                    .map_err(CommandError::TimedAction)?;
+                self.record_command(sequence, command);
+                Ok(Applied::TimedActionStarted(started))
+            }
+            IslandCommand::NativeSocietyAction(cmd) => {
+                let outcome = self
+                    .submit_native_society_action(cmd.clone())
+                    .map_err(CommandError::Society)?;
+                self.record_command(sequence, command);
+                Ok(Applied::SocietyApplied(outcome))
+            }
+            IslandCommand::ExternalSocietyAction(cmd) => {
+                let outcome = self
+                    .submit_external_society_action(cmd.clone())
+                    .map_err(CommandError::Society)?;
+                self.record_command(sequence, command);
+                Ok(Applied::SocietyApplied(outcome))
+            }
+            IslandCommand::ReconcileGatewayLedger(import) => {
+                let report = self
+                    .reconcile_gateway_ledger((**import).clone())
+                    .map_err(CommandError::Society)?;
+                self.record_command(sequence, command);
+                Ok(Applied::GatewayReconciled(report))
+            }
+            IslandCommand::RunEnterprisePayroll => {
+                let payslips = self
+                    .run_enterprise_payroll_now()
+                    .map_err(CommandError::Society)?;
+                self.record_command(sequence, command);
+                Ok(Applied::PayrollRun { payslips })
+            }
+            IslandCommand::SocialLifecycle(cmd) => {
+                let outcome = self
+                    .apply_social_lifecycle(cmd.clone())
+                    .map_err(CommandError::SocialLifecycle)?;
+                self.record_command(sequence, command);
+                Ok(Applied::SocialLifecycleUpdated(outcome))
+            }
+            IslandCommand::NativeSocialLifecycle(cmd) => {
+                let outcome = self
+                    .submit_native_social_lifecycle(cmd.clone())
+                    .map_err(CommandError::SocialLifecycle)?;
+                self.record_command(sequence, command);
+                Ok(Applied::SocialLifecycleUpdated(outcome))
+            }
+            IslandCommand::ExternalSocialLifecycle(cmd) => {
+                let outcome = self
+                    .submit_external_social_lifecycle(cmd.clone())
+                    .map_err(CommandError::SocialLifecycle)?;
+                self.record_command(sequence, command);
+                Ok(Applied::SocialLifecycleUpdated(outcome))
+            }
+            IslandCommand::SettleDeceasedEstate { deceased_id } => {
+                let outcome = self
+                    .settle_deceased_estate(deceased_id)
+                    .map_err(CommandError::SocialLifecycle)?;
+                self.record_command(sequence, command);
+                Ok(Applied::DeceasedEstateSettled(outcome))
+            }
         }
     }
 

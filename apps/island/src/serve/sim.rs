@@ -1133,6 +1133,94 @@ fn apply(
             }
         }
         Ok(Applied::Noted) => Outcome::Noted,
+        Ok(Applied::ExternalAdmitted(admitted)) => Outcome::Created {
+            agent_id: admitted.created.agent_id,
+            space: admitted.created.space,
+            cell: admitted.created.cell,
+            tick: life.tick,
+            storage_error: admitted.created.storage_error,
+        },
+        Ok(Applied::ParentingConsentUpdated(outcome)) => Outcome::Intervened {
+            summary: format!(
+                "parenting consent={} for '{}'",
+                outcome.consenting, outcome.inhabitant_id
+            ),
+            touched: 1,
+            tick: life.tick,
+        },
+        Ok(Applied::ExternalLifecycleUpdated(outcome)) => Outcome::Intervened {
+            summary: format!(
+                "external account '{}' -> {:?}",
+                outcome.account_id, outcome.state
+            ),
+            touched: 1,
+            tick: life.tick,
+        },
+        Ok(Applied::ExternalIntentionQueued(outcome)) => Outcome::Intervened {
+            summary: format!(
+                "queued {:?} for '{}' ({})",
+                outcome.intent, outcome.account_id, outcome.inhabitant_id
+            ),
+            touched: 1,
+            tick: life.tick,
+        },
+        Ok(Applied::CoastalFisheryEnabled) => Outcome::Intervened {
+            summary: "enabled coastal fishery".to_string(),
+            touched: 1,
+            tick: life.tick,
+        },
+        Ok(Applied::TimedActionStarted(started)) => Outcome::Intervened {
+            summary: format!(
+                "started {} ({:?}) for '{}' ({:.0}s)",
+                started.kind_label, started.provider, started.inhabitant_id, started.duration_s
+            ),
+            touched: 1,
+            tick: life.tick,
+        },
+        Ok(Applied::SocietyApplied(outcome)) => Outcome::Intervened {
+            summary: format!(
+                "{} for '{}': {}",
+                outcome.action_label, outcome.inhabitant_id, outcome.detail
+            ),
+            touched: 1,
+            tick: life.tick,
+        },
+        Ok(Applied::GatewayReconciled(report)) => Outcome::Intervened {
+            summary: format!(
+                "reconciled '{}' ({} citizens, {} jobs, {} parcels, {}c)",
+                report.reconciliation_id,
+                report.citizens_imported,
+                report.jobs_imported,
+                report.parcels_imported,
+                report.total_cents_imported
+            ),
+            touched: report.citizens_imported,
+            tick: life.tick,
+        },
+        Ok(Applied::PayrollRun { payslips }) => Outcome::Intervened {
+            summary: format!("ran enterprise payroll ({payslips} payslips)"),
+            touched: payslips,
+            tick: life.tick,
+        },
+        Ok(Applied::SocialLifecycleUpdated(outcome)) => Outcome::Intervened {
+            summary: format!(
+                "social lifecycle {:?} ({:?}) for '{}' and '{}'",
+                outcome.consent, outcome.pairing_kind, outcome.pair.0, outcome.pair.1
+            ),
+            touched: 2,
+            tick: life.tick,
+        },
+        Ok(Applied::DeceasedEstateSettled(outcome)) => Outcome::Intervened {
+            summary: format!(
+                "settled estate of '{}' ({} heirs, {}c, common={})",
+                outcome.deceased_id,
+                outcome.heirs.len(),
+                outcome.transferred_cents,
+                outcome.reverted_to_common_estate
+            ),
+            touched: 1 + outcome.heirs.len(),
+            tick: life.tick,
+        },
         Err(CommandError::Create(CreateHumanError::Invalid(problems))) => {
             Outcome::Refused { problems }
         }

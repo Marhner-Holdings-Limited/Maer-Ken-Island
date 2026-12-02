@@ -1,8 +1,11 @@
 //! The dashboard's HTTP API and pages. Reads never change anything; the one
 //! write, `POST /api/humans`, is gated by [`ControlAuth`].
 
-use super::auth::{ControlAuth, ReadAuth};
+use super::auth::{validate_public_bind_auth, ControlAuth, ModerationAction, ReadAuth};
 use super::pages;
+use super::rate_limit::{
+    rate_limit_filter, rate_limited_reply, RateLimitConfig, RateLimited, RateLimiter,
+};
 use super::read;
 use super::sim::{IslandCommand, SimHandle, SimSpeed};
 use super::view;
@@ -770,6 +773,9 @@ impl warp::reject::Reject for NeedsReadToken {}
 /// and says plainly that it does not know what happened, rather than
 /// letting warp return a bare 500 with no body.
 async fn refusals(err: warp::Rejection) -> Result<Box<dyn warp::Reply>, std::convert::Infallible> {
+    if let Some(limited) = err.find::<RateLimited>() {
+        return Ok(Box::new(rate_limited_reply(limited.retry_after_secs)));
+    }
     if err.find::<NeedsReadToken>().is_some() {
         return Ok(Box::new(json(
             StatusCode::UNAUTHORIZED,
@@ -1715,6 +1721,80 @@ pub fn routes_with_config(
             ),
         });
 
+    #[derive(serde::Deserialize)]
+    struct SuspendExternalAccountRequest {
+        audit_id: String,
+        operator_id: String,
+        account_id: String,
+        reason: String,
+        #[serde(default)]
+        revoke: bool,
+    }
+
+    let post_moderation_suspend = warp::path!("api" / "world" / "moderation" / "suspend")
+        .and(warp::post())
+        .and(warp::header::optional::<String>("authorization"))
+        .and(warp::body::content_length_limit(MAX_CREATE_BODY))
+        .and(warp::body::bytes())
+        .and(with(world.clone()))
+        .and(with(auth.clone()))
+        .map(
+            |authorization: Option<String>,
+             body: bytes::Bytes,
+             world: Option<SimHandle>,
+             auth: ControlAuth| {
+                if !auth.permits(authorization.as_deref()) {
+                    return may_not_write(&auth, "moderate external accounts");
+                }
+                let Some(world) = world else {
+                    return json(
+                        StatusCode::CONFLICT,
+                        &serde_json::json!({ "errors": ["No island is running. Start the server with --scenario."] }),
+                    );
+                };
+                let request: SuspendExternalAccountRequest = match serde_json::from_slice(&body) {
+                    Ok(request) => request,
+                    Err(err) => {
+                        return json(
+                            StatusCode::BAD_REQUEST,
+                            &serde_json::json!({ "errors": [format!(
+                                "That request body is not the JSON this endpoint expects: {err}."
+                            )] }),
+                        );
+                    }
+                };
+                let tick = world.projection().clock.tick;
+                let action = ModerationAction::SuspendExternalAccount {
+                    account_id: request.account_id,
+                    reason: request.reason,
+                    revoke: request.revoke,
+                };
+                let (command, audit) = match action.execute(request.audit_id, tick, request.operator_id) {
+                    Ok(result) => result,
+                    Err(err) => {
+                        return json(
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            &serde_json::json!({ "errors": [err.to_string()] }),
+                        );
+                    }
+                };
+                match world.send(IslandCommand::ExternalAccountLifecycle(command)) {
+                    Some(id) => json(
+                        StatusCode::ACCEPTED,
+                        &serde_json::json!({
+                            "command": id,
+                            "poll": format!("/api/world/commands/{id}"),
+                            "audit": audit,
+                        }),
+                    ),
+                    None => json(
+                        StatusCode::CONFLICT,
+                        &serde_json::json!({ "errors": ["The island has stopped, so nothing more will be applied."] }),
+                    ),
+                }
+            },
+        );
+
     let api = get_status
         .or(get_estate_layout)
         .or(get_properties)
@@ -1736,6 +1816,7 @@ pub fn routes_with_config(
         .or(get_world)
         .or(post_world_human)
         .or(post_world_intervention)
+        .or(post_moderation_suspend)
         .or(get_world_human)
         .or(get_world_humans)
         .or(get_command)
@@ -1748,11 +1829,13 @@ pub fn routes_with_config(
         .or(post)
         .or(unknown_api);
 
-    // Everything else goes through the read gate, which passes freely when
-    // no read token is configured -- the default, and what every existing
-    // caller sees.
-    let gated =
-        read_gate(config.reads.clone(), auth.clone()).and(api.or(pages::routes_for(backend)));
+    // Everything else goes through the rate limiter and read gate, which passes
+    // freely when no read token is configured -- the default, and what every
+    // existing caller sees.
+    let limiter = RateLimiter::new(RateLimitConfig::default());
+    let gated = rate_limit_filter(limiter)
+        .and(read_gate(config.reads.clone(), auth.clone()))
+        .and(api.or(pages::routes_for(backend)));
 
     // Recovered here, *inside* the CORS wrapper below, and that ordering
     // is the whole point. A refusal produced outside it carries no
@@ -1923,6 +2006,15 @@ pub async fn run_with_config(
     world: Option<SimHandle>,
     config: ServeConfig,
 ) -> std::io::Result<()> {
+    let control_token = match &config.control {
+        ControlAuth::BearerToken(token) => Some(token.as_str()),
+        _ => None,
+    };
+    let behind_tls_proxy = std::env::var("ISLAND_BEHIND_TLS_PROXY")
+        .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
+    validate_public_bind_auth(bind, &config.reads, control_token, behind_tls_proxy)
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::PermissionDenied, err))?;
+
     let listener = tokio::net::TcpListener::bind(bind).await?;
     warp::serve(routes_with_config(population, world, config))
         .incoming(listener)

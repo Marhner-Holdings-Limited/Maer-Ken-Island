@@ -5,6 +5,7 @@ use warp::Filter;
 pub mod auth;
 pub mod pages;
 pub mod projection;
+pub mod rate_limit;
 pub mod server;
 pub mod sim;
 pub mod view;
