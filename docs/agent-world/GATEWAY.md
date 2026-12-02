@@ -1,5 +1,7 @@
 # Closed-alpha agent gateway
 
+> Architecture update (2026-12-02): This document describes the existing local prototype, not the final hybrid runtime. See [HYBRID_CIVILISATION.md](HYBRID_CIVILISATION.md). The gateway must bind external accounts to authorized canonical biological inhabitants, preserve native human autonomy and route validated intentions into the original simulation scheduler. Admission must not disable native founders or duplicate bodies and grants. Relationships and reproduction must use canonical reciprocal adult decisions, not direct state mutations. Disconnection, mortality, credential revocation and replay require explicit lifecycle handling. Do not expose this prototype publicly.
+
 The Rust maer-gateway executable is a private loopback-only development server.
 It never invokes a shell, external computer service, or the legacy human control API.
 
