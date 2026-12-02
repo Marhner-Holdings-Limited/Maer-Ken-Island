@@ -26,6 +26,30 @@ use std::fmt;
 /// constant here so that per-cell loops don't have to build a canon record.
 pub const CANON_PLANET_RADIUS_M: f64 = 1.9113e7;
 
+/// Maximum rise/run for an ordinary regional footing (one in three).
+pub const MAX_BUILD_GRADIENT: f64 = 1.0 / 3.0;
+
+/// A medium-grid check, not a survey of the individual building plot.
+/// The sampler returns no height for water or cells outside the grid.
+pub fn ordinary_footing(
+    cell_size_m: f64,
+    row: usize,
+    col: usize,
+    land_height_at: impl Fn(usize, usize) -> Option<f64>,
+) -> bool {
+    if !cell_size_m.is_finite() || cell_size_m <= 0.0 {
+        return false;
+    }
+    let Some(here) = land_height_at(row, col).filter(|h| h.is_finite()) else {
+        return false;
+    };
+    [(0, 1), (0, -1), (1, 0), (-1, 0)]
+        .into_iter()
+        .filter_map(|(dr, dc)| row.checked_add_signed(dr).zip(col.checked_add_signed(dc)))
+        .filter_map(|(r, c)| land_height_at(r, c))
+        .all(|near| (here - near).abs() / cell_size_m <= MAX_BUILD_GRADIENT)
+}
+
 /// Grid configuration specification
 ///
 /// Defines the dimensions of a lat-lon grid.

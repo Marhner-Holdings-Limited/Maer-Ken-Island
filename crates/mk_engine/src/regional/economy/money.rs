@@ -59,6 +59,8 @@ pub enum Holder {
     /// A person's KiwiSaver: retirement savings in their name that they
     /// cannot spend, which the employer contributes to with each pay.
     KiwiSaver(String),
+    /// Escrowed funds held for a job contract or trade until settled/cancelled.
+    Escrow(String),
 }
 
 /// Why money moved, or appeared, or left.
@@ -743,5 +745,30 @@ mod tests {
         let json = serde_json::to_string(&ledger).unwrap();
         let back: MoneyLedger = serde_json::from_str(&json).unwrap();
         assert_eq!(back, ledger);
+    }
+
+    #[test]
+    fn escrow_transfers_conserve_money_and_audit() {
+        let mut ledger = MoneyLedger::default();
+        let employer = person("employer");
+        let worker = person("worker");
+        let escrow = Holder::Escrow("job:fence-1".to_string());
+
+        ledger
+            .issue(0, employer.clone(), 50_000, "opening")
+            .unwrap();
+        ledger
+            .transfer(1, &employer, &escrow, 15_000, "job escrow")
+            .unwrap();
+        assert_eq!(ledger.balance(&employer), 35_000);
+        assert_eq!(ledger.balance(&escrow), 15_000);
+        ledger.audit().unwrap();
+
+        ledger
+            .transfer(2, &escrow, &worker, 15_000, "job settled")
+            .unwrap();
+        assert_eq!(ledger.balance(&escrow), 0);
+        assert_eq!(ledger.balance(&worker), 15_000);
+        ledger.audit().unwrap();
     }
 }

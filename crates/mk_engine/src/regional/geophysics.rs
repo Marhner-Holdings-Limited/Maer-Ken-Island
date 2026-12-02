@@ -121,7 +121,7 @@ impl std::error::Error for RegionalGeophysicsError {}
 /// across the default island it admits **0 of 66,116 land cells**: not
 /// "almost nothing", nothing at all, including the estate's own cell at
 /// 8.6%, where the founders' house already stands.
-pub const MAX_BUILD_GRADIENT: f64 = 1.0 / 3.0;
+pub use mk_core::grid::MAX_BUILD_GRADIENT;
 
 /// Whether a medium cell is gentle enough to build on.
 ///
@@ -149,24 +149,13 @@ pub fn is_buildable_cell(
     row: usize,
     col: usize,
 ) -> bool {
-    let (rows, cols) = (elevation_m.nlat(), elevation_m.nlon());
-    if row >= rows || col >= cols || !*land_mask.get(row, col) || cell_size_m <= 0.0 {
-        return false;
-    }
-    let here = *elevation_m.get(row, col);
-    [(0i64, 1i64), (0, -1), (1, 0), (-1, 0)]
-        .iter()
-        .all(|(drow, dcol)| {
-            let (r, c) = (row as i64 + drow, col as i64 + dcol);
-            if r < 0 || c < 0 || r >= rows as i64 || c >= cols as i64 {
-                return true;
-            }
-            let (r, c) = (r as usize, c as usize);
-            if !*land_mask.get(r, c) {
-                return true;
-            }
-            (here - *elevation_m.get(r, c)).abs() / cell_size_m <= MAX_BUILD_GRADIENT
-        })
+    mk_core::grid::ordinary_footing(cell_size_m, row, col, |r, c| {
+        if land_mask.get_safe(r, c).copied() == Some(true) {
+            elevation_m.get_safe(r, c).copied()
+        } else {
+            None
+        }
+    })
 }
 
 pub fn primary_land_component(elevation_m: &Grid2<f64>) -> Grid2<bool> {

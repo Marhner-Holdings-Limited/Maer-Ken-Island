@@ -18,12 +18,14 @@
 #![forbid(unsafe_code)]
 
 pub mod cover;
+pub mod marine_biomass;
 pub mod request;
 pub mod terrain;
 pub mod version;
 pub mod wire;
 
 pub use cover::{Cover, CoverError};
+pub use marine_biomass::{MarineBiomass, MarineBiomassError};
 pub use request::{
     Accepted, ControlRequest, CreateHumanRequest, CreatorOptions, InterventionRequest,
     InterventionTarget, Outcome, Refusal,

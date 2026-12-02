@@ -408,6 +408,36 @@ pub fn step_regional_humans(
     dt_seconds: u64,
     rng: &RngRegistry,
 ) {
+    step_regional_humans_with_decisions(
+        humans,
+        positions,
+        economy,
+        ctx,
+        topology,
+        tick,
+        dt_seconds,
+        rng,
+        |_, _, _| None,
+    );
+}
+
+/// [`step_regional_humans`] with an optional external cognition-provider hook.
+#[allow(clippy::too_many_arguments)]
+pub fn step_regional_humans_with_decisions(
+    humans: &mut HumanSystem,
+    positions: &mut HumanEstatePositions,
+    economy: &mut ResourceEconomyState,
+    ctx: &RegionalHumanContext<'_>,
+    topology: &GridTopology,
+    tick: u64,
+    dt_seconds: u64,
+    rng: &RngRegistry,
+    external_decision_for: impl Fn(
+        &crate::humans::HumanBeing,
+        &AgentWorldObservation,
+        u64,
+    ) -> Option<crate::agents::AgentAction>,
+) {
     if dt_seconds == 0 {
         return;
     }
@@ -426,7 +456,7 @@ pub fn step_regional_humans(
     );
     let positions_ro = positions.clone();
     let dt_years = dt_seconds as f64 / (365.25 * 86_400.0);
-    humans.step_on(
+    humans.step_on_with_decisions(
         dt_years,
         tick,
         rng,
@@ -435,6 +465,7 @@ pub fn step_regional_humans(
         &ctx.physical.geophysics.elevation_m,
         |position, agent_id| observe(ctx, &positions_ro, &occupancy, tick, position, agent_id),
         ctx.computer_bridge,
+        external_decision_for,
     );
 
     let patch = &ctx.layout.patch;

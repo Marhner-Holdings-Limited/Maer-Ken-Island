@@ -40,6 +40,17 @@ impl TerrainOverlay {
                 }
             }
         }
+        Self {
+            terrain_digest: blake3::hash(bytes).to_hex().to_string(),
+            origin_row,
+            origin_col,
+            cell_size_m: terrain.cell_size_m,
+            parcels: Vec::new(),
+        }
+        .project(&terrain, world)
+    }
+
+    pub(crate) fn project(&self, terrain: &Terrain, world: &World) -> Result<Self, Error> {
         let mut parcels = Vec::new();
         for parcel in world.parcels() {
             let (row, col) = if world.has_authoritative_terrain() {
@@ -49,10 +60,10 @@ impl TerrainOverlay {
                 )
             } else {
                 (
-                    origin_row
+                    self.origin_row
                         .checked_add(usize::from(parcel.position.y))
                         .ok_or(Error::Invalid)?,
-                    origin_col
+                    self.origin_col
                         .checked_add(usize::from(parcel.position.x))
                         .ok_or(Error::Invalid)?,
                 )
@@ -75,10 +86,10 @@ impl TerrainOverlay {
             });
         }
         Ok(Self {
-            terrain_digest: blake3::hash(bytes).to_hex().to_string(),
-            origin_row,
-            origin_col,
-            cell_size_m: terrain.cell_size_m,
+            terrain_digest: self.terrain_digest.clone(),
+            origin_row: self.origin_row,
+            origin_col: self.origin_col,
+            cell_size_m: self.cell_size_m,
             parcels,
         })
     }

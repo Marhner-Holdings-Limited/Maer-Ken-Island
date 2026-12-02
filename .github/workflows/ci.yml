@@ -63,9 +63,9 @@ jobs:
       # formatting mistake is reported in a couple of minutes instead.
       # `island_ui`'s own clippy, build and tests are in that job.
       - name: Clippy
-        run: cargo clippy --workspace --exclude island_ui --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --exclude island_ui --all-targets -- -D warnings
       - name: Fast tests
-        run: cargo test --workspace --exclude island_ui
+        run: cargo test --locked --workspace --exclude island_ui
 
   # The desktop application, in its own job because it pulls in Bevy: 392
   # crates and about nine minutes from cold. Keeping it out of `check`
@@ -100,7 +100,9 @@ jobs:
       # loader, ruzstd's one caller, is not built. This keeps it that way.
       - name: No KTX2 loader while the ruzstd advisory is ignored
         run: |
-          if cargo tree -p island_ui --locked -e features -i bevy_image | grep -q 'feature "ktx2"'; then
+          set -eu
+          features="$(cargo tree -p island_ui --locked -e features -i bevy_image)"
+          if printf '%s\n' "$features" | grep -q 'feature "ktx2"'; then
             echo "bevy_image/ktx2 is on: it reaches ruzstd 0.8 (RUSTSEC-2026-0344)"; exit 1
           fi
       - name: Build
@@ -186,9 +188,10 @@ jobs:
       # through a dependency.
       - name: The backend links no Bevy
         run: |
-          if cargo tree -p island | grep -q '^.*bevy'; then
-            echo "apps/island has picked up a dependency on bevy" >&2
-            cargo tree -p island | grep bevy >&2
+          set -eu
+          packages="$(cargo tree --locked -p island -e normal,build --prefix none --format '{p}')"
+          if printf '%s\n' "$packages" | grep -E '^bevy(_[^ ]+)? v'; then
+            echo "apps/island has picked up a dependency on Bevy" >&2
             exit 1
           fi
 
@@ -236,6 +239,7 @@ jobs:
             echo "ok $file"
           done
           node --check apps/island/static/cell-details.mjs
+          node --check apps/island/static/lineage-tree.mjs
           node --check apps/island/static/app.js
       - name: Cell inspector presentation regressions
         run: node --test apps/island/tests/*.test.mjs
@@ -266,10 +270,22 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Python MCP SDK dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r sdk/python/requirements-mcp.txt
       # The upstream sync (Phase 5 Task 7): check and apply against
       # throwaway repositories, and the import manifest against this tree.
+      - name: Workspace and documentation contracts
+        run: |
+          rustup show
+          .venv/bin/python scripts/check-repository.py
       - name: Upstream sync script
-        run: python3 -m unittest discover -s scripts/tests -v
+        run: .venv/bin/python -m unittest discover -s scripts/tests -v
 
   audit:
     name: dependency audit

@@ -8,3 +8,13 @@
 # repository they are not protected by anything.
 /island-data/
 /dist/
+
+# Local Python, venv, and agent/graph tooling artifacts
+__pycache__/
+*.pyc
+node_modules/
+.venv/
+.omg/
+.claude/
+graphify-out/
+.planning/graphs/

@@ -313,7 +313,7 @@ fn food_timber_estate_and_soil_nutrients_settle_into_material_ledger_and_economy
         soil.step(1.0, &biomes, &zero_inputs, &bare);
     }
     let depleted_modifier = nutrients.npp_nutrient_modifier(&soil, cell);
-    assert!(depleted_modifier < 1.0 && depleted_modifier >= 0.2);
+    assert!((0.2..1.0).contains(&depleted_modifier));
 
     let config = MinimalStartConfig {
         fishery: Some((

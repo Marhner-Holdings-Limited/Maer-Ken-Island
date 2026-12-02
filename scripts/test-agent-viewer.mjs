@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import { parseTerrain, positionAt, terrainPixels } from "../crates/mk_civilisation/static/world.mjs";
+
+const bytes = new ArrayBuffer(38);
+const data = new DataView(bytes);
+data.setUint32(0, 0x4d4b4945);
+data.setUint16(4, 1, true);
+data.setUint32(6, 2, true);
+data.setUint32(10, 2, true);
+data.setFloat32(14, 2000, true);
+[10, 1500, -50, 200].forEach((height, i) => data.setFloat32(18 + i * 4, height, true));
+new Uint8Array(bytes, 34).set([1, 1, 0, 1]);
+const terrain = parseTerrain(bytes);
+assert.deepEqual(positionAt(terrain, 0, 0), { row: 1, col: 0 });
+assert.deepEqual(positionAt(terrain, .9, .9), { row: 0, col: 1 });
+assert.equal(positionAt(terrain, 1, 0), null);
+assert.deepEqual(Array.from(terrainPixels(terrain).slice(0, 4)), [24, 51, 68, 255]);
+assert.equal(terrain.height(0, 1), 1500);
+assert.throws(() => parseTerrain(bytes.slice(0, -1)), /length/i);
+data.setFloat32(18, Infinity, true);
+assert.throws(() => terrainPixels(parseTerrain(bytes)), /cell/i);
+console.log("PASS: MKIE parsing, north-up pixels and hit testing, malformed terrain");

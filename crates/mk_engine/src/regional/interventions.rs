@@ -885,6 +885,7 @@ impl IslandLife {
             })?;
         let agent_id = removed.agent_id().to_string();
         self.positions.0.remove(&agent_id);
+        self.embodiments.mark_removed(&agent_id, self.tick);
         self.forget_accumulators(&agent_id);
         // The body leaves the ledger through the boundary, audited like any
         // other change to the island's stocks.

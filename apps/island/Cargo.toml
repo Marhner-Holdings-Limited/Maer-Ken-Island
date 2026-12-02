@@ -20,6 +20,7 @@ name = "island_bench"
 path = "src/bin/island_bench.rs"
 
 [dependencies]
+blake3.workspace = true
 # For the island's map. `island_preview` already renders this island's
 # elevation and coastline for the headless galleries; the dashboard draws
 # the same picture rather than growing a second renderer beside it.

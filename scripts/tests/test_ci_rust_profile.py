@@ -18,7 +18,10 @@ class CiRustProfileTests(unittest.TestCase):
         text = workflow.read_text(encoding="utf-8")
         check_job = text.split("  check:\n", 1)[1].split("\n  # The desktop application", 1)[0]
         self.assertRegex(check_job, r'(?m)^\s+CARGO_BUILD_JOBS:\s*["\']?2["\']?\s*$')
-        self.assertIn("cargo test --workspace --exclude island_ui", check_job)
+        self.assertRegex(
+            check_job,
+            r"cargo test (?:--locked )?--workspace --exclude island_ui",
+        )
 
     def test_ci_keeps_incremental_compilation_disabled(self) -> None:
         workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"

@@ -223,3 +223,40 @@ fn existing_unbound_command_history_requires_an_explicit_migration() {
     drop(store);
     let _ = std::fs::remove_file(path);
 }
+
+#[test]
+fn agent_overlay_tracks_parcels_from_an_independent_writer() {
+    let path = path("live-overlay");
+    let _ = std::fs::remove_file(&path);
+    let mut reader =
+        Store::open_with_terrain(&path, 10_000, 1_000, &terrain().encode(), 1, 2).unwrap();
+    let token = reader.provision("owner", "agent").unwrap();
+    assert!(reader
+        .agent_view(&token)
+        .unwrap()
+        .terrain
+        .unwrap()
+        .parcels
+        .is_empty());
+    let mut writer = Store::open(&path, 10_000, 1_000).unwrap();
+    writer
+        .agent_execute(&token, "claim", AgentAction::BuyLand)
+        .unwrap();
+    let view = reader.agent_view(&token).unwrap();
+    let reopened = Store::open(&path, 10_000, 1_000)
+        .unwrap()
+        .agent_view(&token)
+        .unwrap();
+    for view in [view, reopened] {
+        let overlay = view.terrain.unwrap();
+        assert_eq!(overlay.parcels.len(), 1);
+        let located = &overlay.parcels[0];
+        assert_eq!(located.parcel.owner, view.parcels[0].owner);
+        assert_eq!(
+            (located.row, located.col, located.elevation_m),
+            (3, 4, 32.0)
+        );
+    }
+    drop((reader, writer));
+    std::fs::remove_file(path).unwrap();
+}

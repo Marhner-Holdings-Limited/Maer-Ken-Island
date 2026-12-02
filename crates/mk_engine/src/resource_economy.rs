@@ -603,6 +603,32 @@ impl ResourceEconomyState {
         Ok(id)
     }
 
+    pub(crate) fn place_agent_structure(
+        &mut self,
+        actor_id: &str,
+        recipe_id: RecipeId,
+        position: GridPosition,
+        tick: Tick,
+        supplies: &mut CarryingState,
+    ) -> Result<u64, &'static str> {
+        let current = recipe(recipe_id);
+        if current.output.0 != ItemKind::Structure || !recipe_unlocked(recipe_id, 0.0) {
+            return Err("recipe is not an unlocked baseline structure");
+        }
+        if self.structures.iter().any(|s| s.position == position) {
+            return Err("cell already has a structure");
+        }
+        if self.next_structure_id == u64::MAX {
+            return Err("structure identifiers exhausted");
+        }
+        if !has_inputs(supplies, current.input) {
+            return Err("insufficient building materials");
+        }
+        let id = self.place_structure(actor_id, recipe_id, position, tick)?;
+        consume_inputs(supplies, current.input);
+        Ok(id)
+    }
+
     fn record(
         &mut self,
         tick: Tick,

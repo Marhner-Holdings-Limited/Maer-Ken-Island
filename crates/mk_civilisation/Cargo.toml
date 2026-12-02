@@ -13,4 +13,6 @@ blake3.workspace = true
 rand.workspace = true
 warp.workspace = true
 tokio.workspace = true
+tempfile = "3"
 mk_island_api = { path = "../mk_island_api" }
+mk_core = { path = "../mk_core" }

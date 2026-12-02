@@ -50,6 +50,14 @@ pub struct ParcelView {
     pub remaining: Inventory,
     pub building: Option<String>,
 }
+#[derive(Serialize)]
+pub struct PublicCell {
+    pub position: Position,
+    pub land: bool,
+    pub claimed: bool,
+    pub structure: Option<String>,
+}
+
 pub(crate) struct Physical {
     agents: BTreeMap<String, PhysicalView>,
     parcels: BTreeMap<Position, ParcelView>,
@@ -134,6 +142,20 @@ impl Physical {
     }
 }
 impl World {
+    pub(crate) fn public_cell(&self, position: Position) -> Result<PublicCell, Error> {
+        let terrain = self.physical.terrain.as_ref().ok_or(Error::State)?;
+        let land = terrain
+            .is_land(usize::from(position.y), usize::from(position.x))
+            .ok_or(Error::Unknown)?;
+        let parcel = self.physical.parcels.get(&position);
+        Ok(PublicCell {
+            position,
+            land,
+            claimed: parcel.is_some_and(|land| land.owner.is_some()),
+            structure: parcel.and_then(|land| land.building.clone()),
+        })
+    }
+
     pub fn physical_view(&self, agent: &str) -> Option<PhysicalView> {
         self.physical.agents.get(agent).cloned()
     }
@@ -291,6 +313,23 @@ impl World {
         if p.building.is_some() {
             return Err(Error::Duplicate);
         }
+        if let Some(terrain) = &self.physical.terrain {
+            let buildable = mk_core::grid::ordinary_footing(
+                f64::from(terrain.cell_size_m),
+                usize::from(a.position.y),
+                usize::from(a.position.x),
+                |row, col| {
+                    if terrain.is_land(row, col) == Some(true) {
+                        terrain.elevation_at(row, col).map(f64::from)
+                    } else {
+                        None
+                    }
+                },
+            );
+            if !buildable {
+                return Err(Error::Forbidden);
+            }
+        }
         if a.inventory.timber < TIMBER_COST || a.inventory.stone < STONE_COST {
             return Err(Error::Insufficient);
         }
@@ -442,5 +481,31 @@ impl World {
         offer.status = OfferStatus::Sold;
         offer.buyer = Some(buyer.into());
         Ok(())
+    }
+
+    pub(crate) fn owned_parcels(&self) -> Vec<ParcelView> {
+        self.physical
+            .parcels
+            .values()
+            .filter(|parcel| parcel.owner.is_some())
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn synthetic_inventory_total(&self) -> u64 {
+        let agent_totals: u64 = self
+            .physical
+            .agents
+            .values()
+            .map(|agent| u64::from(agent.inventory.timber) + u64::from(agent.inventory.stone))
+            .sum();
+        let open_offer_totals: u64 = self
+            .physical
+            .offers
+            .values()
+            .filter(|offer| offer.status == OfferStatus::Open)
+            .map(|offer| u64::from(offer.amount))
+            .sum();
+        agent_totals + open_offer_totals
     }
 }

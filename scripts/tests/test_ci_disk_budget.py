@@ -18,7 +18,10 @@ class FastTestResourceBudget(unittest.TestCase):
                 f"{key} must disable debug artifacts globally or in the fast-test job",
             )
         self.assertIn('CARGO_BUILD_JOBS: "2"', check)
-        self.assertIn("cargo test --workspace --exclude island_ui", check)
+        self.assertRegex(
+            check,
+            r"cargo test (?:--locked )?--workspace --exclude island_ui",
+        )
 
 
 if __name__ == "__main__":

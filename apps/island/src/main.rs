@@ -22,6 +22,7 @@ island run     (--scenario <path> | --snapshot <path>) [--steps <n>] [--dt <seco
                [--save <path>] [--save-root <dir>]
 island replay  --scenario <path> --log <path> [--until <tick>] [--tick-budget <n>]
 island inspect --snapshot <path> [--scenario <path>]
+island survey-resources (--scenario <path> | --snapshot <path>) --to <new-json-file>
 
 serve    the dashboard: the overview at /, the roster at /people, the island
          itself at /island and the Human Creator at /creator, with the JSON
@@ -275,6 +276,21 @@ fn headless_inspect(args: &[String]) {
     ));
 }
 
+fn headless_survey(args: &[String]) {
+    if args.iter().any(|a| matches!(a.as_str(), "--help" | "-h")) {
+        help();
+    }
+    let Some(output) = flag(args, "--to") else {
+        eprintln!("survey-resources needs --to.\n");
+        usage()
+    };
+    finish(headless::survey_resources(
+        flag(args, "--scenario").map(PathBuf::from).as_deref(),
+        flag(args, "--snapshot").map(PathBuf::from).as_deref(),
+        std::path::Path::new(&output),
+    ));
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some((command, rest)) = args.split_first() else {
@@ -289,9 +305,10 @@ fn main() {
         "export" => return export_frontend(rest),
         "replay" => return headless_replay(rest),
         "inspect" => return headless_inspect(rest),
+        "survey-resources" => return headless_survey(rest),
         other => {
             eprintln!(
-                "island has `serve`, `run`, `replay`, `inspect` and `export`, not `{other}`.\n"
+                "island has `serve`, `run`, `replay`, `inspect`, `export` and `survey-resources`, not `{other}`.\n"
             );
             usage();
         }

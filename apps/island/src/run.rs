@@ -317,6 +317,35 @@ pub fn resume_world(scenario: &Path, snapshot: &Path) -> Result<IslandLife, Stri
         .map_err(|e| format!("cannot read {}: {e}", snapshot.display()))
 }
 
+/// Export observed stocks without stepping or changing the source simulation.
+pub fn survey_resources(
+    scenario: Option<&Path>,
+    snapshot: Option<&Path>,
+    output: &Path,
+) -> Result<(), String> {
+    use crate::serve::projection::{elevation_bin, Terrain};
+    use std::io::Write;
+    let life = open_world(scenario, snapshot, None)?;
+    let resources = life
+        .resources
+        .as_ref()
+        .ok_or("the island has no resource survey")?;
+    let terrain = elevation_bin(&Terrain::of(&life));
+    let survey = serde_json::json!({
+        "version": 1,
+        "terrain_digest": blake3::hash(&terrain).to_hex().as_str(),
+        "tick": life.tick,
+        "sites": resources.sites(),
+    });
+    let bytes = serde_json::to_vec_pretty(&survey).map_err(|err| err.to_string())?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output)
+        .and_then(|mut file| file.write_all(&bytes))
+        .map_err(|err| format!("cannot write {}: {err}", output.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

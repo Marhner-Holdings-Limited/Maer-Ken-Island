@@ -72,6 +72,7 @@ fn external_request(
         account_id: account_id.to_string(),
         provider_kind: "external.llm-v1".to_string(),
         fallback_policy: DisconnectFallbackPolicy::SafeSurvival,
+        minor_parent_placement: None,
         human: IslandCreateHuman {
             name: name.to_string(),
             biological_sex: sex,

@@ -646,6 +646,43 @@ impl FishStock {
         self.landed_t = landed_t;
         Ok(catch)
     }
+
+    /// Harvest up to `wanted_t` directly from standing biomass without
+    /// advancing Schaefer growth. Used by timed coastal fishing actions whose
+    /// regeneration runs on the ecology cadence via `fish(&model, 0.0, dt_s)`.
+    pub fn harvest_biomass(&mut self, wanted_t: f64) -> Result<f64, FisheryError> {
+        self.validate_state()?;
+        if !wanted_t.is_finite() || wanted_t < 0.0 {
+            return Err(FisheryError::InvalidCatchRequest);
+        }
+        if wanted_t == 0.0 || self.biomass_t == 0.0 {
+            return Ok(0.0);
+        }
+        let catch = wanted_t.min(self.biomass_t);
+        let new_biomass = self.biomass_t - catch;
+        let new_landed = self.landed_t + catch;
+        if !new_biomass.is_finite() || new_biomass < 0.0 {
+            return Err(FisheryError::NonFiniteGrowth);
+        }
+        if !new_landed.is_finite() {
+            return Err(FisheryError::LandedTotalOverflow);
+        }
+        let recorded_delta = new_landed - self.landed_t;
+        let recorded_removal = self.biomass_t - new_biomass;
+        if recorded_delta <= 0.0
+            || (recorded_delta - catch).abs() > catch * MATERIAL_INCREMENT_RELATIVE_TOLERANCE
+        {
+            return Err(FisheryError::LandedTotalUnrepresentable);
+        }
+        if recorded_removal <= 0.0
+            || (recorded_removal - catch).abs() > catch * MATERIAL_INCREMENT_RELATIVE_TOLERANCE
+        {
+            return Err(FisheryError::BiomassIncrementUnrepresentable);
+        }
+        self.biomass_t = new_biomass;
+        self.landed_t = new_landed;
+        Ok(catch)
+    }
 }
 
 #[cfg(test)]
@@ -2094,5 +2131,41 @@ mod tests {
             (actual / expected - 1.0).abs() <= MATERIAL_INCREMENT_RELATIVE_TOLERANCE,
             "near-capacity surplus must use the representable headroom, not cancellation in 1 - B/K"
         );
+    }
+
+    #[test]
+    fn harvest_biomass_caps_validates_and_allows_subsequent_regeneration() {
+        let model = FisheryModel::load_default().expect("fishery model");
+        let mut stock = FishStock::unexploited(Resilience::Medium, 100.0).expect("valid stock");
+
+        assert_eq!(
+            stock.harvest_biomass(-1.0),
+            Err(FisheryError::InvalidCatchRequest)
+        );
+        assert_eq!(
+            stock.harvest_biomass(f64::NAN),
+            Err(FisheryError::InvalidCatchRequest)
+        );
+        assert_eq!(stock.harvest_biomass(0.0), Ok(0.0));
+
+        let taken = stock.harvest_biomass(40.0).expect("harvest");
+        assert!((taken - 40.0).abs() < 1e-12);
+        assert!((stock.biomass_t - 60.0).abs() < 1e-12);
+        assert!((stock.landed_t - 40.0).abs() < 1e-12);
+
+        // Regeneration via fish(&model, 0.0, dt_s) increases biomass after harvest.
+        let before_regen = stock.biomass_t;
+        let catch = stock.fish(&model, 0.0, YEAR_S * 0.25).expect("regen");
+        assert_eq!(catch, 0.0);
+        assert!(stock.biomass_t > before_regen);
+
+        // Capping at remaining biomass leaves 0.0, and depleted stock returns 0.0.
+        let remaining = stock.biomass_t;
+        let last = stock
+            .harvest_biomass(remaining + 50.0)
+            .expect("cap at remaining");
+        assert!((last - remaining).abs() < 1e-12);
+        assert_eq!(stock.biomass_t, 0.0);
+        assert_eq!(stock.harvest_biomass(10.0), Ok(0.0));
     }
 }

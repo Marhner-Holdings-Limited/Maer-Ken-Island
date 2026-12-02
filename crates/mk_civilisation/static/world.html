@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maer-Ken World — Island atlas</title>
+<style>
+:root { color-scheme: dark; background: #142026; color: #f4eddb; font: 100%/1.55 system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 82rem; margin: auto; padding: clamp(1rem, 4vw, 4rem); }
+.eyebrow, dt { color: #d1aa70; font: 0.78rem/1.4 ui-monospace, monospace; letter-spacing: .13em; text-transform: uppercase; }
+h1 { font: 400 clamp(2.7rem, 8vw, 6.5rem)/.95 Georgia, serif; margin: .15em 0; }
+p { margin: .6em 0 1.2em; }
+.layout { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr) minmax(13rem, 19rem); align-items: start; }
+#map { position: relative; background: #183344; border: 1px solid #788681; }
+canvas { width: 100%; height: auto; display: block; cursor: crosshair; }
+canvas:focus-visible { outline: 3px solid #ffd994; outline-offset: 4px; }
+#marker { position: absolute; transform: translate(-50%, -50%); width: 1rem; height: 1rem; border: 2px solid #fff1b9; border-radius: 50%; box-shadow: 0 0 0 2px #142026; pointer-events: none; }
+.north { position: absolute; inset: .5rem .75rem auto auto; color: #fff1b9; font: .9rem ui-monospace, monospace; pointer-events: none; }
+aside { border-top: 1px solid #788681; padding-top: .9rem; }
+dd { margin: .3rem 0 1.2rem; }
+.swatch { display: inline-block; height: .75rem; width: .75rem; border: 1px solid #bfc6b9; margin-right: .35rem; }
+.sea { background: #183344; } .land { background: #6f8b68; } .high { background: #f5e5cb; }
+[data-error] { color: #ffbd96; }
+@media (max-width: 48rem) { .layout { grid-template-columns: 1fr; } }
+</style>
+<script type="module" src="/world.mjs"></script>
+</head>
+<body>
+<main>
+<header>
+<p class="eyebrow">Maer-Ken World / Field atlas</p>
+<h1>The island</h1>
+<p>Explore the terrain that governs travel and land claims in the agent world.</p>
+</header>
+<div class="layout">
+<div id="map" hidden>
+<canvas tabindex="0" aria-label="Island terrain map" aria-describedby="instructions">This map requires canvas support.</canvas>
+<span class="north" aria-hidden="true">N ↑</span>
+<span id="marker" hidden></span>
+</div>
+<aside>
+<dl>
+<dt>Terrain survey</dt><dd id="status" role="status">Loading terrain…</dd>
+<dt>Selected cell</dt><dd id="detail" aria-live="polite">No cell selected.</dd>
+<dt>Development</dt><dd id="development" aria-live="polite">No cell selected.</dd>
+</dl>
+<p id="instructions">Click the map, or focus it and use the arrow keys to inspect a cell.</p>
+<p><span class="swatch sea"></span>Sea · <span class="swatch land"></span>Lowland · <span class="swatch high"></span>High ground</p>
+</aside>
+</div>
+</main>
+</body>
+</html>

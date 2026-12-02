@@ -23,3 +23,12 @@ docs/agent-world/ROADMAP.md, and docs/IMPLEMENTATION_READY_ROADMAP.md before imp
   Use failing regression tests, verify behavior, record evidence and update handoff.
 - Do not expose local computer-service, operator credentials or private infrastructure.
 - Do not use Archcore.
+
+## Find the owner, validate and hand off
+
+- Use the [source-of-truth map](docs/architecture/repository.md) and the nearest
+  scoped instructions. Cargo members have local entry pages.
+- Follow the [onboarding and handoff checklist](docs/agents/onboarding.md).
+  Preserve the distinction between approved requirements and observed behavior.
+- Select validation from [Development](docs/development.md). Run
+  `python3 scripts/check-repository.py` for workspace or landing-page changes.

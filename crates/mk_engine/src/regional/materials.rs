@@ -2064,4 +2064,52 @@ impl MaterialLedger {
     pub fn structure_count(&self) -> usize {
         self.structures.len()
     }
+
+    /// Land caught coastal fish into the `Material::Meat` stock, booking the
+    /// carbon transfer from `BiomassCarbon` to `MaterialCarbon` in `ledger`.
+    pub fn land_fish(&mut self, kg: f64, ledger: &mut Ledger) -> Result<f64, MaterialError> {
+        Self::validate_amount(Material::Meat, kg)?;
+        if kg == 0.0 {
+            return Ok(0.0);
+        }
+        let resulting_stock =
+            Self::checked_stock_addition_result(Material::Meat, self.stock_kg(Material::Meat), kg)?;
+        let kgc = kg * composition(Material::Meat).carbon_per_kg;
+        self.stock.insert(Material::Meat, resulting_stock);
+        flow(
+            ledger,
+            FluxKind::Carbon,
+            Reservoir::BiomassCarbon,
+            Reservoir::MaterialCarbon,
+            kgc,
+        );
+        Ok(kg)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn land_fish_credits_meat_and_closes_material_carbon_ledger() {
+        let mut materials = MaterialLedger::new();
+        let mut ledger = Ledger::new();
+        let before = materials.stock_of(Reservoir::MaterialCarbon);
+        let landed = materials.land_fish(12.5, &mut ledger).expect("land fish");
+        assert!((landed - 12.5).abs() < 1e-12);
+        assert!((materials.stock_kg(Material::Meat) - 12.5).abs() < 1e-12);
+        let after = materials.stock_of(Reservoir::MaterialCarbon);
+        let net_inflow: f64 = ledger
+            .entries
+            .iter()
+            .filter(|e| e.kind == FluxKind::Carbon)
+            .map(|e| match (e.sink, e.source) {
+                (Reservoir::MaterialCarbon, _) => e.amount,
+                (_, Reservoir::MaterialCarbon) => -e.amount,
+                _ => 0.0,
+            })
+            .sum();
+        assert!(((after - before) - net_inflow).abs() < 1e-12);
+    }
 }

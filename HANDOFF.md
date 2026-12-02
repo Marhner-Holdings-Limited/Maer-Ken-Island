@@ -6,6 +6,12 @@
 
 Read [the hybrid architecture](docs/agent-world/HYBRID_CIVILISATION.md), [hybrid delivery gates](docs/agent-world/ROADMAP.md), and [the original roadmap](docs/IMPLEMENTATION_READY_ROADMAP.md) before implementing. These supersede AI-only assumptions. Retain historical plans and evidence; do not treat isolated agent-world prototype behavior as integrated production functionality.
 
+### Gate 1, Gate 2 & Gate 3 progress (2026-12-02)
+
+- **Gate 1 (Baseline inventory):** Verified canonical `mk_civilisation` (30 passed) and `mk_engine` human/replay/snapshot/lifecycle suites (64 passed, 2 ignored `slow_`) and recorded the subsystem inventory in `docs/ISLAND_SYSTEM_STATUS.md`.
+- **Gate 2 (Canonical embodiment & identity migration):** Implemented `regional/embodiment.rs`, `HumanSystem::step_on_with_decisions` (`UPSTREAM.md` item 8), `IslandCommand` / `IslandLife` / `replay.rs` wiring, `SafeSurvival` disconnect fallback, and the `embodiment_bindings` SQLite migration in `mk_civilisation::Store`.
+- **Gate 3 (Shared timed action integration):** Implemented `regional/actions.rs` (`TimedActionState`, `Vessel`, `CoastalFishery`), `FishStock::harvest_biomass`, `MaterialLedger::land_fish`, `EmbodimentRegistry` eligibility helpers, and `IslandCommand::{EnableCoastalFishery, NativeTimedAction, ExternalTimedAction}` wiring across `commands.rs`, `replay.rs`, `life.rs`, and `apps/island/src/serve/{projection,sim}.rs`. Verified `hybrid_actions` (5 passed), `hybrid_embodiment` (4 passed), and `actions`/`fishery`/`materials` unit suites. Next: Gate 4 (shared economy, jobs, property, and inventory ledger reconciliation).
+
 **Dated historical handoff:** Entries below describe the repository at their stated November dates, not live PR status. As of 2026-11-22, replay PR #75 is merged; PRs #76 and #136 remain under fresh CI verification. Check GitHub before treating older draft or pending statuses as current.
 
 Updated 2026-11-08 against `main` after PR #123 merged as `f62afa24fbc6e22bcdf36042a65cbddb4fc8df1d`. This is the front door for whoever picks the island up next, human or agent.

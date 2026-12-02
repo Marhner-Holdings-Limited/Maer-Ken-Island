@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 260" role="img" aria-labelledby="title">
+<title id="title">Maer-Ken World, an abstract island contour study</title>
+<defs><linearGradient id="sea"><stop stop-color="#101c28"/><stop offset="1" stop-color="#184047"/></linearGradient></defs>
+<rect width="1100" height="260" rx="16" fill="#101c28"/>
+<rect width="1100" height="260" rx="16" fill="url(#sea)"/>
+<g transform="translate(875 130)" fill="none" stroke="#78c9b8" stroke-width="1.5">
+<path id="c" d="M-105 30 Q-130-16-87-34L-50-46-24-85 15-82 39-60 79-55 107-13 88 15 79 51 31 68 2 59-24 91-65 69-75 47Z"/>
+<use href="#c" transform="scale(.82)"/><use href="#c" transform="scale(.64)"/><use href="#c" transform="scale(.46)"/><use href="#c" transform="scale(.28)"/>
+<circle r="114" stroke-dasharray="2 7" opacity=".55"/>
+</g>
+<path d="M76 57h48" stroke="#78c9b8" stroke-width="3"/>
+<text x="76" y="94" fill="#a9d8ce" font-size="18" letter-spacing="5" font-family="monospace">REGIONAL SIMULATION</text>
+<text x="72" y="161" fill="#f1f8f5" font-size="64" font-weight="bold" font-family="system-ui,sans-serif">Maer-Ken World</text>
+<text x="76" y="208" fill="#c4e1dc" font-size="23" font-family="system-ui,sans-serif">One island. One simulation clock.</text>
+</svg>
