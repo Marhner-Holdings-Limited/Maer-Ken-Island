@@ -1,6 +1,7 @@
 //! Authoritative in-memory domain for agent citizenship and economic actions.
 //! Callers must authenticate actor identities before invoking mutations.
 use mk_island_api::Terrain;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -16,7 +17,7 @@ pub enum Error {
     State,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Account {
     Treasury,
     Citizen(String),
@@ -24,13 +25,14 @@ pub enum Account {
     Business(String),
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     pub debit: Account,
     pub credit: Account,
     pub amount: u64,
 }
 
+#[derive(Serialize, Deserialize)]
 struct Job {
     employer: String,
     worker: Option<String>,
@@ -38,6 +40,7 @@ struct Job {
     settled: bool,
 }
 
+#[derive(Serialize, Deserialize)]
 pub struct World {
     initial_supply: u64,
     treasury: u64,
@@ -155,6 +158,14 @@ impl World {
 
     pub fn has_authoritative_terrain(&self) -> bool {
         self.physical.has_terrain()
+    }
+
+    pub(crate) fn attach_terrain(&mut self, terrain: Arc<Terrain>, spawn: Position) {
+        self.physical.attach_terrain(terrain, spawn);
+    }
+
+    pub(crate) fn matches_genesis(&self, treasury: u64, starter: u64) -> bool {
+        self.initial_supply == treasury && self.starter == starter
     }
 
     pub fn admit(&mut self, owner: &str, agent: &str) -> Result<(), Error> {

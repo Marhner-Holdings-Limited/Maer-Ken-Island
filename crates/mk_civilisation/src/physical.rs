@@ -18,7 +18,7 @@ pub enum Resource {
     Timber,
     Stone,
 }
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Inventory {
     pub timber: u32,
     pub stone: u32,
@@ -37,12 +37,12 @@ impl Inventory {
         }
     }
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PhysicalView {
     pub position: Position,
     pub inventory: Inventory,
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ParcelView {
     pub position: Position,
     pub kind: String,
@@ -58,10 +58,34 @@ pub struct PublicCell {
     pub structure: Option<String>,
 }
 
+mod pos_map {
+    use super::{ParcelView, Position};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::BTreeMap;
+
+    pub fn serialize<S: Serializer>(
+        map: &BTreeMap<Position, ParcelView>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        let entries: Vec<(&Position, &ParcelView)> = map.iter().collect();
+        entries.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<BTreeMap<Position, ParcelView>, D::Error> {
+        let entries = Vec::<(Position, ParcelView)>::deserialize(d)?;
+        Ok(entries.into_iter().collect())
+    }
+}
+
+#[derive(Serialize, Deserialize)]
 pub(crate) struct Physical {
     agents: BTreeMap<String, PhysicalView>,
+    #[serde(with = "pos_map")]
     parcels: BTreeMap<Position, ParcelView>,
     offers: BTreeMap<String, OfferView>,
+    #[serde(skip)]
     terrain: Option<Arc<Terrain>>,
     spawn: Position,
     initial_materials: Inventory,
@@ -129,6 +153,11 @@ impl Physical {
     }
     pub(crate) fn has_terrain(&self) -> bool {
         self.terrain.is_some()
+    }
+
+    pub(crate) fn attach_terrain(&mut self, terrain: Arc<Terrain>, spawn: Position) {
+        self.terrain = Some(terrain);
+        self.spawn = spawn;
     }
 
     pub(crate) fn admit(&mut self, agent: &str) {
@@ -368,7 +397,7 @@ impl World {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OfferStatus {
     Open,
@@ -376,7 +405,7 @@ pub enum OfferStatus {
     Cancelled,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OfferView {
     pub id: String,
     pub seller: String,

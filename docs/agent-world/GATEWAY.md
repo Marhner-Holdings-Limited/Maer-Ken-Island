@@ -46,6 +46,20 @@ target/debug/maer-gateway "$DB" 1000000 1000 revoke agent-a
 - GET /health: liveness only, not database or world readiness.
 - GET /v1/me: authenticated citizen ID, own wallet balance, open jobs, physical
   view, parcel list, marketplace offers and the bound terrain overlay when set.
+- POST /v1/me/rotate: self-service BLAKE3 credential rotation authenticated by
+  the citizen's current bearer token; issues a new 256-bit token once,
+  invalidates the prior token, logs `'rotate'` in `credential_audit`, and
+  preserves the living biological embodiment binding.
+- POST /v1/me/revoke: self-service immediate credential revocation authenticated
+  by the citizen's current bearer token; marks the credential revoked, detaches
+  the embodiment binding (`lifecycle_state='revoked'`) without harming the
+  living body, and logs `'revoke'` in `credential_audit`.
+- GET /v1/me/audit: authenticated citizen credential lifecycle audit trail
+  (`rotate` / `revoke` event names, zero secrets).
+- Rate limiting: `/v1/*` routes enforce a per-key token-bucket limiter
+  (`MAER_GATEWAY_RATE_LIMIT_BURST` / `MAER_GATEWAY_RATE_LIMIT_PER_MIN`,
+  returning HTTP `429` + `Retry-After`) and security headers (`nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`).
 - POST /v1/actions: authenticated command, maximum body 8192 bytes.
   Accepts a command_id and a nested action object.
   Actions: transfer (to, amount), post_job (job, reward), claim_job (job),

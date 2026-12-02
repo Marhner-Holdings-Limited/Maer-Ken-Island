@@ -392,6 +392,27 @@ pub struct Store {
     terrain: Option<TerrainGenesis>,
 }
 
+const SNAPSHOT_INTERVAL: i64 = 64;
+
+fn save_snapshot(
+    db: &Transaction<'_>,
+    seq: i64,
+    world: &World,
+    terrain_bound: bool,
+) -> Result<(), StoreError> {
+    let world_json = serde_json::to_string(world)?;
+    db.execute(
+        "INSERT OR REPLACE INTO world_snapshots(seq, world_json, terrain_bound) VALUES(?1, ?2, ?3)",
+        params![seq, world_json, i64::from(terrain_bound)],
+    )?;
+    // Retain only the two most recent snapshots so SQLite storage stays bounded.
+    db.execute(
+        "DELETE FROM world_snapshots WHERE seq NOT IN (SELECT seq FROM world_snapshots ORDER BY seq DESC LIMIT 2)",
+        [],
+    )?;
+    Ok(())
+}
+
 fn replay(
     db: &Transaction<'_>,
     treasury: u64,
@@ -408,12 +429,41 @@ fn replay(
     if bound != terrain.is_some() {
         return Err(StoreError::Conflict);
     }
-    let mut world = match terrain {
-        Some(genesis) => World::from_terrain_genesis(treasury, starter, genesis),
-        None => World::new(treasury, starter),
+    let snapshot: Option<(i64, String, i64)> = db
+        .query_row(
+            "SELECT seq, world_json, terrain_bound FROM world_snapshots ORDER BY seq DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let (start_seq, mut world) = match snapshot {
+        Some((seq, world_json, snap_bound)) => {
+            if snap_bound != i64::from(terrain.is_some()) {
+                return Err(StoreError::Conflict);
+            }
+            let mut restored: World =
+                serde_json::from_str(&world_json).map_err(|_| StoreError::Corrupt)?;
+            if !restored.matches_genesis(treasury, starter) {
+                return Err(StoreError::Corrupt);
+            }
+            if let Some(genesis) = terrain {
+                restored.attach_terrain(genesis.terrain.clone(), genesis.spawn);
+            }
+            if !restored.conserved() || !restored.materials_conserved() {
+                return Err(StoreError::Corrupt);
+            }
+            (seq, restored)
+        }
+        None => {
+            let initial = match terrain {
+                Some(genesis) => World::from_terrain_genesis(treasury, starter, genesis),
+                None => World::new(treasury, starter),
+            };
+            (0, initial)
+        }
     };
-    let mut query = db.prepare("SELECT payload FROM commands ORDER BY seq")?;
-    let rows = query.query_map([], |r| r.get::<_, String>(0))?;
+    let mut query = db.prepare("SELECT payload FROM commands WHERE seq > ?1 ORDER BY seq")?;
+    let rows = query.query_map([start_seq], |r| r.get::<_, String>(0))?;
     for row in rows {
         let command: Command = serde_json::from_str(&row?)?;
         command.apply(&mut world).map_err(|_| StoreError::Corrupt)?;
@@ -434,7 +484,9 @@ impl Store {
             CREATE TABLE IF NOT EXISTS agent_credentials (agent TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1)));
             CREATE TABLE IF NOT EXISTS terrain_binding (id INTEGER PRIMARY KEY CHECK(id=1), terrain BLOB NOT NULL, origin_row INTEGER NOT NULL CHECK(origin_row>=0), origin_col INTEGER NOT NULL CHECK(origin_col>=0), digest TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS embodiment_bindings (account_id TEXT PRIMARY KEY, inhabitant_id TEXT NOT NULL UNIQUE, scenario_digest TEXT NOT NULL, provider_kind TEXT NOT NULL, lifecycle_state TEXT NOT NULL CHECK(lifecycle_state IN ('connected','disconnected','revoked','deceased')), admitted_tick INTEGER NOT NULL CHECK(admitted_tick >= 0), starter_grant_issued INTEGER NOT NULL DEFAULT 1 CHECK(starter_grant_issued IN (0,1)));
-            CREATE TABLE IF NOT EXISTS ledger_reconciliations (id INTEGER PRIMARY KEY CHECK(id=1), reconciliation_id TEXT NOT NULL, scenario_digest TEXT NOT NULL, snapshot_json TEXT NOT NULL, reconciled_at TEXT NOT NULL DEFAULT '');")?;
+            CREATE TABLE IF NOT EXISTS ledger_reconciliations (id INTEGER PRIMARY KEY CHECK(id=1), reconciliation_id TEXT NOT NULL, scenario_digest TEXT NOT NULL, snapshot_json TEXT NOT NULL, reconciled_at TEXT NOT NULL DEFAULT '');
+            CREATE TABLE IF NOT EXISTS world_snapshots (seq INTEGER PRIMARY KEY, world_json TEXT NOT NULL, terrain_bound INTEGER NOT NULL CHECK(terrain_bound IN (0,1)));
+            CREATE TABLE IF NOT EXISTS credential_audit (seq INTEGER PRIMARY KEY, agent TEXT NOT NULL, event TEXT NOT NULL);")?;
         let mut has_reconciled_at = false;
         {
             let mut stmt = tx.prepare("PRAGMA table_info(ledger_reconciliations)")?;
@@ -620,10 +672,41 @@ impl Store {
                 "INSERT INTO commands(command_id,payload) VALUES(?1,?2)",
                 params![id, payload],
             )?;
+            let seq = tx.last_insert_rowid();
+            if seq % SNAPSHOT_INTERVAL == 0 {
+                save_snapshot(&tx, seq, &world, self.terrain.is_some())?;
+            }
         }
         tx.commit()?;
         self.world = world;
         Ok(())
+    }
+
+    /// Persist a bounded SQLite snapshot at the latest committed command sequence.
+    pub fn checkpoint(&mut self) -> Result<i64, StoreError> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let world = replay(&tx, self.treasury, self.starter, self.terrain.as_ref())?;
+        let seq: i64 = tx.query_row("SELECT COALESCE(MAX(seq), 0) FROM commands", [], |r| {
+            r.get(0)
+        })?;
+        save_snapshot(&tx, seq, &world, self.terrain.is_some())?;
+        tx.commit()?;
+        self.world = world;
+        Ok(seq)
+    }
+
+    /// Return the sequence number of the latest persisted SQLite snapshot, if any.
+    pub fn snapshot_seq(&self) -> Result<Option<i64>, StoreError> {
+        self.db
+            .query_row(
+                "SELECT seq FROM world_snapshots ORDER BY seq DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(StoreError::from)
     }
 }
 
@@ -887,14 +970,28 @@ impl Store {
     /// Replace an active credential without admitting or reactivating a citizen.
     pub fn rotate_credential(&mut self, agent: &str) -> Result<String, StoreError> {
         let (token, hash) = new_credential()?;
-        if self.db.execute(
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if tx.execute(
             "UPDATE agent_credentials SET token_hash=?1 WHERE agent=?2 AND revoked=0",
             params![hash, agent],
         )? != 1
         {
             return Err(StoreError::Domain(Error::Unknown));
         }
+        tx.execute(
+            "INSERT INTO credential_audit(agent, event) VALUES(?1, 'rotate')",
+            [agent],
+        )?;
+        tx.commit()?;
         Ok(token)
+    }
+
+    /// Self-service credential rotation authenticated by the citizen's current bearer token (`PORT-02`).
+    pub fn rotate_self_credential(&mut self, token: &str) -> Result<String, StoreError> {
+        let agent = authenticate(&self.db, token)?;
+        self.rotate_credential(&agent)
     }
 
     pub fn revoke(&mut self, agent: &str) -> Result<(), StoreError> {
@@ -912,8 +1009,35 @@ impl Store {
             "UPDATE embodiment_bindings SET lifecycle_state='revoked' WHERE account_id=?1 AND lifecycle_state != 'deceased'",
             [agent],
         )?;
+        tx.execute(
+            "INSERT INTO credential_audit(agent, event) VALUES(?1, 'revoke')",
+            [agent],
+        )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Self-service immediate credential revocation authenticated by the citizen's bearer token (`PORT-02`).
+    pub fn revoke_self_credential(&mut self, token: &str) -> Result<(), StoreError> {
+        let agent = authenticate(&self.db, token)?;
+        self.revoke(&agent)
+    }
+
+    /// Read the credential lifecycle audit trail (`rotate` / `revoke` events, never secrets).
+    pub fn credential_audit_events(&self, agent: &str) -> Result<Vec<String>, StoreError> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT event FROM credential_audit WHERE agent=?1 ORDER BY seq")?;
+        let rows = stmt.query_map([agent], |r| r.get::<_, String>(0))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(StoreError::from)
+    }
+
+    /// Authenticate a citizen bearer token and return their credential audit trail (`PORT-02`).
+    pub fn self_credential_audit(&self, token: &str) -> Result<(String, Vec<String>), StoreError> {
+        let agent = authenticate(&self.db, token)?;
+        let events = self.credential_audit_events(&agent)?;
+        Ok((agent, events))
     }
 
     pub fn bind_embodiment(

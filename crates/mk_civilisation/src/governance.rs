@@ -1,17 +1,18 @@
 //! Deterministic citizen ballots for a single bounded fiscal policy.
 use crate::{valid, Error, World};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_TAX_BPS: u16 = 1_000;
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Governance {
     pub(crate) transfer_tax_basis_points: u16,
     last_enacted: Option<String>,
     proposals: BTreeMap<String, Proposal>,
 }
 
+#[derive(Serialize, Deserialize)]
 struct Proposal {
     basis_points: u16,
     proposer: String,

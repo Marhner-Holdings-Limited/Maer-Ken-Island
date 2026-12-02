@@ -1,8 +1,9 @@
 //! Replayable agent-owned businesses and their currency accounts.
 use crate::{valid, Account, Entry, Error, World};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+#[derive(Serialize, Deserialize)]
 pub(crate) struct Business {
     owner: String,
     members: BTreeSet<String>,

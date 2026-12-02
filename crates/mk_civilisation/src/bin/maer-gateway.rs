@@ -4,8 +4,10 @@ use mk_civilisation::{AgentAction, Error, Position, Store, StoreError};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeMap,
     env,
     sync::{Arc, Mutex},
+    time::Instant,
 };
 use warp::{http::StatusCode, hyper::body::Bytes, Filter, Reply};
 
@@ -25,12 +27,93 @@ struct ReconcileRequest {
 }
 
 fn respond(status: StatusCode, value: Value) -> warp::reply::Response {
-    warp::reply::with_header(
-        warp::reply::with_status(warp::reply::json(&value), status),
-        "Cache-Control",
-        "no-store",
-    )
-    .into_response()
+    warp::http::Response::builder()
+        .status(status)
+        .header("Content-Type", "application/json")
+        .header("Cache-Control", "no-store")
+        .header("X-Content-Type-Options", "nosniff")
+        .header("X-Frame-Options", "DENY")
+        .header("Referrer-Policy", "no-referrer")
+        .body(Bytes::from(value.to_string()))
+        .expect("validated JSON response headers")
+        .into_response()
+}
+
+#[derive(Clone)]
+struct GatewayRateLimiter {
+    burst: f64,
+    refill_per_sec: f64,
+    origin: Instant,
+    buckets: Arc<Mutex<BTreeMap<String, (f64, u64)>>>,
+}
+
+impl GatewayRateLimiter {
+    fn from_env() -> Self {
+        let burst = env::var("MAER_GATEWAY_RATE_LIMIT_BURST")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|&v| v > 0)
+            .unwrap_or(120);
+        let per_min = env::var("MAER_GATEWAY_RATE_LIMIT_PER_MIN")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|&v| v > 0)
+            .unwrap_or(120);
+        Self::new(burst, per_min)
+    }
+
+    fn new(burst: u64, per_min: u64) -> Self {
+        Self {
+            burst: burst as f64,
+            refill_per_sec: (per_min as f64) / 60.0,
+            origin: Instant::now(),
+            buckets: Arc::new(Mutex::new(BTreeMap::new())),
+        }
+    }
+
+    fn key_for(header: Option<&str>) -> String {
+        match header.and_then(|s| s.strip_prefix("Bearer ")) {
+            Some(tok) if !tok.is_empty() => blake3::hash(tok.as_bytes()).to_hex().to_string(),
+            _ => "anonymous".to_string(),
+        }
+    }
+
+    fn check(&self, header: Option<&str>) -> Result<(), u64> {
+        let now_ms = self.origin.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+        self.check_at(&Self::key_for(header), now_ms)
+    }
+
+    fn check_at(&self, key: &str, now_ms: u64) -> Result<(), u64> {
+        let mut map = self.buckets.lock().unwrap_or_else(|p| p.into_inner());
+        if !map.contains_key(key) && map.len() >= 4096 {
+            if let Some(oldest) = map.keys().next().cloned() {
+                map.remove(&oldest);
+            }
+        }
+        let entry = map.entry(key.to_string()).or_insert((self.burst, now_ms));
+        let elapsed_s = now_ms.saturating_sub(entry.1) as f64 / 1000.0;
+        let tokens = (entry.0 + elapsed_s * self.refill_per_sec).min(self.burst);
+        entry.1 = now_ms;
+        if tokens >= 1.0 {
+            entry.0 = tokens - 1.0;
+            Ok(())
+        } else {
+            entry.0 = tokens;
+            let needed = (1.0 - tokens) / self.refill_per_sec;
+            Err((needed.ceil() as u64).max(1))
+        }
+    }
+}
+
+fn rate_limited_response(retry_after_s: u64) -> warp::reply::Response {
+    let mut resp = respond(
+        StatusCode::TOO_MANY_REQUESTS,
+        json!({"error": "rate_limited", "retry_after_seconds": retry_after_s}),
+    );
+    if let Ok(val) = warp::http::HeaderValue::from_str(&retry_after_s.to_string()) {
+        resp.headers_mut().insert("Retry-After", val);
+    }
+    resp
 }
 
 fn error(e: StoreError) -> warp::reply::Response {
@@ -222,6 +305,53 @@ async fn run() -> Result<(), String> {
             );
             let op_token_reconcile = operator_token.clone();
             let op_token_status = operator_token;
+            let me_rotate = warp::path!("v1" / "me" / "rotate")
+                .and(warp::post())
+                .and(auth)
+                .and(db.clone())
+                .map(|header: Option<String>, db: Arc<Mutex<Store>>| {
+                    let result = (|| {
+                        let token = bearer(&header)?;
+                        let mut store = db.lock().map_err(|_| StoreError::Corrupt)?;
+                        store.rotate_self_credential(token)
+                    })();
+                    match result {
+                        Ok(new_token) => respond(StatusCode::OK, json!({"token": new_token})),
+                        Err(e) => error(e),
+                    }
+                });
+            let me_revoke = warp::path!("v1" / "me" / "revoke")
+                .and(warp::post())
+                .and(auth)
+                .and(db.clone())
+                .map(|header: Option<String>, db: Arc<Mutex<Store>>| {
+                    let result = (|| {
+                        let token = bearer(&header)?;
+                        let mut store = db.lock().map_err(|_| StoreError::Corrupt)?;
+                        store.revoke_self_credential(token)
+                    })();
+                    match result {
+                        Ok(()) => respond(StatusCode::OK, json!({"revoked": true})),
+                        Err(e) => error(e),
+                    }
+                });
+            let me_audit = warp::path!("v1" / "me" / "audit")
+                .and(warp::get())
+                .and(auth)
+                .and(db.clone())
+                .map(|header: Option<String>, db: Arc<Mutex<Store>>| {
+                    let result = (|| {
+                        let token = bearer(&header)?;
+                        let store = db.lock().map_err(|_| StoreError::Corrupt)?;
+                        store.self_credential_audit(token)
+                    })();
+                    match result {
+                        Ok((agent, events)) => {
+                            respond(StatusCode::OK, json!({"agent": agent, "events": events}))
+                        }
+                        Err(e) => error(e),
+                    }
+                });
             let actions = warp::path!("v1" / "actions")
                 .and(warp::post())
                 .and(auth)
@@ -312,19 +442,38 @@ async fn run() -> Result<(), String> {
                     "text/javascript; charset=utf-8",
                 )
             });
-            warp::serve(
-                health
-                    .or(map)
-                    .or(map_cell)
-                    .or(me)
-                    .or(actions)
-                    .or(operator_reconcile)
-                    .or(operator_reconciliation_status)
-                    .or(viewer)
-                    .or(viewer_script),
-            )
-            .run(([127, 0, 0, 1], port))
-            .await;
+            let limiter = GatewayRateLimiter::from_env();
+            let v1_routes = map
+                .or(map_cell)
+                .or(me_rotate)
+                .or(me_revoke)
+                .or(me_audit)
+                .or(me)
+                .or(actions)
+                .or(operator_reconcile)
+                .or(operator_reconciliation_status);
+            let rate_limited_v1 = auth
+                .and(warp::any().map(move || limiter.clone()))
+                .and_then(
+                    |header: Option<String>, limiter: GatewayRateLimiter| async move {
+                        match limiter.check(header.as_deref()) {
+                            Ok(()) => Ok::<(), warp::Rejection>(()),
+                            Err(retry_after) => Err(warp::reject::custom(RateLimited(retry_after))),
+                        }
+                    },
+                )
+                .untuple_one()
+                .and(v1_routes)
+                .recover(|err: warp::Rejection| async move {
+                    if let Some(RateLimited(retry_after)) = err.find::<RateLimited>() {
+                        Ok::<_, warp::Rejection>(rate_limited_response(*retry_after))
+                    } else {
+                        Err(err)
+                    }
+                });
+            warp::serve(health.or(rate_limited_v1).or(viewer).or(viewer_script))
+                .run(([127, 0, 0, 1], port))
+                .await;
         }
         _ => return Err("invalid operation".into()),
     }
@@ -367,4 +516,21 @@ mod tests {
         ));
         assert!(authorize_operator(&header, Some("secret-operator-token")).is_ok());
     }
+
+    #[test]
+    fn gateway_rate_limiter_enforces_burst_refill_and_key_isolation() {
+        let limiter = GatewayRateLimiter::new(2, 60); // 1 token/sec
+        assert_eq!(limiter.check_at("k1", 0), Ok(()));
+        assert_eq!(limiter.check_at("k1", 0), Ok(()));
+        assert_eq!(limiter.check_at("k1", 0), Err(1));
+        // Independent key is unaffected.
+        assert_eq!(limiter.check_at("k2", 0), Ok(()));
+        // Refills after 1s.
+        assert_eq!(limiter.check_at("k1", 1_000), Ok(()));
+    }
 }
+
+#[derive(Debug)]
+struct RateLimited(u64);
+
+impl warp::reject::Reject for RateLimited {}

@@ -50,7 +50,7 @@ fn backup(source: &Path, output: &Path, treasury: u64, starter: u64) -> Result<(
 fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().collect();
     if args.len() != 5 && args.len() != 6 {
-        return Err("usage: maer-world DB TREASURY STARTER status | backup OUTPUT | apply COMMAND_ID; apply reads JSON from stdin".into());
+        return Err("usage: maer-world DB TREASURY STARTER status | checkpoint | backup OUTPUT | apply COMMAND_ID; apply reads JSON from stdin".into());
     }
     let treasury = args[2].parse().map_err(|_| "invalid treasury")?;
     let starter = args[3].parse().map_err(|_| "invalid starter")?;
@@ -63,8 +63,12 @@ fn run() -> Result<(), String> {
         ("status", None) => {
             println!(
                 "{}",
-                json!({"citizens":store.world().citizens(),"open_jobs":store.world().open_jobs(),"treasury":store.world().treasury(),"conserved":store.world().conserved()})
+                json!({"citizens":store.world().citizens(),"open_jobs":store.world().open_jobs(),"treasury":store.world().treasury(),"conserved":store.world().conserved(),"snapshot_seq":store.snapshot_seq().map_err(|e| format!("{e:?}"))?})
             );
+        }
+        ("checkpoint", None) => {
+            let seq = store.checkpoint().map_err(|e| format!("{e:?}"))?;
+            println!("{}", json!({"checkpoint_seq": seq}));
         }
         ("apply", Some(id)) => {
             let mut input = String::new();

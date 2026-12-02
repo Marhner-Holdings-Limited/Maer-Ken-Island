@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build what gets shipped, and nothing else.
 #
-#   deploy/build-release.sh [--with-ui]
+#   deploy/build-release.sh [--with-ui] [--with-gateway]
 #
 # Writes to dist/: the backend binary, the dashboard as static files, and
 # -- with --with-ui -- the desktop application. The desktop build is
@@ -14,11 +14,13 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 dist="$root/dist"
 with_ui=no
+with_gateway=no
 backend_url=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --with-ui) with_ui=yes ;;
+        --with-gateway) with_gateway=yes ;;
         --backend) shift; backend_url="${1:?--backend needs a URL}" ;;
         -h|--help)
             sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
@@ -50,6 +52,12 @@ if [ -n "$backend_url" ]; then
     "$dist/bin/island" export --to "$dist/web" --backend "$backend_url"
 else
     "$dist/bin/island" export --to "$dist/web"
+fi
+
+if [ "$with_gateway" = yes ]; then
+    echo "==> the closed-alpha agent gateway tools"
+    cargo build --release --locked -p mk_civilisation
+    cp target/release/maer-gateway target/release/maer-world target/release/maer-terrain-overlay "$dist/bin/"
 fi
 
 if [ "$with_ui" = yes ]; then

@@ -32,3 +32,13 @@ let both copies serve as the same authoritative world.
 
 Run the recovery test after building the Rust binaries:
 `PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-agent-backup.py`.
+
+## Bounded SQLite snapshots & incremental replay
+
+`mk_civilisation::Store` persists bounded world snapshots in the
+`world_snapshots` table every 64 committed commands (and on explicit
+`Store::checkpoint()` or `maer-world DB TREASURY STARTER checkpoint`), retaining
+at most the two most recent snapshots.
+On `Store::open` / `Store::refresh` / `Store::execute`, `replay` restores the
+latest snapshot (failing closed on `StoreError::Corrupt` or terrain-binding
+mismatch) and replays only commands with `seq > snapshot_seq`.
