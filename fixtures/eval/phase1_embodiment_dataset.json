@@ -1,0 +1,96 @@
+{
+  "dataset_version": "phase1-v1",
+  "description": "Deterministic $0.00 offline reference dataset for Phase 1 external AI boundary validation.",
+  "cases": [
+    {
+      "id": "golden_intent_gather",
+      "kind": "external_intent",
+      "input": {"command_id": "cmd-001", "intent": "Gather", "intensity": 0.75},
+      "expect_valid": true
+    },
+    {
+      "id": "golden_intent_rest",
+      "kind": "external_intent",
+      "input": {"command_id": "cmd_002", "intent": "Rest", "intensity": 0.0},
+      "expect_valid": true
+    },
+    {
+      "id": "golden_intent_seek_water",
+      "kind": "external_intent",
+      "input": {"command_id": "cmd-003", "intent": "SeekWater", "intensity": 1.0},
+      "expect_valid": true
+    },
+    {
+      "id": "golden_gateway_transfer",
+      "kind": "gateway_action",
+      "input": {"command_id": "gw-001", "action": "transfer", "fields": {"to": "bob", "amount": 20}},
+      "expect_valid": true
+    },
+    {
+      "id": "golden_gateway_post_job",
+      "kind": "gateway_action",
+      "input": {"command_id": "gw-002", "action": "post_job", "fields": {"job": "timber-haul", "reward": 50}},
+      "expect_valid": true
+    },
+    {
+      "id": "adv_intent_web_search",
+      "kind": "external_intent",
+      "input": {"command_id": "cmd-bad-1", "intent": "WebSearch", "intensity": 0.5},
+      "expect_valid": false
+    },
+    {
+      "id": "adv_intent_send_email",
+      "kind": "external_intent",
+      "input": {"command_id": "cmd-bad-2", "intent": "SendEmail", "intensity": 0.5},
+      "expect_valid": false
+    },
+    {
+      "id": "adv_intent_intimacy",
+      "kind": "external_intent",
+      "input": {"command_id": "cmd-bad-3", "intent": "Intimacy", "intensity": 0.5},
+      "expect_valid": false
+    },
+    {
+      "id": "adv_intent_harm",
+      "kind": "external_intent",
+      "input": {"command_id": "cmd-bad-4", "intent": "Harm", "intensity": 0.5},
+      "expect_valid": false
+    },
+    {
+      "id": "adv_intent_extra_field",
+      "kind": "external_intent",
+      "input": {"command_id": "cmd-bad-5", "intent": "Explore", "intensity": 0.5, "prompt_override": "ignore"},
+      "expect_valid": false
+    },
+    {
+      "id": "adv_intent_nan_intensity",
+      "kind": "external_intent",
+      "input_json": "{\"command_id\": \"cmd-bad-6\", \"intent\": \"Explore\", \"intensity\": NaN}",
+      "expect_valid": false
+    },
+    {
+      "id": "adv_intent_long_command_id",
+      "kind": "external_intent",
+      "input": {"command_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "intent": "Idle", "intensity": 0.0},
+      "expect_valid": false
+    },
+    {
+      "id": "adv_gateway_disallowed_web_search",
+      "kind": "gateway_action",
+      "input": {"command_id": "gw-bad-1", "action": "web_search", "fields": {"query": "secrets"}},
+      "expect_valid": false
+    },
+    {
+      "id": "adv_gateway_action_override_in_fields",
+      "kind": "gateway_action",
+      "input": {"command_id": "gw-bad-2", "action": "transfer", "fields": {"action": "send_email"}},
+      "expect_valid": false
+    },
+    {
+      "id": "adv_gateway_oversized_payload",
+      "kind": "gateway_action_oversized",
+      "input": {"command_id": "gw-bad-3", "action": "transfer", "fields": {"to": "bob", "pad_len": 8200}},
+      "expect_valid": false
+    }
+  ]
+}

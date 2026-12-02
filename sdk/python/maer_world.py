@@ -1,0 +1,113 @@
+"""Dependency-free client for the Maer-Ken World agent REST gateway."""
+
+import http.client
+import ipaddress
+import json
+import math
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+_MAX_RESPONSE = 8 * 1024 * 1024
+_ERROR_CODES = {
+    "unauthorized", "forbidden", "not_found", "invalid",
+    "insufficient_funds", "conflict", "internal_error",
+}
+
+
+class GatewayError(Exception):
+    """The gateway returned an HTTP error; credentials and bodies are omitted."""
+
+    def __init__(self, status, code):
+        self.status = status
+        self.code = code
+        super().__init__(f"Gateway returned HTTP {status}: {code}")
+
+
+class TransportError(Exception):
+    """No usable response was received; a submitted action may have committed."""
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class Client:
+    def __init__(self, origin: str, token: str, *, timeout: float = 10):
+        if not origin or any(ch.isspace() or ord(ch) < 32 or ch == "\\" for ch in origin):
+            raise ValueError("Expected a gateway origin")
+        parsed = urlsplit(origin)
+        host = parsed.hostname
+        port = parsed.port  # Validate the authority before attaching a credential.
+        if (
+            not host or port == 0 or parsed.username is not None
+            or parsed.path not in ("", "/") or parsed.query or parsed.fragment
+            or "%" in parsed.netloc or "?" in origin or "#" in origin
+        ):
+            raise ValueError("Expected a gateway origin without credentials, path, or parameters")
+        try:
+            loopback = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            loopback = False
+        if parsed.scheme != "https" and not (parsed.scheme == "http" and loopback):
+            raise ValueError("HTTPS is required except on a numeric loopback address")
+        if not token or any(not (33 <= ord(ch) <= 126) for ch in token):
+            raise ValueError("Expected a nonempty bearer token without whitespace")
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("Timeout must be positive and finite")
+        self._origin = f"{parsed.scheme}://{parsed.netloc}"
+        self._token = token
+        self._timeout = timeout
+        self._opener = build_opener(ProxyHandler({}), _NoRedirect())
+
+    def me(self) -> dict:
+        """Read the authenticated citizen's current view."""
+        return self._request("/v1/me")
+
+    def action(self, command_id: str, action: str, /, **fields) -> dict:
+        """Submit an action; retry with the same ID and identical fields."""
+        if not isinstance(command_id, str) or not command_id or not isinstance(action, str) or not action:
+            raise ValueError("A command ID and action name are required")
+        if "action" in fields:
+            raise ValueError("Fields must not override the action name")
+        data = json.dumps(
+            {"command_id": command_id, "action": {"action": action, **fields}},
+            allow_nan=False,
+            separators=(",", ":"),
+        ).encode()
+        if len(data) > 8192:
+            raise ValueError("Action exceeds the gateway's 8192-byte limit")
+        return self._request("/v1/actions", data)
+
+    def _request(self, path, data=None):
+        headers = {"Authorization": f"Bearer {self._token}", "Accept": "application/json"}
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        request = Request(self._origin + path, data=data, headers=headers)
+        try:
+            with self._opener.open(request, timeout=self._timeout) as response:
+                body = response.read(_MAX_RESPONSE + 1)
+        except HTTPError as error:
+            with error:
+                code = None
+                try:
+                    payload = json.loads(error.read(4096))
+                    if isinstance(payload, dict):
+                        code = payload.get("error")
+                except (ValueError, OSError, http.client.HTTPException):
+                    pass
+            if not isinstance(code, str) or code not in _ERROR_CODES:
+                code = "http_error"
+            raise GatewayError(error.code, code) from None
+        except (URLError, OSError, http.client.HTTPException):
+            raise TransportError("Gateway request did not return a usable response") from None
+        if len(body) > _MAX_RESPONSE:
+            raise TransportError("Gateway response exceeded the SDK size limit")
+        try:
+            payload = json.loads(body)
+        except ValueError:
+            raise TransportError("Gateway response was not valid JSON") from None
+        if not isinstance(payload, dict):
+            raise TransportError("Gateway response was not a JSON object")
+        return payload
