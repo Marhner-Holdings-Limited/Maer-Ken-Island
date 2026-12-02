@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use mk_core::human::HumanStatus;
+use mk_core::human::{BiologicalSex, HumanStatus};
 use serde::{Deserialize, Serialize};
 
 use super::create_human::{CreateHumanError, CreatedIslander, IslandCreateHuman};
@@ -16,8 +16,12 @@ use super::life::IslandLife;
 use crate::agents::{ActionKind, AgentAction, AgentWorldObservation};
 use crate::humans::{HumanBeing, HumanSystem};
 
-/// Minimum biological age (years) for an external account's embodiment.
-pub const MINIMUM_EXTERNAL_ADULT_AGE_YEARS: f64 = 18.0;
+/// Minimum biological age (years) for adult consent and independent external entry.
+pub const MINIMUM_ADULT_CONSENT_AGE_YEARS: f64 = 18.0;
+/// Alias preserved for Gate 2 compatibility.
+pub const MINIMUM_EXTERNAL_ADULT_AGE_YEARS: f64 = MINIMUM_ADULT_CONSENT_AGE_YEARS;
+/// Minimum age gap (years) between a consenting simulated parent and a minor entrant.
+pub const MINIMUM_PARENT_AGE_GAP_YEARS: f64 = 12.0;
 
 /// Bounded per-account command-id history for deterministic idempotency.
 pub const MAX_RECENT_COMMAND_IDS: usize = 1024;
@@ -170,6 +174,8 @@ pub struct EmbodimentBinding {
     pub pending_intention: Option<QueuedExternalIntention>,
     pub last_executed_tick: Option<u64>,
     pub recent_command_ids: VecDeque<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guardian_parent_ids: Vec<String>,
 }
 
 /// Registry of all external embodiment bindings on an island.
@@ -177,6 +183,8 @@ pub struct EmbodimentBinding {
 pub struct EmbodimentRegistry {
     pub by_account: BTreeMap<String, EmbodimentBinding>,
     pub by_inhabitant: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub parenting_consents: BTreeMap<String, bool>,
 }
 
 pub fn valid_identifier(id: &str, max_len: usize) -> bool {
@@ -202,7 +210,9 @@ fn is_protected_founder(name: &str) -> bool {
 
 impl EmbodimentRegistry {
     pub fn is_empty(&self) -> bool {
-        self.by_account.is_empty() && self.by_inhabitant.is_empty()
+        self.by_account.is_empty()
+            && self.by_inhabitant.is_empty()
+            && self.parenting_consents.is_empty()
     }
 
     pub fn cognition_provider(&self, inhabitant_id: &str) -> CognitionProvider {
@@ -429,6 +439,22 @@ impl EmbodimentRegistry {
                     )));
                 }
             }
+            if binding.guardian_parent_ids.len() > 2 {
+                return Err(EmbodimentError::CorruptSnapshot(format!(
+                    "guardian_parent_ids exceeds 2 for account '{account_id}'"
+                )));
+            }
+            let mut seen_guardians = BTreeSet::new();
+            for gid in &binding.guardian_parent_ids {
+                if !valid_identifier(gid, MAX_IDENTIFIER_LEN)
+                    || gid == &binding.inhabitant_id
+                    || !seen_guardians.insert(gid.as_str())
+                {
+                    return Err(EmbodimentError::CorruptSnapshot(format!(
+                        "invalid guardian_parent_id '{gid}' for account '{account_id}'"
+                    )));
+                }
+            }
             let human = humans.registry.get_human(&binding.inhabitant_id);
             match binding.state {
                 EmbodimentState::ActiveConnected
@@ -475,6 +501,25 @@ impl EmbodimentRegistry {
     }
 }
 
+/// Consenting simulated parent placement for a minor (`< 18.0`) external entrant.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MinorParentPlacement {
+    pub parent_ids: Vec<String>,
+}
+
+/// Record or withdraw a living adult inhabitant's consent to parent/host minor entrants.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParentingConsentCommand {
+    pub inhabitant_id: String,
+    pub consenting: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParentingConsentOutcome {
+    pub inhabitant_id: String,
+    pub consenting: bool,
+}
+
 /// Request to admit a new external account with its own newly created
 /// canonical biological inhabitant.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -482,6 +527,8 @@ pub struct AdmitExternalAccountRequest {
     pub account_id: String,
     pub provider_kind: String,
     pub fallback_policy: DisconnectFallbackPolicy,
+    #[serde(default)]
+    pub minor_parent_placement: Option<MinorParentPlacement>,
     pub human: IslandCreateHuman,
 }
 
@@ -534,6 +581,10 @@ pub enum EmbodimentError {
         age_years: f64,
         minimum_years: f64,
     },
+    IneligibleOrNonConsentingParent {
+        parent_id: String,
+        reason: String,
+    },
     AccountNotConnected {
         account_id: String,
         state: EmbodimentState,
@@ -568,6 +619,10 @@ impl std::fmt::Display for EmbodimentError {
                 f,
                 "external embodiment age {age_years:.2} is below adult minimum {minimum_years:.2}"
             ),
+            Self::IneligibleOrNonConsentingParent { parent_id, reason } => write!(
+                f,
+                "parent '{parent_id}' is ineligible or has not consented: {reason}"
+            ),
             Self::AccountNotConnected { account_id, state } => write!(
                 f,
                 "external account '{account_id}' is not connected (state: {state:?})"
@@ -596,6 +651,40 @@ impl std::error::Error for EmbodimentError {}
 impl IslandLife {
     pub fn cognition_provider(&self, agent_id: &str) -> CognitionProvider {
         self.embodiments.cognition_provider(agent_id)
+    }
+
+    pub fn set_parenting_consent(
+        &mut self,
+        cmd: ParentingConsentCommand,
+    ) -> Result<ParentingConsentOutcome, EmbodimentError> {
+        let Some(human) = self.humans.registry.get_human(&cmd.inhabitant_id) else {
+            return Err(EmbodimentError::IneligibleOrNonConsentingParent {
+                parent_id: cmd.inhabitant_id,
+                reason: "inhabitant does not exist".to_string(),
+            });
+        };
+        if !matches!(human.profile.status, HumanStatus::Alive) {
+            return Err(EmbodimentError::IneligibleOrNonConsentingParent {
+                parent_id: cmd.inhabitant_id,
+                reason: "inhabitant is not alive".to_string(),
+            });
+        }
+        if human.development.age_years < MINIMUM_ADULT_CONSENT_AGE_YEARS {
+            return Err(EmbodimentError::IneligibleOrNonConsentingParent {
+                parent_id: cmd.inhabitant_id,
+                reason: format!(
+                    "parent age {:.2} is below adult consent age {:.2}",
+                    human.development.age_years, MINIMUM_ADULT_CONSENT_AGE_YEARS
+                ),
+            });
+        }
+        self.embodiments
+            .parenting_consents
+            .insert(cmd.inhabitant_id.clone(), cmd.consenting);
+        Ok(ParentingConsentOutcome {
+            inhabitant_id: cmd.inhabitant_id,
+            consenting: cmd.consenting,
+        })
     }
 
     pub fn admit_external_account(
@@ -636,18 +725,137 @@ impl IslandLife {
                 requested_name.to_string(),
             ));
         }
-        if !request.human.age_years.is_finite()
-            || request.human.age_years < MINIMUM_EXTERNAL_ADULT_AGE_YEARS
-        {
-            return Err(EmbodimentError::UnderageExternalEmbodiment {
-                age_years: request.human.age_years,
-                minimum_years: MINIMUM_EXTERNAL_ADULT_AGE_YEARS,
-            });
+        if !request.human.age_years.is_finite() || request.human.age_years < 0.0 {
+            return Err(EmbodimentError::InvalidField(
+                "age_years must be finite and non-negative".to_string(),
+            ));
         }
 
-        let created = self
-            .create_human(request.human)
-            .map_err(EmbodimentError::Create)?;
+        let is_minor = request.human.age_years < MINIMUM_ADULT_CONSENT_AGE_YEARS;
+        let (created, guardian_parent_ids) = if is_minor {
+            let Some(placement) = request.minor_parent_placement.as_ref() else {
+                return Err(EmbodimentError::UnderageExternalEmbodiment {
+                    age_years: request.human.age_years,
+                    minimum_years: MINIMUM_ADULT_CONSENT_AGE_YEARS,
+                });
+            };
+            if placement.parent_ids.is_empty() || placement.parent_ids.len() > 2 {
+                return Err(EmbodimentError::IneligibleOrNonConsentingParent {
+                    parent_id: placement.parent_ids.first().cloned().unwrap_or_default(),
+                    reason: "minor placement requires 1 or 2 consenting parent_ids".to_string(),
+                });
+            }
+            let mut seen_parents = BTreeSet::new();
+            let mut parent_sexes = Vec::with_capacity(placement.parent_ids.len());
+            for pid in &placement.parent_ids {
+                if !valid_identifier(pid, MAX_IDENTIFIER_LEN) || !seen_parents.insert(pid.as_str())
+                {
+                    return Err(EmbodimentError::IneligibleOrNonConsentingParent {
+                        parent_id: pid.clone(),
+                        reason: "parent_ids must be valid and unique".to_string(),
+                    });
+                }
+                let Some(parent) = self.humans.registry.get_human(pid) else {
+                    return Err(EmbodimentError::IneligibleOrNonConsentingParent {
+                        parent_id: pid.clone(),
+                        reason: "parent does not exist".to_string(),
+                    });
+                };
+                if !matches!(parent.profile.status, HumanStatus::Alive) {
+                    return Err(EmbodimentError::IneligibleOrNonConsentingParent {
+                        parent_id: pid.clone(),
+                        reason: "parent is not alive".to_string(),
+                    });
+                }
+                if parent.development.age_years < MINIMUM_ADULT_CONSENT_AGE_YEARS {
+                    return Err(EmbodimentError::IneligibleOrNonConsentingParent {
+                        parent_id: pid.clone(),
+                        reason: format!(
+                            "parent age {:.2} is below adult consent age {:.2}",
+                            parent.development.age_years, MINIMUM_ADULT_CONSENT_AGE_YEARS
+                        ),
+                    });
+                }
+                if parent.development.age_years
+                    < request.human.age_years + MINIMUM_PARENT_AGE_GAP_YEARS
+                {
+                    return Err(EmbodimentError::IneligibleOrNonConsentingParent {
+                        parent_id: pid.clone(),
+                        reason: format!(
+                            "parent age {:.2} must exceed minor age {:.2} by at least {:.1} years",
+                            parent.development.age_years,
+                            request.human.age_years,
+                            MINIMUM_PARENT_AGE_GAP_YEARS
+                        ),
+                    });
+                }
+                if self.embodiments.parenting_consents.get(pid) != Some(&true) {
+                    return Err(EmbodimentError::IneligibleOrNonConsentingParent {
+                        parent_id: pid.clone(),
+                        reason: "parent has not recorded explicit parenting consent".to_string(),
+                    });
+                }
+                parent_sexes.push((pid.clone(), *parent.biological_sex()));
+            }
+
+            let created = self
+                .create_human_with_parent_placement(request.human, &placement.parent_ids[0])
+                .map_err(EmbodimentError::Create)?;
+
+            let (father_id, mother_id) = match parent_sexes.as_slice() {
+                [(p1, s1), (p2, s2)] => {
+                    if matches!(s1, BiologicalSex::Male) && !matches!(s2, BiologicalSex::Male) {
+                        (p1.clone(), p2.clone())
+                    } else if matches!(s2, BiologicalSex::Male)
+                        && !matches!(s1, BiologicalSex::Male)
+                    {
+                        (p2.clone(), p1.clone())
+                    } else {
+                        (p1.clone(), p2.clone())
+                    }
+                }
+                [(p1, _)] => (p1.clone(), p1.clone()),
+                _ => unreachable!("validated 1..=2 parents"),
+            };
+
+            let tick = self.tick;
+            if let Some(child) = self.humans.registry.get_human_mut(&created.agent_id) {
+                let child_id = child.agent_id().to_string();
+                let birth_timestamp = child.profile.core_identity.birth_timestamp.clone();
+                if let Some(schema) = child.profile.canonical_schema.as_mut() {
+                    schema
+                        .reproductive_systems
+                        .genetics_system
+                        .birth_records
+                        .push(mk_core::human::schema::BirthRecordSchema {
+                            birth_id: format!("placed_{child_id}_tick{tick}"),
+                            genotype_id: format!("genotype_{child_id}"),
+                            father_id,
+                            mother_id,
+                            birth_timestamp,
+                            agent_id: child_id,
+                            mutations: Vec::new(),
+                        });
+                }
+                child.refresh_phase11_layers();
+                child.reproduction =
+                    crate::humans::reproduction::ReproductiveSystemSnapshot::from_profile(
+                        &child.profile,
+                    );
+            }
+
+            (created, placement.parent_ids.clone())
+        } else {
+            if request.minor_parent_placement.is_some() {
+                return Err(EmbodimentError::InvalidField(
+                    "minor_parent_placement is only valid for entrants under 18.0".to_string(),
+                ));
+            }
+            let created = self
+                .create_human(request.human)
+                .map_err(EmbodimentError::Create)?;
+            (created, Vec::new())
+        };
         let inhabitant_id = created.agent_id.clone();
 
         let binding = EmbodimentBinding {
@@ -661,6 +869,7 @@ impl IslandLife {
             pending_intention: None,
             last_executed_tick: None,
             recent_command_ids: VecDeque::new(),
+            guardian_parent_ids,
         };
         self.embodiments
             .by_account

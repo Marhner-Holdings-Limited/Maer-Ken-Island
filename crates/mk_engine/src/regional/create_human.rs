@@ -111,7 +111,33 @@ impl IslandLife {
         request: IslandCreateHuman,
     ) -> Result<CreatedIslander, CreateHumanError> {
         let placement = self.check(&request)?;
+        self.finish_creating_human(request, placement)
+    }
 
+    pub(crate) fn create_human_with_parent_placement(
+        &mut self,
+        request: IslandCreateHuman,
+        primary_parent_id: &str,
+    ) -> Result<CreatedIslander, CreateHumanError> {
+        let mut problems = self.check_profile_fields(&request);
+        let placement = match self.place_with_parent(primary_parent_id) {
+            Ok(p) => Some(p),
+            Err(problem) => {
+                problems.push(problem);
+                None
+            }
+        };
+        match (problems.is_empty(), placement) {
+            (true, Some(placement)) => self.finish_creating_human(request, placement),
+            _ => Err(CreateHumanError::Invalid(problems)),
+        }
+    }
+
+    fn finish_creating_human(
+        &mut self,
+        request: IslandCreateHuman,
+        placement: Placement,
+    ) -> Result<CreatedIslander, CreateHumanError> {
         let agent_id = agent_id_for_name(&self.humans.registry, &request.name);
         let (latitude, longitude) = if request.birthplace_here {
             placement.lat_lon
@@ -133,7 +159,7 @@ impl IslandLife {
 
         // Keyed on the tick, as every other creation in the world is, so a
         // replay at the same tick rebuilds the same person.
-        let human = build_authored_human(
+        let mut human = build_authored_human(
             &self.rng,
             self.tick,
             agent_id.clone(),
@@ -141,6 +167,15 @@ impl IslandLife {
             &profile,
         )
         .map_err(|e| CreateHumanError::Spawn(e.to_string()))?;
+
+        if request.age_years < crate::humans::growth::ADULT_AGE_YEARS {
+            let sex = *human.biological_sex();
+            human.development = crate::humans::DevelopmentSnapshot::new(request.age_years);
+            human.body.weight_kg = (human.body.weight_kg
+                * crate::humans::growth::weight_fraction(sex, request.age_years))
+            .max(2.0);
+            human.refresh_phase11_layers();
+        }
 
         // The material ledger needs a body before anybody can breathe. The
         // founders are registered at bootstrap; without the same call here a
@@ -190,12 +225,7 @@ impl IslandLife {
         })
     }
 
-    /// Everything that must be true before anybody is built.
-    ///
-    /// Collected rather than returned one at a time: somebody filling in a
-    /// form wants every problem at once, not to be sent round again for the
-    /// next one.
-    fn check(&self, request: &IslandCreateHuman) -> Result<Placement, CreateHumanError> {
+    fn check_profile_fields(&self, request: &IslandCreateHuman) -> Vec<String> {
         let mut problems = Vec::new();
 
         if request.name.trim().is_empty() {
@@ -209,9 +239,9 @@ impl IslandLife {
                 request.age_years
             ));
         }
-        if !request.height_cm.is_finite() || !(50.0..=272.0).contains(&request.height_cm) {
+        if !request.height_cm.is_finite() || !(45.0..=272.0).contains(&request.height_cm) {
             problems.push(
-                "height_cm: must be between 50 and 272 — the tallest verified human was 272 cm."
+                "height_cm: must be between 45 and 272 — covering WHO newborns up to 272 cm."
                     .to_string(),
             );
         }
@@ -221,6 +251,50 @@ impl IslandLife {
         {
             problems.push("birth_latitude/birth_longitude: not a place on a planet.".to_string());
         }
+
+        problems
+    }
+
+    fn place_with_parent(&self, parent_id: &str) -> Result<Placement, String> {
+        let parent = self
+            .humans
+            .registry
+            .get_human(parent_id)
+            .ok_or_else(|| format!("parent '{parent_id}' not found in human registry"))?;
+        let grid = parent.position;
+        let row = usize::try_from(grid.row).unwrap_or(0);
+        let col = usize::try_from(grid.col).unwrap_or(0);
+        let estate = self.positions.0.get(parent_id).copied();
+        let space_label = estate.as_ref().and_then(|pos| match pos.space {
+            Space::Inside(id) => self
+                .placed
+                .layout
+                .spaces
+                .iter()
+                .find(|s| s.id == id)
+                .map(|s| s.label.clone()),
+            Space::Outdoors => Some("Outdoors".to_string()),
+        });
+        let size = self.domain.cell_size_m(DomainLevel::Medium);
+        let (x, y) = estate
+            .map(|e| e.position_m)
+            .unwrap_or(((col as f64 + 0.5) * size, (row as f64 + 0.5) * size));
+        Ok(Placement {
+            cell: (row, col),
+            lat_lon: lat_lon_deg(&self.domain, x, y),
+            grid,
+            estate,
+            space_label,
+        })
+    }
+
+    /// Everything that must be true before anybody is built.
+    ///
+    /// Collected rather than returned one at a time: somebody filling in a
+    /// form wants every problem at once, not to be sent round again for the
+    /// next one.
+    fn check(&self, request: &IslandCreateHuman) -> Result<Placement, CreateHumanError> {
+        let mut problems = self.check_profile_fields(request);
 
         let placement = match self.place(&request.location) {
             Ok(placement) => Some(placement),

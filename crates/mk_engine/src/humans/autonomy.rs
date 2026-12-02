@@ -39,13 +39,16 @@ const ACTIONS: [ActionKind; 18] = [
 ];
 /// Below this age a child does not do an adult's work or use a computer.
 pub const WORK_AGE_YEARS: f64 = 12.0;
-/// Below this age a child does not take part in sexual or violent actions.
+/// Below this age a child does not take part in violent actions.
 pub const MATURE_ACTION_AGE_YEARS: f64 = 16.0;
+/// Below this age no inhabitant may initiate or participate in romantic/intimate actions.
+pub const ADULT_CONSENT_AGE_YEARS: f64 = 18.0;
 
 /// What a child of `age_years` does instead of `kind`, if `kind` is not for
 /// their age: work-like and computer actions under [`WORK_AGE_YEARS`]
-/// become exploring, violent or sexual ones under [`MATURE_ACTION_AGE_YEARS`]
-/// become approaching someone (play). `None` means the action stands.
+/// become exploring, violent ones under [`MATURE_ACTION_AGE_YEARS`] and
+/// intimate ones under [`ADULT_CONSENT_AGE_YEARS`] become approaching someone (play).
+/// `None` means the action stands.
 pub fn age_substitute(kind: ActionKind, age_years: f64) -> Option<ActionKind> {
     match kind {
         ActionKind::Mine
@@ -59,7 +62,8 @@ pub fn age_substitute(kind: ActionKind, age_years: f64) -> Option<ActionKind> {
         {
             Some(ActionKind::Explore)
         }
-        ActionKind::Harm | ActionKind::Intimacy if age_years < MATURE_ACTION_AGE_YEARS => {
+        ActionKind::Harm if age_years < MATURE_ACTION_AGE_YEARS => Some(ActionKind::SocialApproach),
+        ActionKind::Intimacy if age_years < ADULT_CONSENT_AGE_YEARS => {
             Some(ActionKind::SocialApproach)
         }
         _ => None,
@@ -640,9 +644,13 @@ mod tests {
         assert_eq!(age_substitute(Code, 14.0), None);
         assert_eq!(age_substitute(Harm, 15.9), Some(SocialApproach));
         assert_eq!(age_substitute(Intimacy, 15.9), Some(SocialApproach));
+        assert_eq!(age_substitute(Intimacy, 17.9), Some(SocialApproach));
         // Adults and everyday child actions are untouched.
-        for kind in [Mine, Build, Harm, Intimacy, Code, WebSearch, SendEmail] {
+        for kind in [Mine, Build, Harm, Code, WebSearch, SendEmail] {
             assert_eq!(age_substitute(kind, 16.0), None, "{kind:?}");
+        }
+        for kind in [Mine, Build, Harm, Intimacy, Code, WebSearch, SendEmail] {
+            assert_eq!(age_substitute(kind, 18.0), None, "{kind:?}");
             assert_eq!(age_substitute(kind, 40.0), None, "{kind:?}");
         }
         for kind in [

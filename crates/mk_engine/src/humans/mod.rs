@@ -932,6 +932,34 @@ impl HumanSystem {
         observation_for: impl Fn(&GridPosition, &str) -> AgentWorldObservation,
         computer_bridge: Option<&dyn computer_bridge::ComputerBridge>,
     ) {
+        self.step_on_with_decisions(
+            dt_years,
+            tick,
+            rng_registry,
+            topology,
+            resource_economy,
+            elevation_grid,
+            observation_for,
+            computer_bridge,
+            |_, _, _| None,
+        );
+    }
+
+    /// [`step_on`](Self::step_on) with an optional per-human external decision
+    /// override. Returning `None` preserves native `HumanBeing::decide`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_on_with_decisions(
+        &mut self,
+        dt_years: f64,
+        tick: u64,
+        rng_registry: &mk_core::rng::RngRegistry,
+        topology: &crate::topology::GridTopology,
+        resource_economy: &mut crate::resource_economy::ResourceEconomyState,
+        elevation_grid: &mk_core::grid::Grid2<f64>,
+        observation_for: impl Fn(&GridPosition, &str) -> AgentWorldObservation,
+        computer_bridge: Option<&dyn computer_bridge::ComputerBridge>,
+        external_decision_for: impl Fn(&HumanBeing, &AgentWorldObservation, u64) -> Option<AgentAction>,
+    ) {
         let mut newly_dead: Vec<(String, u32, String)> = Vec::new();
         let mut transfer_requests = Vec::new();
         let mut harm_requests = Vec::new();
@@ -959,7 +987,22 @@ impl HumanSystem {
             if observation.shelter_quality >= autonomy::SEEK_SATISFIED_ACCESS {
                 human.home = Some(human.position);
             }
-            human.decide(&observation, tick, rng_registry);
+            if let Some(mut action) = external_decision_for(human, &observation, tick) {
+                if human.circadian.asleep {
+                    action = AgentAction {
+                        kind: ActionKind::Rest,
+                        intensity: 0.0,
+                    };
+                } else if action.intensity.is_finite() {
+                    action.intensity = action.intensity.clamp(0.0, 1.0);
+                } else {
+                    action.intensity = 0.0;
+                }
+                human.economy_action = action.clone();
+                human.autonomous_mind.last_action = action;
+            } else {
+                human.decide(&observation, tick, rng_registry);
+            }
             // Wanting intimacy with nobody within reach (the same or an
             // adjacent cell) means going to someone first: what this human
             // actually does, and learns from, is approaching them.
@@ -1180,11 +1223,19 @@ impl HumanSystem {
         }
 
         for (source_index, source_position) in intimacy_requests {
+            if self.registry.get_all_humans()[source_index]
+                .development
+                .age_years
+                < autonomy::ADULT_CONSENT_AGE_YEARS
+            {
+                self.registry.get_all_humans_mut()[source_index].last_action_success = false;
+                continue;
+            }
             // No Reverence Veto filter here, unlike `harm_requests` — this
             // is a real consensual/attempted act, not removal or harm.
             // Anyone nearby, including a protected creator entity, is a
-            // legitimate candidate; consent is checked at resolution below,
-            // not at candidate selection.
+            // legitimate candidate; minor protection (>= 18.0) and consent are
+            // enforced strictly.
             let target_index = self
                 .registry
                 .get_all_humans()
@@ -1193,6 +1244,7 @@ impl HumanSystem {
                 .filter(|(index, human)| {
                     *index != source_index
                         && matches!(human.profile.status, HumanStatus::Alive)
+                        && human.development.age_years >= autonomy::ADULT_CONSENT_AGE_YEARS
                         && (human.position.row - source_position.row).abs()
                             + (human.position.col - source_position.col).abs()
                             <= 1
@@ -1475,6 +1527,12 @@ fn step_by(
 ///
 /// Returns whether the attempt succeeded.
 fn apply_intimacy(initiator: &mut HumanBeing, target: &mut HumanBeing) -> bool {
+    if initiator.development.age_years < autonomy::ADULT_CONSENT_AGE_YEARS
+        || target.development.age_years < autonomy::ADULT_CONSENT_AGE_YEARS
+    {
+        initiator.last_action_success = false;
+        return false;
+    }
     // Willing is the target's own desire: their attraction, and their libido
     // less what their last act still satisfies. Consent that ignored their
     // satiety made every one of the initiator's whims an act, the partner as

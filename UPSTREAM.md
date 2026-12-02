@@ -447,4 +447,14 @@ have no upstream counterpart.
    change biosphere outputs for the corrected model; the clock guard changes only invalid or
    overflowing state transitions. RNG keys, stream derivation, normal step ordering, snapshot
    formats and append-only logs are unchanged. Exact-head week/year reference acceptance and
-   replay-hash evidence are required before any digest re-pin.
+8. `mk_engine::humans::HumanSystem::step_on_with_decisions` (2026-12-02) — pure-refactor
+   cognition-provider hook extracted from `HumanSystem::step_on`. `step_on` delegates with
+   `|_, _, _| None` so planetary and native-only callers remain bit-identical. When an
+   external decision is supplied, involuntary circadian sleep still enforces `ActionKind::Rest`
+   and action intensities are clamped to `[0.0, 1.0]`; all downstream biology, lifecycle,
+   physical execution, intimacy consent, reproduction, and dialogue run unchanged.
+
+
+## Hybrid Civilisation Phase 2 divergences (2026-12-03)
+
+1. `mk_engine::humans::{autonomy, mod, lifecycle}` — added `ADULT_CONSENT_AGE_YEARS = 18.0` (`EMBD-05` minor protection): `autonomy::age_substitute` substitutes `ActionKind::Intimacy` under `18.0` (while keeping `MATURE_ACTION_AGE_YEARS = 16.0` for `ActionKind::Harm`); `HumanSystem` `intimacy_requests` candidate selection, `apply_intimacy`, and `lifecycle::attempt_conception` all fail closed whenever either participant has `age_years < 18.0`.

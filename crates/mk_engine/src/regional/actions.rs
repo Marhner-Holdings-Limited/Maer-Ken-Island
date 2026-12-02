@@ -1,0 +1,1811 @@
+//! Shared timed action dispatch for both native and external inhabitants
+//! (Hybrid Civilisation Gate 3).
+//!
+//! Native humans (`CognitionProvider::Native`) and externally controlled
+//! biological inhabitants (`CognitionProvider::External`) execute land/sea
+//! movement, vessel construction, coastal fishing, forest harvesting, placer
+//! mining, charcoal processing, slope-checked construction, and food/water
+//! consumption through this single authoritative, deterministic timed pipeline.
+
+use std::collections::{BTreeMap, VecDeque};
+
+use mk_core::human::HumanStatus;
+use mk_island::{DomainLevel, IslandDomain};
+use serde::{Deserialize, Serialize};
+
+use super::economy::enterprise::PayReference;
+use super::embodiment::{CognitionProvider, EmbodimentError, MINIMUM_ADULT_CONSENT_AGE_YEARS};
+use super::estate_layout::Space;
+use super::geophysics::{is_buildable_cell, RegionalGeophysics};
+use super::humans::{medium_cell_of, EstatePosition};
+use super::industry::fishery::{FishStock, FisheryError, FisheryModel, Resilience};
+use super::labour::{LabourBody, LabourError, LabourTool};
+use super::life::{
+    IslandLife, IslandLifeError, AWAKE_AT_HOME_ACTIVITY, EXCRETION_TO_SOIL_FRACTION,
+};
+use super::materials::{composition, Material, SOIL_DRINKABLE_FRACTION};
+use super::resources::{ResourceError, SecondaryModels, SiteKind};
+use super::skills::Task;
+use crate::agents::{ActionKind, AgentAction, GridPosition};
+use crate::humans::lifecycle::WALKING_MET;
+use crate::humans::{HumanBeing, HumanSystem};
+use crate::resource_economy::{recipe_unlocked, RecipeId};
+
+/// Timber required to build one coastal wooden rowboat/dory (kg air-dry wood).
+pub const VESSEL_WOOD_KG: f64 = 120.0;
+/// Equivalent timber-frame floor area (m²) used to cost vessel carpentry time.
+pub const VESSEL_EQUIV_FLOOR_M2: f64 = 4.0;
+/// Rough hull/shelter framing share of RSMeans full-house finish labour.
+pub const SIMPLE_FRAME_LABOUR_SHARE: f64 = 0.10;
+/// Cargo/catch capacity of a wooden coastal vessel (kg).
+pub const VESSEL_CAPACITY_KG: f64 = 300.0;
+/// Baseline vessel rowing/sailing speed in still water (m/s).
+pub const VESSEL_BASE_SPEED_M_S: f64 = 1.8;
+/// Minimum net vessel ground speed against adverse ocean currents (m/s).
+pub const MIN_VESSEL_SPEED_M_S: f64 = 0.5;
+/// Maximum net vessel ground speed with favourable ocean currents (m/s).
+pub const MAX_VESSEL_SPEED_M_S: f64 = 6.0;
+
+/// Coastal hand-line/net catch rate per hour of active fishing (kg/h).
+pub const FISH_CATCH_RATE_KG_PER_HOUR: f64 = 12.0;
+/// Reference air-dry wood mass of a 30 cm DBH tree (kg) for felling time scaling.
+pub const REFERENCE_30CM_TREE_WOOD_KG: f64 = 350.0;
+/// Maximum wood mass requested in a single forest harvest action (kg).
+pub const MAX_HARVEST_WOOD_KG: f64 = 500.0;
+/// Charcoal kiln batch processing throughput (kg wood/h).
+pub const CHARCOAL_PROCESS_KG_PER_HOUR: f64 = 40.0;
+
+/// Duration of a deliberate eating action (s).
+pub const EAT_DURATION_S: f64 = 900.0;
+/// Duration of a deliberate drinking action (s).
+pub const DRINK_DURATION_S: f64 = 180.0;
+/// Maximum food or water mass requested in a single consumption action (kg).
+pub const MAX_CONSUME_KG: f64 = 5.0;
+/// Maximum retained completed action records in `TimedActionState`.
+pub const MAX_COMPLETED_LOG: usize = 256;
+
+/// Water per kcal of human energy expenditure (kg/kcal), matching `life.rs`.
+const WATER_KG_PER_KCAL: f64 = 0.001;
+
+/// Canonical timed in-world action request shared by native and external actors.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum TimedActionRequest {
+    TravelLand {
+        dest_row: usize,
+        dest_col: usize,
+    },
+    BuildVessel {
+        dock_row: usize,
+        dock_col: usize,
+    },
+    TravelSea {
+        vessel_id: u64,
+        dest_row: usize,
+        dest_col: usize,
+    },
+    Fish {
+        vessel_id: u64,
+        wanted_kg: f64,
+    },
+    HarvestForest {
+        kg_wanted: f64,
+    },
+    MinePlacer {
+        site_id: u32,
+    },
+    ProcessCharcoal {
+        wood_kg: f64,
+    },
+    ConstructStructure {
+        recipe: RecipeId,
+        row: usize,
+        col: usize,
+        wood_kg: f64,
+    },
+    ConsumeFood {
+        material: Material,
+        kg_wanted: f64,
+    },
+    ConsumeWater {
+        kg_wanted: f64,
+    },
+    WorkEnterpriseShift {
+        enterprise: String,
+        hours: f64,
+    },
+}
+
+/// Command submitting a timed action for a native inhabitant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NativeTimedActionCommand {
+    pub inhabitant_id: String,
+    pub request: TimedActionRequest,
+}
+
+/// Command submitting a timed action for an authenticated external embodiment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExternalTimedActionCommand {
+    pub account_id: String,
+    pub command_id: String,
+    pub request: TimedActionRequest,
+}
+
+/// A physical coastal vessel built from real timber and stationed on sea cells.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Vessel {
+    pub id: u64,
+    pub structure_id: u64,
+    pub owner_id: String,
+    pub position: (usize, usize),
+    pub wood_kg: f64,
+    pub capacity_kg: f64,
+    pub operator: Option<String>,
+}
+
+/// Regenerating coastal fish stock integrated with `IslandLife`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CoastalFishery {
+    pub stock: FishStock,
+    /// Accumulated 6-hourly intervals deferred when a near-capacity increment
+    /// is below `FishStock`'s binary64 representation tolerance.
+    #[serde(default)]
+    pub pending_regen_dt_s: f64,
+}
+
+/// Which cognition provider initiated an action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ActionProviderTag {
+    Native,
+    External,
+}
+
+/// Committed payload for an in-progress timed action.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum ActiveTimedActionKind {
+    TravelLand {
+        dest_row: usize,
+        dest_col: usize,
+        disembark_vessel_id: Option<u64>,
+    },
+    BuildVessel {
+        dock_row: usize,
+        dock_col: usize,
+        structure_id: u64,
+        wood_kg: f64,
+    },
+    TravelSea {
+        vessel_id: u64,
+        dest_row: usize,
+        dest_col: usize,
+    },
+    Fish {
+        vessel_id: u64,
+        wanted_kg: f64,
+    },
+    HarvestForest {
+        kg_wanted: f64,
+    },
+    MinePlacer {
+        site_id: u32,
+    },
+    ProcessCharcoal {
+        wood_kg: f64,
+    },
+    ConstructStructure {
+        recipe: RecipeId,
+        row: usize,
+        col: usize,
+        structure_id: u64,
+        wood_kg: f64,
+    },
+    ConsumeFood {
+        material: Material,
+        kg_wanted: f64,
+    },
+    ConsumeWater {
+        kg_wanted: f64,
+    },
+    WorkEnterpriseShift {
+        enterprise: String,
+        hours: f64,
+    },
+}
+
+impl ActiveTimedActionKind {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::TravelLand { .. } => "TravelLand",
+            Self::BuildVessel { .. } => "BuildVessel",
+            Self::TravelSea { .. } => "TravelSea",
+            Self::Fish { .. } => "Fish",
+            Self::HarvestForest { .. } => "HarvestForest",
+            Self::MinePlacer { .. } => "MinePlacer",
+            Self::ProcessCharcoal { .. } => "ProcessCharcoal",
+            Self::ConstructStructure { .. } => "ConstructStructure",
+            Self::ConsumeFood { .. } => "ConsumeFood",
+            Self::ConsumeWater { .. } => "ConsumeWater",
+            Self::WorkEnterpriseShift { .. } => "WorkEnterpriseShift",
+        }
+    }
+}
+
+/// One in-progress timed action owned by a living inhabitant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActiveTimedAction {
+    pub inhabitant_id: String,
+    pub provider: ActionProviderTag,
+    pub started_tick: u64,
+    pub kind: ActiveTimedActionKind,
+    pub duration_s: f64,
+    pub worked_s: f64,
+    pub met: f64,
+    pub carried_kg: f64,
+}
+
+/// Summary record of a completed timed action.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CompletedTimedAction {
+    pub tick: u64,
+    pub inhabitant_id: String,
+    pub provider: ActionProviderTag,
+    pub kind_label: String,
+    pub amount: f64,
+}
+
+/// Outcome returned when a timed action is accepted and started.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TimedActionStarted {
+    pub inhabitant_id: String,
+    pub provider: ActionProviderTag,
+    pub kind_label: String,
+    pub duration_s: f64,
+}
+
+/// Persisted state for shared timed actions, vessels, and coastal fishery.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TimedActionState {
+    pub active: BTreeMap<String, ActiveTimedAction>,
+    pub vessels: BTreeMap<u64, Vessel>,
+    pub next_vessel_id: u64,
+    pub fishery: Option<CoastalFishery>,
+    pub reserved_wood_kg: f64,
+    #[serde(default)]
+    pub reserved_wood_by_actor: BTreeMap<String, f64>,
+    pub completed: VecDeque<CompletedTimedAction>,
+}
+
+impl TimedActionState {
+    pub fn is_empty(&self) -> bool {
+        self.active.is_empty()
+            && self.vessels.is_empty()
+            && self.next_vessel_id == 0
+            && self.fishery.is_none()
+            && self.reserved_wood_kg == 0.0
+            && self.reserved_wood_by_actor.is_empty()
+            && self.completed.is_empty()
+    }
+
+    pub(crate) fn reserved_wood_for(&self, inhabitant_id: &str) -> f64 {
+        self.reserved_wood_by_actor
+            .get(inhabitant_id)
+            .copied()
+            .unwrap_or(0.0)
+    }
+
+    fn reserve_wood_for(&mut self, inhabitant_id: &str, kg: f64) {
+        self.reserved_wood_kg += kg;
+        *self
+            .reserved_wood_by_actor
+            .entry(inhabitant_id.to_string())
+            .or_insert(0.0) += kg;
+    }
+
+    fn release_wood_for(&mut self, inhabitant_id: &str, kg: f64) {
+        self.reserved_wood_kg = (self.reserved_wood_kg - kg).max(0.0);
+        if let Some(entry) = self.reserved_wood_by_actor.get_mut(inhabitant_id) {
+            *entry = (*entry - kg).max(0.0);
+            if *entry <= 1e-12 {
+                self.reserved_wood_by_actor.remove(inhabitant_id);
+            }
+        }
+    }
+
+    pub fn has_active(&self, inhabitant_id: &str) -> bool {
+        self.active.contains_key(inhabitant_id)
+    }
+
+    /// Override autonomous movement/seeking while a human has an active timed
+    /// action so `apply_movement`/`directed_seek_step` cannot hijack them,
+    /// while pausing for urgent hydration or food needs.
+    pub fn decision_override(&self, human: &HumanBeing) -> Option<AgentAction> {
+        if self.active.contains_key(human.agent_id()) {
+            if human.needs.thirst >= 0.65 {
+                Some(AgentAction {
+                    kind: ActionKind::SeekWater,
+                    intensity: 0.8,
+                })
+            } else if human.needs.hunger >= 0.65 {
+                Some(AgentAction {
+                    kind: ActionKind::SeekFood,
+                    intensity: 0.8,
+                })
+            } else {
+                Some(AgentAction {
+                    kind: ActionKind::Work,
+                    intensity: 1.0,
+                })
+            }
+        } else {
+            None
+        }
+    }
+
+    /// Cancel any active timed action for `inhabitant_id`, releasing reserved
+    /// wood and vessel operator claims.
+    pub fn cancel_for(&mut self, inhabitant_id: &str) {
+        if let Some(action) = self.active.remove(inhabitant_id) {
+            if let ActiveTimedActionKind::ProcessCharcoal { wood_kg } = action.kind {
+                self.release_wood_for(inhabitant_id, wood_kg);
+            }
+        }
+        for vessel in self.vessels.values_mut() {
+            if vessel.operator.as_deref() == Some(inhabitant_id) {
+                vessel.operator = None;
+            }
+        }
+    }
+
+    pub(crate) fn validate(
+        &self,
+        humans: &HumanSystem,
+        domain: &IslandDomain,
+        geophysics: &RegionalGeophysics,
+    ) -> Result<(), TimedActionError> {
+        if !self.reserved_wood_kg.is_finite() || self.reserved_wood_kg < 0.0 {
+            return Err(TimedActionError::InvalidSnapshot(
+                "negative or non-finite reserved_wood_kg".to_string(),
+            ));
+        }
+        let rows = domain.rows(DomainLevel::Medium);
+        let cols = domain.cols(DomainLevel::Medium);
+        for (id, vessel) in &self.vessels {
+            if *id == 0 || vessel.id != *id || *id > self.next_vessel_id {
+                return Err(TimedActionError::InvalidSnapshot(format!(
+                    "invalid vessel id {id}"
+                )));
+            }
+            if vessel.position.0 >= rows || vessel.position.1 >= cols {
+                return Err(TimedActionError::InvalidSnapshot(format!(
+                    "vessel {id} out of domain bounds"
+                )));
+            }
+            if *geophysics
+                .land_mask
+                .get(vessel.position.0, vessel.position.1)
+            {
+                return Err(TimedActionError::InvalidSnapshot(format!(
+                    "vessel {id} stationed on land cell"
+                )));
+            }
+            if !vessel.wood_kg.is_finite()
+                || vessel.wood_kg <= 0.0
+                || !vessel.capacity_kg.is_finite()
+                || vessel.capacity_kg <= 0.0
+            {
+                return Err(TimedActionError::InvalidSnapshot(format!(
+                    "vessel {id} has invalid mass/capacity"
+                )));
+            }
+        }
+        for (id, action) in &self.active {
+            if id != &action.inhabitant_id {
+                return Err(TimedActionError::InvalidSnapshot(format!(
+                    "mismatched active action key '{id}'"
+                )));
+            }
+            let alive = humans
+                .registry
+                .get_human(id)
+                .is_some_and(|h| matches!(h.profile.status, HumanStatus::Alive));
+            if !alive {
+                return Err(TimedActionError::InvalidSnapshot(format!(
+                    "active timed action for non-living inhabitant '{id}'"
+                )));
+            }
+            if !action.duration_s.is_finite()
+                || action.duration_s <= 0.0
+                || !action.worked_s.is_finite()
+                || action.worked_s < 0.0
+                || !action.met.is_finite()
+                || action.met <= 0.0
+                || !action.carried_kg.is_finite()
+                || action.carried_kg < 0.0
+            {
+                return Err(TimedActionError::InvalidSnapshot(format!(
+                    "invalid timing or MET on active action for '{id}'"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn record_completed(&mut self, entry: CompletedTimedAction) {
+        if self.completed.len() == MAX_COMPLETED_LOG {
+            self.completed.pop_front();
+        }
+        self.completed.push_back(entry);
+    }
+}
+
+/// Errors returned when validating, starting, or restoring timed actions.
+#[derive(Debug)]
+pub enum TimedActionError {
+    Embodiment(EmbodimentError),
+    NotNativeInhabitant(String),
+    UnknownInhabitant(String),
+    InhabitantDeceased(String),
+    MinorContractForbidden {
+        inhabitant_id: String,
+        age_years: f64,
+        minimum_years: f64,
+        action: String,
+    },
+    ActionAlreadyActive(String),
+    InvalidCell {
+        row: usize,
+        col: usize,
+    },
+    AlreadyAtDestination {
+        row: usize,
+        col: usize,
+    },
+    DestinationNotAdjacent {
+        from: (usize, usize),
+        to: (usize, usize),
+    },
+    SeaRequiresVessel {
+        row: usize,
+        col: usize,
+    },
+    VesselRequiredOnSea,
+    LandRequired,
+    UnknownVessel(u64),
+    VesselInUse(u64),
+    NotAtVessel {
+        vessel_id: u64,
+        vessel_pos: (usize, usize),
+    },
+    NoFisheryStock,
+    Fishery(FisheryError),
+    NoBiomassToHarvest,
+    NoResourcesSurveyed,
+    Resource(ResourceError),
+    WrongCellForSite {
+        site_id: u32,
+        site_cell: (usize, usize),
+    },
+    NotBuildable {
+        row: usize,
+        col: usize,
+    },
+    CellOccupied {
+        row: usize,
+        col: usize,
+    },
+    ParcelOwnedByAnother {
+        row: usize,
+        col: usize,
+        owner: String,
+    },
+    NotAtBuildSite {
+        row: usize,
+        col: usize,
+    },
+    InvalidRecipe(String),
+    InsufficientStock {
+        material: Material,
+        needed_kg: f64,
+        available_kg: f64,
+    },
+    InvalidAmount(String),
+    NoWaterAvailable,
+    EnterpriseUnavailable(String),
+    NotEnterpriseStaff {
+        enterprise: String,
+        inhabitant_id: String,
+    },
+    Labour(LabourError),
+    Audit(String),
+    InvalidSnapshot(String),
+}
+
+impl std::fmt::Display for TimedActionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Embodiment(e) => write!(f, "{e}"),
+            Self::NotNativeInhabitant(id) => {
+                write!(f, "inhabitant '{id}' is externally controlled, not native")
+            }
+            Self::UnknownInhabitant(id) => write!(f, "unknown inhabitant '{id}'"),
+            Self::InhabitantDeceased(id) => write!(f, "inhabitant '{id}' is not alive"),
+            Self::MinorContractForbidden {
+                inhabitant_id,
+                age_years,
+                minimum_years,
+                action,
+            } => write!(
+                f,
+                "inhabitant '{inhabitant_id}' (age {age_years:.2}) is under adult contract age {minimum_years:.2} for {action}"
+            ),
+            Self::ActionAlreadyActive(id) => {
+                write!(f, "inhabitant '{id}' already has an active timed action")
+            }
+            Self::InvalidCell { row, col } => {
+                write!(f, "cell ({row}, {col}) is outside island bounds")
+            }
+            Self::AlreadyAtDestination { row, col } => {
+                write!(f, "already at destination ({row}, {col})")
+            }
+            Self::DestinationNotAdjacent { from, to } => {
+                write!(f, "destination {to:?} is not adjacent to {from:?}")
+            }
+            Self::SeaRequiresVessel { row, col } => {
+                write!(
+                    f,
+                    "sea cell ({row}, {col}) cannot be walked without a vessel"
+                )
+            }
+            Self::VesselRequiredOnSea => {
+                write!(f, "cannot walk between sea cells without a vessel")
+            }
+            Self::LandRequired => write!(f, "action requires standing on a land cell"),
+            Self::UnknownVessel(id) => write!(f, "unknown vessel {id}"),
+            Self::VesselInUse(id) => write!(f, "vessel {id} is already operated by another actor"),
+            Self::NotAtVessel {
+                vessel_id,
+                vessel_pos,
+            } => write!(
+                f,
+                "actor must be at or adjacent to vessel {vessel_id} at {vessel_pos:?}"
+            ),
+            Self::NoFisheryStock => write!(f, "coastal fishery stock is not enabled"),
+            Self::Fishery(e) => write!(f, "{e}"),
+            Self::NoBiomassToHarvest => write!(f, "current cell has no harvestable biomass"),
+            Self::NoResourcesSurveyed => write!(f, "island mineral resources are not surveyed"),
+            Self::Resource(e) => write!(f, "{e}"),
+            Self::WrongCellForSite { site_id, site_cell } => {
+                write!(f, "actor must stand on site {site_id} cell {site_cell:?}")
+            }
+            Self::NotBuildable { row, col } => {
+                write!(f, "cell ({row}, {col}) is not buildable (sea or too steep)")
+            }
+            Self::CellOccupied { row, col } => {
+                write!(f, "cell ({row}, {col}) already has a constructed structure")
+            }
+            Self::ParcelOwnedByAnother { row, col, owner } => {
+                write!(f, "parcel ({row}, {col}) is owned by '{owner}'")
+            }
+            Self::NotAtBuildSite { row, col } => {
+                write!(f, "actor must stand on build cell ({row}, {col})")
+            }
+            Self::InvalidRecipe(why) => write!(f, "invalid construction recipe: {why}"),
+            Self::InsufficientStock {
+                material,
+                needed_kg,
+                available_kg,
+            } => write!(
+                f,
+                "insufficient {material:?}: need {needed_kg:.2} kg, have {available_kg:.2} kg"
+            ),
+            Self::InvalidAmount(why) => write!(f, "invalid amount: {why}"),
+            Self::NoWaterAvailable => write!(f, "no accessible water at current location"),
+            Self::EnterpriseUnavailable(name) => write!(f, "enterprise '{name}' does not exist"),
+            Self::NotEnterpriseStaff {
+                enterprise,
+                inhabitant_id,
+            } => write!(
+                f,
+                "inhabitant '{inhabitant_id}' is not employed by '{enterprise}'"
+            ),
+            Self::Labour(e) => write!(f, "{e}"),
+            Self::Audit(why) => write!(f, "ledger audit failed: {why}"),
+            Self::InvalidSnapshot(why) => write!(f, "corrupt timed action snapshot: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for TimedActionError {}
+
+impl From<EmbodimentError> for TimedActionError {
+    fn from(e: EmbodimentError) -> Self {
+        Self::Embodiment(e)
+    }
+}
+
+impl From<FisheryError> for TimedActionError {
+    fn from(e: FisheryError) -> Self {
+        Self::Fishery(e)
+    }
+}
+
+impl From<ResourceError> for TimedActionError {
+    fn from(e: ResourceError) -> Self {
+        Self::Resource(e)
+    }
+}
+
+impl From<LabourError> for TimedActionError {
+    fn from(e: LabourError) -> Self {
+        Self::Labour(e)
+    }
+}
+
+fn is_adjacent(a: (usize, usize), b: (usize, usize)) -> bool {
+    a != b && a.0.abs_diff(b.0) <= 1 && a.1.abs_diff(b.1) <= 1
+}
+
+fn structure_floor_m2(id: RecipeId) -> f64 {
+    match id {
+        RecipeId::WoodenShelter => 4.0,
+        RecipeId::Storage => 6.0,
+        RecipeId::Workshop => 10.0,
+        RecipeId::StoneHouse => 30.0,
+        _ => 0.0,
+    }
+}
+
+fn min_structure_wood_kg(id: RecipeId) -> f64 {
+    match id {
+        RecipeId::WoodenShelter => 40.0,
+        RecipeId::Storage => 60.0,
+        RecipeId::Workshop => 100.0,
+        RecipeId::StoneHouse => 150.0,
+        _ => 0.0,
+    }
+}
+
+impl IslandLife {
+    /// Enable the island's coastal fish stock for timed vessel fishing and
+    /// 6-hourly Schaefer regeneration.
+    pub fn enable_coastal_fishery(
+        &mut self,
+        resilience: Resilience,
+        carrying_capacity_t: f64,
+    ) -> Result<(), TimedActionError> {
+        let _model = FisheryModel::from_reference(self.labour.library())
+            .map_err(|e| TimedActionError::InvalidAmount(format!("{e:?}")))?;
+        let stock = FishStock::unexploited(resilience, carrying_capacity_t)?;
+        self.actions.fishery = Some(CoastalFishery {
+            stock,
+            pending_regen_dt_s: 0.0,
+        });
+        Ok(())
+    }
+
+    /// Submit a timed action for an autonomous native inhabitant.
+    pub fn submit_native_timed_action(
+        &mut self,
+        cmd: NativeTimedActionCommand,
+    ) -> Result<TimedActionStarted, TimedActionError> {
+        if !matches!(
+            self.cognition_provider(&cmd.inhabitant_id),
+            CognitionProvider::Native
+        ) {
+            return Err(TimedActionError::NotNativeInhabitant(cmd.inhabitant_id));
+        }
+        self.start_timed_action(&cmd.inhabitant_id, cmd.request, ActionProviderTag::Native)
+    }
+
+    /// Submit a timed action for an authenticated external embodiment.
+    pub fn submit_external_timed_action(
+        &mut self,
+        cmd: ExternalTimedActionCommand,
+    ) -> Result<TimedActionStarted, TimedActionError> {
+        let inhabitant_id = self.embodiments.check_external_command_eligibility(
+            &cmd.account_id,
+            &cmd.command_id,
+            &self.humans,
+        )?;
+        let started =
+            self.start_timed_action(&inhabitant_id, cmd.request, ActionProviderTag::External)?;
+        self.embodiments
+            .record_external_command_id(&cmd.account_id, cmd.command_id);
+        Ok(started)
+    }
+
+    fn start_timed_action(
+        &mut self,
+        inhabitant_id: &str,
+        request: TimedActionRequest,
+        provider: ActionProviderTag,
+    ) -> Result<TimedActionStarted, TimedActionError> {
+        let human = self
+            .humans
+            .registry
+            .get_human(inhabitant_id)
+            .ok_or_else(|| TimedActionError::UnknownInhabitant(inhabitant_id.to_string()))?;
+        if !matches!(human.profile.status, HumanStatus::Alive) {
+            return Err(TimedActionError::InhabitantDeceased(
+                inhabitant_id.to_string(),
+            ));
+        }
+        if self.actions.has_active(inhabitant_id) {
+            return Err(TimedActionError::ActionAlreadyActive(
+                inhabitant_id.to_string(),
+            ));
+        }
+
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
+        let cur_cell = self.standing_cell(inhabitant_id, rows, cols);
+        let body = LabourBody::from_human(human);
+        let knowledge = human.technology.accumulated_knowledge;
+        let carried_kg = self
+            .inventories
+            .get(inhabitant_id)
+            .map_or(0.0, |inv| inv.total_mass_kg());
+        let now_s = self.sim_time_s as f64;
+        let land_mask = &self.physical.geophysics.land_mask;
+        let on_land = *land_mask.get(cur_cell.0, cur_cell.1);
+        let unreserved_wood = (self.available_material_for(inhabitant_id, Material::Wood)
+            - self.actions.reserved_wood_for(inhabitant_id))
+        .max(0.0);
+
+        let (kind, duration_s, met, action_carried_kg) = match request {
+            TimedActionRequest::TravelLand { dest_row, dest_col } => {
+                if dest_row >= rows || dest_col >= cols {
+                    return Err(TimedActionError::InvalidCell {
+                        row: dest_row,
+                        col: dest_col,
+                    });
+                }
+                if cur_cell == (dest_row, dest_col) {
+                    return Err(TimedActionError::AlreadyAtDestination {
+                        row: dest_row,
+                        col: dest_col,
+                    });
+                }
+                if !is_adjacent(cur_cell, (dest_row, dest_col)) {
+                    return Err(TimedActionError::DestinationNotAdjacent {
+                        from: cur_cell,
+                        to: (dest_row, dest_col),
+                    });
+                }
+                if !*land_mask.get(dest_row, dest_col) {
+                    return Err(TimedActionError::SeaRequiresVessel {
+                        row: dest_row,
+                        col: dest_col,
+                    });
+                }
+                let disembark_vessel_id = if !on_land {
+                    let vid = self
+                        .actions
+                        .vessels
+                        .values()
+                        .find(|v| {
+                            v.position == cur_cell
+                                && (v.operator.is_none()
+                                    || v.operator.as_deref() == Some(inhabitant_id))
+                        })
+                        .map(|v| v.id)
+                        .ok_or(TimedActionError::VesselRequiredOnSea)?;
+                    Some(vid)
+                } else {
+                    None
+                };
+                let from_m = self
+                    .domain
+                    .cell_center_m(DomainLevel::Medium, cur_cell.0, cur_cell.1);
+                let to_m = self
+                    .domain
+                    .cell_center_m(DomainLevel::Medium, dest_row, dest_col);
+                let dist_m = (to_m.0 - from_m.0).hypot(to_m.1 - from_m.1);
+                let climb = self.climb_m(from_m, to_m);
+                let walk_s = self
+                    .labour
+                    .walking_time_s(&body, dist_m, climb, carried_kg)?;
+                let walk_met = self
+                    .labour
+                    .loaded_walking_met(&body, carried_kg, WALKING_MET)?;
+                if let Some(vid) = disembark_vessel_id {
+                    if let Some(v) = self.actions.vessels.get_mut(&vid) {
+                        v.operator = Some(inhabitant_id.to_string());
+                    }
+                }
+                (
+                    ActiveTimedActionKind::TravelLand {
+                        dest_row,
+                        dest_col,
+                        disembark_vessel_id,
+                    },
+                    walk_s.max(60.0),
+                    walk_met,
+                    carried_kg,
+                )
+            }
+            TimedActionRequest::BuildVessel { dock_row, dock_col } => {
+                if !on_land {
+                    return Err(TimedActionError::LandRequired);
+                }
+                if dock_row >= rows || dock_col >= cols {
+                    return Err(TimedActionError::InvalidCell {
+                        row: dock_row,
+                        col: dock_col,
+                    });
+                }
+                if !is_adjacent(cur_cell, (dock_row, dock_col)) {
+                    return Err(TimedActionError::DestinationNotAdjacent {
+                        from: cur_cell,
+                        to: (dock_row, dock_col),
+                    });
+                }
+                if *land_mask.get(dock_row, dock_col) {
+                    return Err(TimedActionError::InvalidCell {
+                        row: dock_row,
+                        col: dock_col,
+                    });
+                }
+                if unreserved_wood < VESSEL_WOOD_KG {
+                    return Err(TimedActionError::InsufficientStock {
+                        material: Material::Wood,
+                        needed_kg: VESSEL_WOOD_KG,
+                        available_kg: unreserved_wood,
+                    });
+                }
+                let mut built_id = None;
+                self.audited(|life, _| {
+                    built_id = life.materials.build(Material::Wood, VESSEL_WOOD_KG).ok();
+                })
+                .map_err(|e| TimedActionError::Audit(e.to_string()))?;
+                let structure_id = built_id.ok_or(TimedActionError::InsufficientStock {
+                    material: Material::Wood,
+                    needed_kg: VESSEL_WOOD_KG,
+                    available_kg: unreserved_wood,
+                })?;
+                self.consume_actor_material_attribution(
+                    inhabitant_id,
+                    Material::Wood,
+                    VESSEL_WOOD_KG,
+                );
+                let task = self
+                    .labour
+                    .build_timber_frame(VESSEL_EQUIV_FLOOR_M2, true)?;
+                let skill =
+                    self.skills
+                        .time_factor(&self.learning, inhabitant_id, Task::Building, now_s);
+                (
+                    ActiveTimedActionKind::BuildVessel {
+                        dock_row,
+                        dock_col,
+                        structure_id,
+                        wood_kg: VESSEL_WOOD_KG,
+                    },
+                    (task.duration_s * SIMPLE_FRAME_LABOUR_SHARE * skill).max(60.0),
+                    task.met,
+                    0.0,
+                )
+            }
+            TimedActionRequest::TravelSea {
+                vessel_id,
+                dest_row,
+                dest_col,
+            } => {
+                if dest_row >= rows || dest_col >= cols {
+                    return Err(TimedActionError::InvalidCell {
+                        row: dest_row,
+                        col: dest_col,
+                    });
+                }
+                if *land_mask.get(dest_row, dest_col) {
+                    return Err(TimedActionError::InvalidCell {
+                        row: dest_row,
+                        col: dest_col,
+                    });
+                }
+                let vessel = self
+                    .actions
+                    .vessels
+                    .get(&vessel_id)
+                    .ok_or(TimedActionError::UnknownVessel(vessel_id))?
+                    .clone();
+                if vessel
+                    .operator
+                    .as_deref()
+                    .is_some_and(|op| op != inhabitant_id)
+                {
+                    return Err(TimedActionError::VesselInUse(vessel_id));
+                }
+                if cur_cell != vessel.position && !is_adjacent(cur_cell, vessel.position) {
+                    return Err(TimedActionError::NotAtVessel {
+                        vessel_id,
+                        vessel_pos: vessel.position,
+                    });
+                }
+                if cur_cell == (dest_row, dest_col) {
+                    return Err(TimedActionError::AlreadyAtDestination {
+                        row: dest_row,
+                        col: dest_col,
+                    });
+                }
+                let boarding =
+                    cur_cell != vessel.position && (dest_row, dest_col) == vessel.position;
+                if !boarding && !is_adjacent(vessel.position, (dest_row, dest_col)) {
+                    return Err(TimedActionError::DestinationNotAdjacent {
+                        from: vessel.position,
+                        to: (dest_row, dest_col),
+                    });
+                }
+                let start_cell = if boarding { cur_cell } else { vessel.position };
+                let from_m =
+                    self.domain
+                        .cell_center_m(DomainLevel::Medium, start_cell.0, start_cell.1);
+                let to_m = self
+                    .domain
+                    .cell_center_m(DomainLevel::Medium, dest_row, dest_col);
+                let dx = to_m.0 - from_m.0;
+                let dy = to_m.1 - from_m.1;
+                let dist_m = dx.hypot(dy).max(1.0);
+                let (ux, uy) = (dx / dist_m, dy / dist_m);
+
+                // Sample regional ocean current (cm/s -> m/s) at the vessel's coarse cell.
+                let med_size = self.domain.cell_size_m(DomainLevel::Medium);
+                let coarse_size = self.domain.cell_size_m(DomainLevel::Coarse);
+                let cr = (((vessel.position.0 as f64 + 0.5) * med_size / coarse_size) as usize)
+                    .min(self.domain.rows(DomainLevel::Coarse) - 1);
+                let cc = (((vessel.position.1 as f64 + 0.5) * med_size / coarse_size) as usize)
+                    .min(self.domain.cols(DomainLevel::Coarse) - 1);
+                let current = self.physical.ocean.currents.get(cr, cc);
+                let current_along_m_s =
+                    (current.u_east * 0.01) * ux + (current.v_north * 0.01) * uy;
+                let speed_m_s = (VESSEL_BASE_SPEED_M_S + current_along_m_s)
+                    .clamp(MIN_VESSEL_SPEED_M_S, MAX_VESSEL_SPEED_M_S);
+                let duration_s = (dist_m / speed_m_s).max(60.0);
+                let met = self.labour.met("walking_4_8_kmh_level")?;
+                if let Some(v) = self.actions.vessels.get_mut(&vessel_id) {
+                    v.operator = Some(inhabitant_id.to_string());
+                }
+                (
+                    ActiveTimedActionKind::TravelSea {
+                        vessel_id,
+                        dest_row,
+                        dest_col,
+                    },
+                    duration_s,
+                    met,
+                    0.0,
+                )
+            }
+            TimedActionRequest::Fish {
+                vessel_id,
+                wanted_kg,
+            } => {
+                if self.actions.fishery.is_none() {
+                    return Err(TimedActionError::NoFisheryStock);
+                }
+                let vessel = self
+                    .actions
+                    .vessels
+                    .get(&vessel_id)
+                    .ok_or(TimedActionError::UnknownVessel(vessel_id))?
+                    .clone();
+                if vessel
+                    .operator
+                    .as_deref()
+                    .is_some_and(|op| op != inhabitant_id)
+                {
+                    return Err(TimedActionError::VesselInUse(vessel_id));
+                }
+                if cur_cell != vessel.position || *land_mask.get(cur_cell.0, cur_cell.1) {
+                    return Err(TimedActionError::NotAtVessel {
+                        vessel_id,
+                        vessel_pos: vessel.position,
+                    });
+                }
+                if !wanted_kg.is_finite() || wanted_kg <= 0.0 || wanted_kg > vessel.capacity_kg {
+                    return Err(TimedActionError::InvalidAmount(format!(
+                        "wanted_kg must be in (0, {:.1}]",
+                        vessel.capacity_kg
+                    )));
+                }
+                let skill =
+                    self.skills
+                        .time_factor(&self.learning, inhabitant_id, Task::Foraging, now_s);
+                let duration_s =
+                    ((wanted_kg / FISH_CATCH_RATE_KG_PER_HOUR) * 3_600.0 * skill).max(60.0);
+                let met = self.labour.met("foraging_with_pack")?;
+                if let Some(v) = self.actions.vessels.get_mut(&vessel_id) {
+                    v.operator = Some(inhabitant_id.to_string());
+                }
+                (
+                    ActiveTimedActionKind::Fish {
+                        vessel_id,
+                        wanted_kg,
+                    },
+                    duration_s,
+                    met,
+                    0.0,
+                )
+            }
+            TimedActionRequest::HarvestForest { kg_wanted } => {
+                if !on_land {
+                    return Err(TimedActionError::LandRequired);
+                }
+                if !kg_wanted.is_finite() || kg_wanted <= 0.0 || kg_wanted > MAX_HARVEST_WOOD_KG {
+                    return Err(TimedActionError::InvalidAmount(format!(
+                        "kg_wanted must be in (0, {MAX_HARVEST_WOOD_KG:.1}]"
+                    )));
+                }
+                if *self.ecology.biomass_kgc_m2.get(cur_cell.0, cur_cell.1) <= 0.0 {
+                    return Err(TimedActionError::NoBiomassToHarvest);
+                }
+                let base = self.labour.fell_tree(LabourTool::SteelAxe, 30.0)?;
+                let skill =
+                    self.skills
+                        .time_factor(&self.learning, inhabitant_id, Task::Felling, now_s);
+                let scale = (kg_wanted / REFERENCE_30CM_TREE_WOOD_KG).max(0.05);
+                let duration_s = (base.duration_s * scale * skill).max(60.0);
+                (
+                    ActiveTimedActionKind::HarvestForest { kg_wanted },
+                    duration_s,
+                    base.met,
+                    0.0,
+                )
+            }
+            TimedActionRequest::MinePlacer { site_id } => {
+                if !on_land {
+                    return Err(TimedActionError::LandRequired);
+                }
+                let resources = self
+                    .resources
+                    .as_ref()
+                    .ok_or(TimedActionError::NoResourcesSurveyed)?;
+                let site = resources
+                    .site(site_id)
+                    .ok_or(ResourceError::UnknownSite(site_id))?;
+                if site.is_exhausted() {
+                    return Err(ResourceError::Exhausted(site_id).into());
+                }
+                if site.cell != cur_cell {
+                    return Err(TimedActionError::WrongCellForSite {
+                        site_id,
+                        site_cell: site.cell,
+                    });
+                }
+                let models = SecondaryModels::from_reference(self.labour.library())
+                    .map_err(|e| LabourError::MissingReference(format!("{e:?}")))?;
+                match site.kind {
+                    SiteKind::PlacerGold => {}
+                    SiteKind::Primary(super::deposits::DepositKind::Petroleum) => {
+                        return Err(ResourceError::NeedsDrillRig(site_id).into());
+                    }
+                    SiteKind::Primary(_) => {
+                        return Err(ResourceError::Buried {
+                            site: site_id,
+                            depth_m: site.depth_m,
+                        }
+                        .into());
+                    }
+                    SiteKind::Ironsand | SiteKind::PlacerDiamond | SiteKind::PlacerPlatinum => {
+                        return Err(ResourceError::WrongTool {
+                            site: site_id,
+                            tool: LabourTool::GoldPan,
+                        }
+                        .into());
+                    }
+                }
+                let panning = self.labour.pan_gravel(
+                    LabourTool::GoldPan,
+                    site.grade * models.placer_gravel_t_m3,
+                    false,
+                )?;
+                let skill =
+                    self.skills
+                        .time_factor(&self.learning, inhabitant_id, Task::Panning, now_s);
+                (
+                    ActiveTimedActionKind::MinePlacer { site_id },
+                    (panning.duration_s * skill).max(60.0),
+                    panning.met,
+                    0.0,
+                )
+            }
+            TimedActionRequest::ProcessCharcoal { wood_kg } => {
+                if !on_land {
+                    return Err(TimedActionError::LandRequired);
+                }
+                if !wood_kg.is_finite() || wood_kg <= 0.0 || wood_kg > MAX_HARVEST_WOOD_KG {
+                    return Err(TimedActionError::InvalidAmount(format!(
+                        "wood_kg must be in (0, {MAX_HARVEST_WOOD_KG:.1}]"
+                    )));
+                }
+                if unreserved_wood < wood_kg {
+                    return Err(TimedActionError::InsufficientStock {
+                        material: Material::Wood,
+                        needed_kg: wood_kg,
+                        available_kg: unreserved_wood,
+                    });
+                }
+                self.actions.reserve_wood_for(inhabitant_id, wood_kg);
+                let duration_s = ((wood_kg / CHARCOAL_PROCESS_KG_PER_HOUR) * 3_600.0).max(60.0);
+                let met = self.labour.met(AWAKE_AT_HOME_ACTIVITY)?;
+                (
+                    ActiveTimedActionKind::ProcessCharcoal { wood_kg },
+                    duration_s,
+                    met,
+                    0.0,
+                )
+            }
+            TimedActionRequest::ConstructStructure {
+                recipe: recipe_id,
+                row,
+                col,
+                wood_kg,
+            } => {
+                if row >= rows || col >= cols {
+                    return Err(TimedActionError::InvalidCell { row, col });
+                }
+                if cur_cell != (row, col) {
+                    return Err(TimedActionError::NotAtBuildSite { row, col });
+                }
+                let is_structure = matches!(
+                    recipe_id,
+                    RecipeId::WoodenShelter
+                        | RecipeId::Workshop
+                        | RecipeId::Storage
+                        | RecipeId::StoneHouse
+                );
+                if !is_structure {
+                    return Err(TimedActionError::InvalidRecipe(
+                        "recipe does not produce a structure".to_string(),
+                    ));
+                }
+                if !recipe_unlocked(recipe_id, knowledge) {
+                    return Err(TimedActionError::InvalidRecipe(format!(
+                        "{recipe_id:?} is not unlocked at knowledge {knowledge:.1}"
+                    )));
+                }
+                if !is_buildable_cell(
+                    &self.physical.geophysics.elevation_m,
+                    &self.physical.geophysics.land_mask,
+                    self.domain.cell_size_m(DomainLevel::Medium),
+                    row,
+                    col,
+                ) {
+                    return Err(TimedActionError::NotBuildable { row, col });
+                }
+                let pos = GridPosition::new(row as i32, col as i32);
+                if self.economy.structures.iter().any(|s| s.position == pos) {
+                    return Err(TimedActionError::CellOccupied { row, col });
+                }
+                if let Some(parcel) = self.society.parcels.get(&(row, col)) {
+                    if parcel.owner_id != inhabitant_id {
+                        return Err(TimedActionError::ParcelOwnedByAnother {
+                            row,
+                            col,
+                            owner: parcel.owner_id.clone(),
+                        });
+                    }
+                }
+                let min_wood = min_structure_wood_kg(recipe_id);
+                if !wood_kg.is_finite() || wood_kg < min_wood {
+                    return Err(TimedActionError::InvalidAmount(format!(
+                        "wood_kg must be at least {min_wood:.1} kg for {recipe_id:?}"
+                    )));
+                }
+                if unreserved_wood < wood_kg {
+                    return Err(TimedActionError::InsufficientStock {
+                        material: Material::Wood,
+                        needed_kg: wood_kg,
+                        available_kg: unreserved_wood,
+                    });
+                }
+                let mut built_id = None;
+                self.audited(|life, _| {
+                    built_id = life.materials.build(Material::Wood, wood_kg).ok();
+                })
+                .map_err(|e| TimedActionError::Audit(e.to_string()))?;
+                let structure_id = built_id.ok_or(TimedActionError::InsufficientStock {
+                    material: Material::Wood,
+                    needed_kg: wood_kg,
+                    available_kg: unreserved_wood,
+                })?;
+                self.consume_actor_material_attribution(inhabitant_id, Material::Wood, wood_kg);
+                let (task, share) = match recipe_id {
+                    RecipeId::StoneHouse => (
+                        self.labour
+                            .build_timber_frame(structure_floor_m2(recipe_id), false)?,
+                        1.0,
+                    ),
+                    _ => (
+                        self.labour
+                            .build_timber_frame(structure_floor_m2(recipe_id), true)?,
+                        SIMPLE_FRAME_LABOUR_SHARE,
+                    ),
+                };
+                let skill =
+                    self.skills
+                        .time_factor(&self.learning, inhabitant_id, Task::Building, now_s);
+                (
+                    ActiveTimedActionKind::ConstructStructure {
+                        recipe: recipe_id,
+                        row,
+                        col,
+                        structure_id,
+                        wood_kg,
+                    },
+                    (task.duration_s * share * skill).max(60.0),
+                    task.met,
+                    0.0,
+                )
+            }
+            TimedActionRequest::ConsumeFood {
+                material,
+                kg_wanted,
+            } => {
+                if !matches!(material, Material::PlantFood | Material::Meat) {
+                    return Err(TimedActionError::InvalidAmount(
+                        "food must be PlantFood or Meat".to_string(),
+                    ));
+                }
+                if !kg_wanted.is_finite() || kg_wanted <= 0.0 || kg_wanted > MAX_CONSUME_KG {
+                    return Err(TimedActionError::InvalidAmount(format!(
+                        "kg_wanted must be in (0, {MAX_CONSUME_KG:.1}]"
+                    )));
+                }
+                let avail = self.available_material_for(inhabitant_id, material);
+                if avail <= 0.0 {
+                    return Err(TimedActionError::InsufficientStock {
+                        material,
+                        needed_kg: kg_wanted,
+                        available_kg: avail,
+                    });
+                }
+                let met = self.labour.met(AWAKE_AT_HOME_ACTIVITY)?;
+                (
+                    ActiveTimedActionKind::ConsumeFood {
+                        material,
+                        kg_wanted,
+                    },
+                    EAT_DURATION_S,
+                    met,
+                    0.0,
+                )
+            }
+            TimedActionRequest::ConsumeWater { kg_wanted } => {
+                if !on_land {
+                    return Err(TimedActionError::LandRequired);
+                }
+                if !kg_wanted.is_finite() || kg_wanted <= 0.0 || kg_wanted > MAX_CONSUME_KG {
+                    return Err(TimedActionError::InvalidAmount(format!(
+                        "kg_wanted must be in (0, {MAX_CONSUME_KG:.1}]"
+                    )));
+                }
+                let has_tank = self.at_home(cur_cell)
+                    && self
+                        .household_water
+                        .as_ref()
+                        .is_some_and(|t| t.stored_kg > 0.0);
+                let has_surface = *self
+                    .physical
+                    .hydrology
+                    .surface_water
+                    .get(cur_cell.0, cur_cell.1)
+                    > 0.0
+                    || *self.physical.hydrology.runoff.get(cur_cell.0, cur_cell.1) > 0.0;
+                let has_soil = self
+                    .physical
+                    .hydrology
+                    .soil_water
+                    .get(cur_cell.0, cur_cell.1)
+                    .moisture_fraction
+                    >= SOIL_DRINKABLE_FRACTION;
+                let has_stock = self.materials.stock_kg(Material::Water) > 0.0;
+                if !has_tank && !has_surface && !has_soil && !has_stock {
+                    return Err(TimedActionError::NoWaterAvailable);
+                }
+                let met = self.labour.met(AWAKE_AT_HOME_ACTIVITY)?;
+                (
+                    ActiveTimedActionKind::ConsumeWater { kg_wanted },
+                    DRINK_DURATION_S,
+                    met,
+                    0.0,
+                )
+            }
+            TimedActionRequest::WorkEnterpriseShift { enterprise, hours } => {
+                let age_years = self
+                    .humans
+                    .registry
+                    .get_human(inhabitant_id)
+                    .map(|h| h.development.age_years)
+                    .unwrap_or(0.0);
+                if !age_years.is_finite() || age_years < MINIMUM_ADULT_CONSENT_AGE_YEARS {
+                    return Err(TimedActionError::MinorContractForbidden {
+                        inhabitant_id: inhabitant_id.to_string(),
+                        age_years,
+                        minimum_years: MINIMUM_ADULT_CONSENT_AGE_YEARS,
+                        action: "WorkEnterpriseShift".to_string(),
+                    });
+                }
+                if !hours.is_finite() || hours <= 0.0 || hours > 12.0 {
+                    return Err(TimedActionError::InvalidAmount(
+                        "shift hours must be in (0.0, 12.0]".to_string(),
+                    ));
+                }
+                let economy = self
+                    .money
+                    .as_ref()
+                    .ok_or_else(|| TimedActionError::EnterpriseUnavailable(enterprise.clone()))?;
+                let ent = economy
+                    .enterprise(&enterprise)
+                    .ok_or_else(|| TimedActionError::EnterpriseUnavailable(enterprise.clone()))?;
+                if !ent.staff.iter().any(|e| e.person == inhabitant_id) {
+                    return Err(TimedActionError::NotEnterpriseStaff {
+                        enterprise,
+                        inhabitant_id: inhabitant_id.to_string(),
+                    });
+                }
+                let met = self.labour.met(AWAKE_AT_HOME_ACTIVITY)?;
+                (
+                    ActiveTimedActionKind::WorkEnterpriseShift { enterprise, hours },
+                    (hours * 3_600.0).max(60.0),
+                    met,
+                    0.0,
+                )
+            }
+        };
+
+        let label = kind.label().to_string();
+        self.actions.active.insert(
+            inhabitant_id.to_string(),
+            ActiveTimedAction {
+                inhabitant_id: inhabitant_id.to_string(),
+                provider,
+                started_tick: self.tick,
+                kind,
+                duration_s,
+                worked_s: 0.0,
+                met,
+                carried_kg: action_carried_kg,
+            },
+        );
+        Ok(TimedActionStarted {
+            inhabitant_id: inhabitant_id.to_string(),
+            provider,
+            kind_label: label,
+            duration_s,
+        })
+    }
+
+    /// Advance all active timed actions by `dt_s` and execute completions
+    /// atomically against the canonical engine ledgers.
+    pub(super) fn step_timed_actions(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
+        if self.actions.active.is_empty() || dt_s <= 0.0 {
+            return Ok(());
+        }
+        let awake_met = self
+            .labour
+            .met(AWAKE_AT_HOME_ACTIVITY)
+            .map_err(IslandLifeError::Labour)?;
+        let ids: Vec<String> = self.actions.active.keys().cloned().collect();
+        let mut finished: Vec<ActiveTimedAction> = Vec::new();
+
+        for id in ids {
+            let Some(human) = self.humans.registry.get_human(&id) else {
+                self.actions.cancel_for(&id);
+                continue;
+            };
+            if !matches!(human.profile.status, HumanStatus::Alive) {
+                self.actions.cancel_for(&id);
+                continue;
+            }
+            if human.circadian.asleep
+                || matches!(
+                    human.economy_action.kind,
+                    ActionKind::Rest | ActionKind::SeekWater | ActionKind::SeekFood
+                )
+            {
+                continue;
+            }
+            let body = LabourBody::from_human(human);
+            let (met, carried_kg, done) = {
+                let action = self.actions.active.get_mut(&id).expect("listed");
+                action.worked_s += dt_s;
+                (
+                    action.met,
+                    action.carried_kg,
+                    action.worked_s + 1e-9 >= action.duration_s,
+                )
+            };
+            let extra = self
+                .labour
+                .energy_kcal(&body, met, dt_s)
+                .map_err(IslandLifeError::Labour)?
+                - self
+                    .labour
+                    .energy_kcal(&body, awake_met, dt_s)
+                    .map_err(IslandLifeError::Labour)?;
+            *self.labour_kcal.entry(id.clone()).or_insert(0.0) += extra.max(0.0);
+            self.physiques
+                .record(&self.physique_models, &id, met, dt_s, carried_kg);
+            if let Some(h) = self.humans.registry.get_human_mut(&id) {
+                h.labour_met = Some(met);
+            }
+            if done {
+                if let Some(action) = self.actions.active.remove(&id) {
+                    finished.push(action);
+                }
+            }
+        }
+
+        if finished.is_empty() {
+            return Ok(());
+        }
+
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
+        let area = self.domain.cell_area_m2(DomainLevel::Medium);
+        let now_s = self.sim_time_s as f64;
+        let patch = &self.placed.layout.patch;
+        let cell_m = self.domain.cell_size_m(DomainLevel::Medium);
+        let (estate_r0, estate_c0) = (
+            (patch.origin_y_m / cell_m).round() as i32,
+            (patch.origin_x_m / cell_m).round() as i32,
+        );
+
+        for action in finished {
+            let id = action.inhabitant_id.clone();
+            let label = action.kind.label().to_string();
+            let mut amount = 0.0;
+
+            match action.kind {
+                ActiveTimedActionKind::TravelLand {
+                    dest_row,
+                    dest_col,
+                    disembark_vessel_id,
+                } => {
+                    if let Some(h) = self.humans.registry.get_human_mut(&id) {
+                        h.set_runtime_position(GridPosition::new(dest_row as i32, dest_col as i32));
+                    }
+                    let in_block = (estate_r0..estate_r0 + 2).contains(&(dest_row as i32))
+                        && (estate_c0..estate_c0 + 2).contains(&(dest_col as i32));
+                    if in_block {
+                        let center =
+                            self.domain
+                                .cell_center_m(DomainLevel::Medium, dest_row, dest_col);
+                        self.positions.0.insert(
+                            id.clone(),
+                            EstatePosition {
+                                space: Space::Outdoors,
+                                position_m: center,
+                            },
+                        );
+                    } else {
+                        self.positions.0.remove(&id);
+                    }
+                    if let Some(vid) = disembark_vessel_id {
+                        if let Some(v) = self.actions.vessels.get_mut(&vid) {
+                            if v.operator.as_deref() == Some(&id) {
+                                v.operator = None;
+                            }
+                        }
+                    }
+                    amount = 1.0;
+                }
+                ActiveTimedActionKind::BuildVessel {
+                    dock_row,
+                    dock_col,
+                    structure_id,
+                    wood_kg,
+                } => {
+                    let vid = self.actions.next_vessel_id.saturating_add(1).max(1);
+                    self.actions.next_vessel_id = vid;
+                    self.actions.vessels.insert(
+                        vid,
+                        Vessel {
+                            id: vid,
+                            structure_id,
+                            owner_id: id.clone(),
+                            position: (dock_row, dock_col),
+                            wood_kg,
+                            capacity_kg: VESSEL_CAPACITY_KG,
+                            operator: None,
+                        },
+                    );
+                    self.skills
+                        .practise(&self.learning, &id, Task::Building, 1.0, now_s);
+                    amount = wood_kg;
+                }
+                ActiveTimedActionKind::TravelSea {
+                    vessel_id,
+                    dest_row,
+                    dest_col,
+                } => {
+                    if let Some(v) = self.actions.vessels.get_mut(&vessel_id) {
+                        v.position = (dest_row, dest_col);
+                        if v.operator.as_deref() == Some(&id) {
+                            v.operator = None;
+                        }
+                    }
+                    if let Some(h) = self.humans.registry.get_human_mut(&id) {
+                        h.set_runtime_position(GridPosition::new(dest_row as i32, dest_col as i32));
+                    }
+                    self.positions.0.remove(&id);
+                    amount = 1.0;
+                }
+                ActiveTimedActionKind::Fish {
+                    vessel_id,
+                    wanted_kg,
+                } => {
+                    if let Some(v) = self.actions.vessels.get_mut(&vessel_id) {
+                        if v.operator.as_deref() == Some(&id) {
+                            v.operator = None;
+                        }
+                    }
+                    let caught_kg = if let Some(fishery) = self.actions.fishery.as_mut() {
+                        fishery
+                            .stock
+                            .harvest_biomass(wanted_kg / 1_000.0)
+                            .map_err(|e| IslandLifeError::Audit(e.to_string()))?
+                            * 1_000.0
+                    } else {
+                        0.0
+                    };
+                    if caught_kg > 0.0 {
+                        self.audited(|life, ledger| {
+                            let _ = life.materials.land_fish(caught_kg, ledger);
+                        })?;
+                        self.society.credit_holding(&id, Material::Meat, caught_kg);
+                        self.skills
+                            .practise(&self.learning, &id, Task::Foraging, 1.0, now_s);
+                    }
+                    amount = caught_kg;
+                }
+                ActiveTimedActionKind::HarvestForest { kg_wanted } => {
+                    let cell = self.standing_cell(&id, rows, cols);
+                    let mut harvested = 0.0;
+                    self.audited(|life, ledger| {
+                        if let Ok(kg) = life.materials.gather_biotic(
+                            Material::Wood,
+                            kg_wanted,
+                            &mut life.ecology,
+                            cell,
+                            area,
+                            ledger,
+                        ) {
+                            harvested = kg;
+                        }
+                    })?;
+                    if harvested > 0.0 {
+                        self.society.credit_holding(&id, Material::Wood, harvested);
+                        self.skills
+                            .practise(&self.learning, &id, Task::Felling, 1.0, now_s);
+                    }
+                    amount = harvested;
+                }
+                ActiveTimedActionKind::MinePlacer { site_id } => {
+                    let models =
+                        SecondaryModels::from_reference(self.labour.library()).map_err(|e| {
+                            IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
+                        })?;
+                    if let Some(resources) = self.resources.as_mut() {
+                        if let Ok(work) = resources.work_day(
+                            site_id,
+                            LabourTool::GoldPan,
+                            false,
+                            &self.labour,
+                            &models,
+                        ) {
+                            let _ = self.materials.bank_mined(Material::Gold, work.product_kg);
+                            self.society
+                                .credit_holding(&id, Material::Gold, work.product_kg);
+                            amount = work.product_kg;
+                        }
+                    }
+                    self.skills
+                        .practise(&self.learning, &id, Task::Panning, 1.0, now_s);
+                }
+                ActiveTimedActionKind::ProcessCharcoal { wood_kg } => {
+                    self.actions.release_wood_for(&id, wood_kg);
+                    let mut produced = 0.0;
+                    self.audited(|life, ledger| {
+                        if let Ok(char_kg) = life.materials.make_charcoal(wood_kg, ledger) {
+                            produced = char_kg;
+                        }
+                    })?;
+                    if produced > 0.0 {
+                        self.society
+                            .credit_holding(&id, Material::Charcoal, produced);
+                    }
+                    amount = produced;
+                }
+                ActiveTimedActionKind::ConstructStructure {
+                    recipe: recipe_id,
+                    row,
+                    col,
+                    structure_id: _,
+                    wood_kg,
+                } => {
+                    if let Ok(placed_id) = self.economy.place_structure(
+                        &id,
+                        recipe_id,
+                        GridPosition::new(row as i32, col as i32),
+                        self.tick,
+                    ) {
+                        if let Some(parcel) = self.society.parcels.get_mut(&(row, col)) {
+                            parcel.structure_ids.push(placed_id);
+                        }
+                    }
+                    self.skills
+                        .practise(&self.learning, &id, Task::Building, 1.0, now_s);
+                    amount = wood_kg;
+                }
+                ActiveTimedActionKind::ConsumeFood {
+                    material,
+                    kg_wanted,
+                } => {
+                    let avail = self.available_material_for(&id, material);
+                    let kg = kg_wanted.min(avail);
+                    let mut eaten = 0.0;
+                    if kg > 0.0 {
+                        self.audited(|life, ledger| {
+                            if life.materials.eat(&id, material, kg, ledger).is_ok() {
+                                eaten = kg;
+                            }
+                        })?;
+                    }
+                    if eaten > 0.0 {
+                        self.consume_actor_material_attribution(&id, material, eaten);
+                        let kgc = eaten * composition(material).carbon_per_kg;
+                        if let Some(owed) = self.respired_since_meal.get_mut(&id) {
+                            *owed = (*owed - kgc).max(0.0);
+                        }
+                        if let Some(h) = self.humans.registry.get_human_mut(&id) {
+                            h.needs.hunger = (h.needs.hunger - 0.5).clamp(0.0, 1.0);
+                        }
+                    }
+                    amount = eaten;
+                }
+                ActiveTimedActionKind::ConsumeWater { kg_wanted } => {
+                    let stands = self.standing_cell(&id, rows, cols);
+                    let mut drunk = 0.0;
+                    self.audited(|life, ledger| {
+                        let mut remaining = kg_wanted;
+                        if life.at_home(stands) && life.materials.is_registered(&id) {
+                            if let Some(tank) = life.household_water.as_mut() {
+                                let from_tank = tank.draw(remaining);
+                                if from_tank > 0.0 && life.materials.drink(&id, from_tank).is_ok() {
+                                    let _ = life.materials.lose_water(
+                                        &id,
+                                        from_tank,
+                                        EXCRETION_TO_SOIL_FRACTION,
+                                        &mut life.physical.hydrology,
+                                        stands,
+                                        area,
+                                        ledger,
+                                    );
+                                    drunk += from_tank;
+                                    remaining = (remaining - from_tank).max(0.0);
+                                }
+                            }
+                        }
+                        if remaining > 0.0 && life.materials.is_registered(&id) {
+                            let gathered = life
+                                .materials
+                                .gather_water(
+                                    remaining,
+                                    &mut life.physical.hydrology,
+                                    stands,
+                                    area,
+                                    ledger,
+                                )
+                                .or_else(|_| {
+                                    life.materials.gather_soil_water(
+                                        remaining,
+                                        &mut life.physical.hydrology,
+                                        stands,
+                                        area,
+                                        ledger,
+                                    )
+                                })
+                                .unwrap_or_else(|_| {
+                                    life.materials.stock_kg(Material::Water).min(remaining)
+                                });
+                            if gathered > 0.0 && life.materials.drink(&id, gathered).is_ok() {
+                                let _ = life.materials.lose_water(
+                                    &id,
+                                    gathered,
+                                    EXCRETION_TO_SOIL_FRACTION,
+                                    &mut life.physical.hydrology,
+                                    stands,
+                                    area,
+                                    ledger,
+                                );
+                                drunk += gathered;
+                            }
+                        }
+                    })?;
+                    if drunk > 0.0 {
+                        *self.water_drunk_kg.entry(id.clone()).or_insert(0.0) += drunk;
+                        if let Some(owed) = self.lost_since_drink.get_mut(&id) {
+                            *owed = (*owed - drunk).max(0.0);
+                        }
+                        if let Some(h) = self.humans.registry.get_human_mut(&id) {
+                            h.needs.thirst = (h.needs.thirst - 0.5).clamp(0.0, 1.0);
+                        }
+                    }
+                    amount = drunk;
+                }
+                ActiveTimedActionKind::WorkEnterpriseShift { enterprise, hours } => {
+                    let pay = PayReference::from_reference(self.labour.library()).map_err(|e| {
+                        IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
+                    })?;
+                    if let Some(economy) = self.money.as_mut() {
+                        if let Some(ent) = economy
+                            .enterprises
+                            .iter_mut()
+                            .find(|e| e.name == enterprise)
+                        {
+                            let _ = ent.record_hours(&pay, &id, hours);
+                        }
+                    }
+                    amount = hours;
+                }
+            }
+
+            self.actions.record_completed(CompletedTimedAction {
+                tick: self.tick,
+                inhabitant_id: id,
+                provider: action.provider,
+                kind_label: label,
+                amount,
+            });
+        }
+
+        // Reconcile estate position if a human was moved onto the estate block.
+        let _ = (WATER_KG_PER_KCAL, medium_cell_of);
+        Ok(())
+    }
+
+    /// Advance coastal fishery Schaefer regeneration on the 6-hourly ecology cadence.
+    pub(super) fn regenerate_coastal_fishery(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
+        let Some(fishery) = self.actions.fishery.as_mut() else {
+            return Ok(());
+        };
+        if dt_s <= 0.0 {
+            return Ok(());
+        }
+        let model = FisheryModel::from_reference(self.labour.library())
+            .map_err(|e| IslandLifeError::Audit(format!("fishery model: {e:?}")))?;
+        let total_dt = fishery.pending_regen_dt_s + dt_s;
+        match fishery.stock.fish(&model, 0.0, total_dt) {
+            Ok(_) => {
+                fishery.pending_regen_dt_s = 0.0;
+                Ok(())
+            }
+            Err(
+                FisheryError::BiomassIncrementUnrepresentable
+                | FisheryError::BiomassRemainderUnrepresentable
+                | FisheryError::UnrepresentableGrowth,
+            ) => {
+                fishery.pending_regen_dt_s = total_dt;
+                Ok(())
+            }
+            Err(e) => Err(IslandLifeError::Audit(e.to_string())),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timed_action_state_is_empty_by_default() {
+        let state = TimedActionState::default();
+        assert!(state.is_empty());
+        assert!(!state.has_active("Gem-D"));
+    }
+}

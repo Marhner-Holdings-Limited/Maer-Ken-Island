@@ -1120,6 +1120,11 @@ pub fn attempt_conception(
     rng_registry: &RngRegistry,
     tick: mk_core::time::Tick,
 ) -> bool {
+    if mother.development.age_years < super::autonomy::ADULT_CONSENT_AGE_YEARS
+        || father.development.age_years < super::autonomy::ADULT_CONSENT_AGE_YEARS
+    {
+        return false;
+    }
     if !matches!(mother.biological_sex(), BiologicalSex::Female)
         || !matches!(father.biological_sex(), BiologicalSex::Male)
         || !is_reproductively_eligible(mother)

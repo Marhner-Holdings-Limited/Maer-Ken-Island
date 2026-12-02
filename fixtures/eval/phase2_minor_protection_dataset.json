@@ -1,0 +1,153 @@
+{
+  "dataset_version": "phase2-v1",
+  "description": "Deterministic $0.00 offline reference dataset for Phase 2 child-to-adult entry and 18.0-year minor protection.",
+  "cases": [
+    {
+      "id": "golden_newborn_with_two_parents",
+      "kind": "admission",
+      "input": {
+        "account_id": "acct-baby",
+        "name": "Piko",
+        "age_years": 0.0,
+        "height_cm": 49.1,
+        "minor_parent_ids": ["Gem-D", "Gem-K"]
+      },
+      "expect_valid": true
+    },
+    {
+      "id": "golden_adolescent_with_one_parent",
+      "kind": "admission",
+      "input": {
+        "account_id": "acct-teen",
+        "name": "Tama",
+        "age_years": 15.5,
+        "height_cm": 165.0,
+        "minor_parent_ids": ["guardian-1"]
+      },
+      "expect_valid": true
+    },
+    {
+      "id": "golden_adult_exactly_18",
+      "kind": "admission",
+      "input": {
+        "account_id": "acct-adult",
+        "name": "Rangi",
+        "age_years": 18.0,
+        "height_cm": 174.0
+      },
+      "expect_valid": true
+    },
+    {
+      "id": "adv_minor_missing_parents",
+      "kind": "admission",
+      "input": {
+        "account_id": "acct-bad-1",
+        "name": "Youngling",
+        "age_years": 17.9,
+        "height_cm": 170.0
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "adv_minor_three_parents",
+      "kind": "admission",
+      "input": {
+        "account_id": "acct-bad-2",
+        "name": "Youngling",
+        "age_years": 10.0,
+        "height_cm": 138.0,
+        "minor_parent_ids": ["p1", "p2", "p3"]
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "adv_minor_duplicate_parents",
+      "kind": "admission",
+      "input": {
+        "account_id": "acct-bad-3",
+        "name": "Youngling",
+        "age_years": 10.0,
+        "height_cm": 138.0,
+        "minor_parent_ids": ["p1", "p1"]
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "adv_adult_with_minor_parents",
+      "kind": "admission",
+      "input": {
+        "account_id": "acct-bad-4",
+        "name": "Adult",
+        "age_years": 22.0,
+        "height_cm": 175.0,
+        "minor_parent_ids": ["Gem-D"]
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "adv_founder_takeover_case_insensitive",
+      "kind": "admission",
+      "input": {
+        "account_id": "acct-bad-5",
+        "name": "  GeM-k ",
+        "age_years": 8.0,
+        "height_cm": 128.0,
+        "minor_parent_ids": ["parent-1"]
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "adv_height_below_45",
+      "kind": "admission",
+      "input": {
+        "account_id": "acct-bad-6",
+        "name": "Tiny",
+        "age_years": 0.0,
+        "height_cm": 44.0,
+        "minor_parent_ids": ["Gem-D"]
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "adv_age_negative",
+      "kind": "admission",
+      "input": {
+        "account_id": "acct-bad-7",
+        "name": "Neg",
+        "age_years": -0.1,
+        "height_cm": 50.0,
+        "minor_parent_ids": ["Gem-D"]
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "adv_age_over_max_lifespan",
+      "kind": "admission",
+      "input": {
+        "account_id": "acct-bad-8",
+        "name": "Elder",
+        "age_years": 123.0,
+        "height_cm": 160.0
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "adv_nan_age",
+      "kind": "admission",
+      "input_json": "{\"account_id\": \"acct-bad-9\", \"name\": \"NaN\", \"age_years\": NaN, \"height_cm\": 170.0}",
+      "expect_valid": false
+    },
+    {
+      "id": "adv_extra_field_forbidden",
+      "kind": "admission",
+      "input": {
+        "account_id": "acct-bad-10",
+        "name": "Extra",
+        "age_years": 25.0,
+        "height_cm": 170.0,
+        "bypass_consent": true
+      },
+      "expect_valid": false
+    }
+  ]
+}
