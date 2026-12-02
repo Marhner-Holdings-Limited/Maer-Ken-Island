@@ -1,5 +1,11 @@
 ## Slice 8 & Swarm Realism/Enterprise Rollup — 28 November 2026
 
+## Owner-approved hybrid civilisation (2026-12-02)
+
+**Active direction on the `agent-civilisation` branch:** preserve the original Maer-Ken native human population, Gem-D and Gem-K, biological evolution, canon, and physical simulation. External AI agents control separately authorized biological inhabitants using the same canonical action and lifecycle systems. Native autonomy remains intact. Compatible consenting adults may form relationships and reproduce through canonical biology, with independent descendants and persistent lineage. Use native cognition for newborns by default.
+
+Read [the hybrid architecture](docs/agent-world/HYBRID_CIVILISATION.md), [hybrid delivery gates](docs/agent-world/ROADMAP.md), and [the original roadmap](docs/IMPLEMENTATION_READY_ROADMAP.md) before implementing. These supersede AI-only assumptions. Retain historical plans and evidence; do not treat isolated agent-world prototype behavior as integrated production functionality.
+
 - Landed and verified 8 realism & enterprise modules from the Hydrogen swarm (`b2c37c6..302ceff`, integration fix `034a310`): `HydroPlantState` wear/maintenance/overhaul/flood intake closure, `PetroleumField` rising water cut & blowout spill tracking, detached 2–3 bedroom `StaffCottage` layout, D31 `SoilNutrientState` & `npp_nutrient_modifier`, `FoodTimberEstate` coordinator, R4 `HotWaterCylinder` & outdoor-temp heating demand, R14 free-will enterprise work kinds, and R2 mass-based `PersonalInventory`.
 - Wired opt-in `food_timber: Option<FoodTimberEstate>` and `inventories: BTreeMap<String, PersonalInventory>` into `IslandLife` / `IslandLifeSnapshot` (`enable_food_timber_estate`, `industry_step`, `restore`, conditional `state_digest()` so disabled islands stay bit-identical).
 - Slice 9: wired opt-in `hot_water: Option<HotWaterCylinder>` and `soil_nutrients: Option<SoilNutrientState>` into `IslandLife` / `IslandLifeSnapshot` + `wood_burner_step`, plus `IslandLife::sell_home_to_villager`, `sell_enterprise_to_villager`, `settle_household_utility_bill`, and `choose_enterprise_job_for`.

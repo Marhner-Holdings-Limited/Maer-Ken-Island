@@ -1,5 +1,11 @@
 # Handoff
 
+## Owner-approved hybrid civilisation (2026-12-02)
+
+**Active direction on the `agent-civilisation` branch:** preserve the original Maer-Ken native human population, Gem-D and Gem-K, biological evolution, canon, and physical simulation. External AI agents control separately authorized biological inhabitants using the same canonical action and lifecycle systems. Native autonomy remains intact. Compatible consenting adults may form relationships and reproduce through canonical biology, with independent descendants and persistent lineage. Use native cognition for newborns by default.
+
+Read [the hybrid architecture](docs/agent-world/HYBRID_CIVILISATION.md), [hybrid delivery gates](docs/agent-world/ROADMAP.md), and [the original roadmap](docs/IMPLEMENTATION_READY_ROADMAP.md) before implementing. These supersede AI-only assumptions. Retain historical plans and evidence; do not treat isolated agent-world prototype behavior as integrated production functionality.
+
 **Dated historical handoff:** Entries below describe the repository at their stated November dates, not live PR status. As of 2026-11-22, replay PR #75 is merged; PRs #76 and #136 remain under fresh CI verification. Check GitHub before treating older draft or pending statuses as current.
 
 Updated 2026-11-08 against `main` after PR #123 merged as `f62afa24fbc6e22bcdf36042a65cbddb4fc8df1d`. This is the front door for whoever picks the island up next, human or agent.

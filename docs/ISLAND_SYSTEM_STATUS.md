@@ -1,5 +1,14 @@
 # Island system status
 
+## Hybrid extension — status as of 2026-12-02
+
+The owner has approved the [hybrid civilisation architecture](agent-world/HYBRID_CIVILISATION.md)
+and [delivery roadmap](agent-world/ROADMAP.md). These are requirements, not completed
+runtime behavior. The original simulation remains authoritative; the agent-world
+prototype is not yet an integrated biological population or common economic ledger.
+No mixed-population, relationship, reproduction, or generational acceptance test is
+claimed here. Preserve existing native systems and historical evidence below.
+
 Updated 2026-11-07. This records what is implemented, measured and verified, and the known
 fidelity limits. The project is **not complete**: see "Not done", and `WORK_REMAINING.md` at the
 repository root for every open item with what it needs. `HANDOFF.md` is the front door.

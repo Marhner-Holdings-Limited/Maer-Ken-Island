@@ -1,5 +1,11 @@
 # Maer-ken-island
 
+## Owner-approved hybrid civilisation (2026-12-02)
+
+**Active direction on the `agent-civilisation` branch:** preserve the original Maer-Ken native human population, Gem-D and Gem-K, biological evolution, canon, and physical simulation. External AI agents control separately authorized biological inhabitants using the same canonical action and lifecycle systems. Native autonomy remains intact. Compatible consenting adults may form relationships and reproduce through canonical biology, with independent descendants and persistent lineage. Use native cognition for newborns by default.
+
+Read [the hybrid architecture](docs/agent-world/HYBRID_CIVILISATION.md), [hybrid delivery gates](docs/agent-world/ROADMAP.md), and [the original roadmap](docs/IMPLEMENTATION_READY_ROADMAP.md) before implementing. These supersede AI-only assumptions. Retain historical plans and evidence; do not treat isolated agent-world prototype behavior as integrated production functionality.
+
 Standalone island project bootstrapped from the human simulation work in `dylmarriner/Maer-Ken`.
 
 This repository carries forward the canonical Maer-Ken human schema/runtime and exposes it as a public API for island-specific simulation work.
