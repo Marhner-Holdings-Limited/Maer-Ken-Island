@@ -1717,6 +1717,9 @@ async fn properties_economy_and_timeline_serve_what_the_island_really_holds() {
     let id = serde_json::from_str::<serde_json::Value>(body_of(&response)).unwrap()["command"]
         .as_u64()
         .unwrap();
+    // These eventual-consistency polls share one per-IP API bucket. Keep all
+    // three below its 10 requests/second refill rate rather than testing the
+    // limiter accidentally while waiting for projections to update.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
         let (_, response) = get(port, &format!("/api/world/commands/{id}")).await;
@@ -1729,7 +1732,7 @@ async fn properties_economy_and_timeline_serve_what_the_island_really_holds() {
             std::time::Instant::now() < deadline,
             "the command never resolved"
         );
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -1754,7 +1757,7 @@ async fn properties_economy_and_timeline_serve_what_the_island_really_holds() {
             std::time::Instant::now() < deadline,
             "a structure that was built should be in the economy"
         );
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
 
     // Conversations, on this same island rather than another.
@@ -1787,7 +1790,7 @@ async fn properties_economy_and_timeline_serve_what_the_island_really_holds() {
             std::time::Instant::now() < deadline,
             "the islanders never said anything: {body}"
         );
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     };
 
     // The note is put on the page with `textContent`, so markdown in it
