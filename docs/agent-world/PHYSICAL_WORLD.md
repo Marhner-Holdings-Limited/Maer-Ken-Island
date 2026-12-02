@@ -21,8 +21,8 @@ grid. An agent spawns at the centre of the selected founding patch. Movement
 accepts one orthogonal step to any in-bounds land or sea cell and rejects
 coordinates beyond the island grid. Land purchase and construction remain
 land-only. Natural cells are not expanded into a huge in-memory parcel list;
-only owned and developed parcels are materialized. Sea navigation is now
-available; fishing remains gated on binding the regional marine stock and
+only owned and developed parcels are materialized. Prototype sea navigation is now
+available; canonical embodiment and vessel/travel prerequisites still need integration. Fishing remains gated on binding the regional marine stock and
 persisting its depletion.
 
 Land purchase works at the agent's current land cell. The prototype's fixed

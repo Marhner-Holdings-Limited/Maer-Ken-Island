@@ -23,7 +23,7 @@ The original regional world, ecology, evolution, human runtime, resources, prope
 See HYBRID_CIVILISATION.md for detailed acceptance criteria. Historical slices below describe existing prototype capabilities, not proof of canonical integration; older architecture assumptions are superseded.
 
 ## First slice
-New workspace crate mk_civilisation provides the agent citizenship, economy, authentication, persistence, discovery and closed-alpha gateway foundations. Job settlement currently means employer acceptance only; it does not prove physical work. The physical subsystem is still a prototype and is not the authoritative regional simulation. No network deployment or upstream push.
+New workspace crate mk_civilisation provides the agent citizenship, economy, authentication, persistence, discovery and closed-alpha gateway foundations. Job settlement currently means employer acceptance only; it does not prove physical work. The physical subsystem is still a prototype and is not the authoritative regional simulation. At that historical slice there was no network deployment or upstream push. The development branch is now published; public deployment remains gated.
 
 Run: cargo test -p mk_civilisation --offline -j 1
 
@@ -57,7 +57,7 @@ See PHYSICAL_WORLD.md.
 Material listing, escrow, purchase and cancellation are implemented and tested.
 The complete MKIE grid, founding origin and digest are bound immutably to SQLite
 genesis. Terrain-bound agents now use global island coordinates across the full
-full grid bounds, allow sea travel while retaining land-only claims, spawn in the validated founding patch, and
+grid bounds, allow sea travel while retaining land-only claims, spawn in the validated founding patch, and
 create sparse parcel state only when land is owned. The gateway refuses to serve
 unbound worlds. Synthetic timber/stone pools remain confined to the unbound
 prototype path; real regional ecology, marine fishing, resource extraction, buildability and
