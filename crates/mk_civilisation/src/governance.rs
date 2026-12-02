@@ -36,14 +36,14 @@ impl Proposal {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GovernanceView {
     pub transfer_tax_basis_points: u16,
     pub last_enacted: Option<String>,
     pub proposals: Vec<TaxProposalView>,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaxProposalView {
     pub id: String,
     pub proposer: String,

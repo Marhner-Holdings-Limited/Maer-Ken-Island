@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     env,
+    net::SocketAddr,
     sync::{Arc, Mutex},
     time::Instant,
 };
@@ -71,16 +72,15 @@ impl GatewayRateLimiter {
         }
     }
 
-    fn key_for(header: Option<&str>) -> String {
-        match header.and_then(|s| s.strip_prefix("Bearer ")) {
-            Some(tok) if !tok.is_empty() => blake3::hash(tok.as_bytes()).to_hex().to_string(),
-            _ => "anonymous".to_string(),
-        }
+    fn key_for(remote: Option<SocketAddr>) -> String {
+        remote
+            .map(|addr| addr.ip().to_string())
+            .unwrap_or_else(|| "unknown-peer".to_string())
     }
 
-    fn check(&self, header: Option<&str>) -> Result<(), u64> {
+    fn check(&self, remote: Option<SocketAddr>) -> Result<(), u64> {
         let now_ms = self.origin.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-        self.check_at(&Self::key_for(header), now_ms)
+        self.check_at(&Self::key_for(remote), now_ms)
     }
 
     fn check_at(&self, key: &str, now_ms: u64) -> Result<(), u64> {
@@ -452,11 +452,18 @@ async fn run() -> Result<(), String> {
                 .or(actions)
                 .or(operator_reconcile)
                 .or(operator_reconciliation_status);
-            let rate_limited_v1 = auth
+            let rate_limited_v1 = warp::path::peek()
+                .and(warp::addr::remote())
                 .and(warp::any().map(move || limiter.clone()))
                 .and_then(
-                    |header: Option<String>, limiter: GatewayRateLimiter| async move {
-                        match limiter.check(header.as_deref()) {
+                    |peek: warp::path::Peek,
+                     remote: Option<SocketAddr>,
+                     limiter: GatewayRateLimiter| async move {
+                        let path = peek.as_str();
+                        if path != "v1" && !path.starts_with("v1/") {
+                            return Ok::<(), warp::Rejection>(());
+                        }
+                        match limiter.check(remote) {
                             Ok(()) => Ok::<(), warp::Rejection>(()),
                             Err(retry_after) => Err(warp::reject::custom(RateLimited(retry_after))),
                         }
@@ -527,6 +534,50 @@ mod tests {
         assert_eq!(limiter.check_at("k2", 0), Ok(()));
         // Refills after 1s.
         assert_eq!(limiter.check_at("k1", 1_000), Ok(()));
+    }
+
+    #[test]
+    fn gateway_rate_limiter_keys_strictly_by_peer_ip_with_fallback() {
+        let peer_a_p1: SocketAddr = "127.0.0.1:41001".parse().unwrap();
+        let peer_a_p2: SocketAddr = "127.0.0.1:41002".parse().unwrap();
+        let peer_a_p3: SocketAddr = "127.0.0.1:41003".parse().unwrap();
+        let peer_b: SocketAddr = "10.0.0.2:41001".parse().unwrap();
+        let peer_v6: SocketAddr = "[::1]:50000".parse().unwrap();
+
+        assert_eq!(GatewayRateLimiter::key_for(Some(peer_a_p1)), "127.0.0.1");
+        assert_eq!(GatewayRateLimiter::key_for(Some(peer_a_p2)), "127.0.0.1");
+        assert_eq!(GatewayRateLimiter::key_for(Some(peer_v6)), "::1");
+        assert_eq!(GatewayRateLimiter::key_for(None), "unknown-peer");
+
+        let limiter = GatewayRateLimiter::new(2, 1);
+        assert_eq!(limiter.check(Some(peer_a_p1)), Ok(()));
+        assert_eq!(limiter.check(Some(peer_a_p2)), Ok(()));
+        let retry = limiter
+            .check(Some(peer_a_p3))
+            .expect_err("same IP across ports shares bucket and hits rate limit");
+        assert!(retry >= 1);
+
+        let resp = rate_limited_response(retry);
+        assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            resp.headers()
+                .get("Retry-After")
+                .and_then(|v| v.to_str().ok()),
+            Some(retry.to_string().as_str())
+        );
+
+        // Other peer IPs and unknown-peer keep independent buckets, and bucket
+        // cardinality matches distinct peer IPs only.
+        assert_eq!(limiter.check(Some(peer_b)), Ok(()));
+        assert_eq!(limiter.check(None), Ok(()));
+        assert_eq!(limiter.check(None), Ok(()));
+        assert!(limiter.check(None).is_err());
+
+        let buckets = limiter.buckets.lock().unwrap();
+        assert_eq!(buckets.len(), 3);
+        assert!(buckets.contains_key("127.0.0.1"));
+        assert!(buckets.contains_key("10.0.0.2"));
+        assert!(buckets.contains_key("unknown-peer"));
     }
 }
 

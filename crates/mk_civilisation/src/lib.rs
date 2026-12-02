@@ -50,6 +50,7 @@ pub struct World {
     jobs: BTreeMap<String, Job>,
     businesses: BTreeMap<String, business::Business>,
     governance: governance::Governance,
+    #[serde(skip)]
     journal: Vec<Entry>,
     physical: Physical,
 }

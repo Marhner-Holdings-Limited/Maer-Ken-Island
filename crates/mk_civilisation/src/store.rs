@@ -413,6 +413,24 @@ fn save_snapshot(
     Ok(())
 }
 
+fn record_command(
+    tx: &Transaction<'_>,
+    id: &str,
+    payload: &str,
+    world: &World,
+    terrain_bound: bool,
+) -> Result<(), StoreError> {
+    tx.execute(
+        "INSERT INTO commands(command_id,payload) VALUES(?1,?2)",
+        params![id, payload],
+    )?;
+    let seq = tx.last_insert_rowid();
+    if seq % SNAPSHOT_INTERVAL == 0 {
+        save_snapshot(tx, seq, world, terrain_bound)?;
+    }
+    Ok(())
+}
+
 fn replay(
     db: &Transaction<'_>,
     treasury: u64,
@@ -599,6 +617,10 @@ impl Store {
                     return Err(StoreError::Conflict);
                 }
                 tx.execute(
+                    "DELETE FROM world_snapshots WHERE seq = 0 AND terrain_bound = 0",
+                    [],
+                )?;
+                tx.execute(
                     "INSERT INTO terrain_binding(id,terrain,origin_row,origin_col,digest) VALUES(1,?1,?2,?3,?4)",
                     params![terrain_bytes, origin_row_db, origin_col_db, digest],
                 )?;
@@ -668,14 +690,7 @@ impl Store {
             if !world.conserved() || !world.materials_conserved() {
                 return Err(StoreError::Corrupt);
             }
-            tx.execute(
-                "INSERT INTO commands(command_id,payload) VALUES(?1,?2)",
-                params![id, payload],
-            )?;
-            let seq = tx.last_insert_rowid();
-            if seq % SNAPSHOT_INTERVAL == 0 {
-                save_snapshot(&tx, seq, &world, self.terrain.is_some())?;
-            }
+            record_command(&tx, id, &payload, &world, self.terrain.is_some())?;
         }
         tx.commit()?;
         self.world = world;
@@ -691,7 +706,9 @@ impl Store {
         let seq: i64 = tx.query_row("SELECT COALESCE(MAX(seq), 0) FROM commands", [], |r| {
             r.get(0)
         })?;
-        save_snapshot(&tx, seq, &world, self.terrain.is_some())?;
+        if seq > 0 {
+            save_snapshot(&tx, seq, &world, self.terrain.is_some())?;
+        }
         tx.commit()?;
         self.world = world;
         Ok(seq)
@@ -915,11 +932,14 @@ pub struct AgentView {
     pub terrain: Option<TerrainOverlay>,
 }
 
-fn authenticate(db: &Connection, token: &str) -> Result<String, StoreError> {
+fn token_hash(token: &str) -> Result<String, StoreError> {
     if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(StoreError::Unauthorized);
     }
-    let digest = blake3::hash(token.as_bytes()).to_hex().to_string();
+    Ok(blake3::hash(token.as_bytes()).to_hex().to_string())
+}
+
+fn authenticate_hash(db: &Connection, digest: &str) -> Result<String, StoreError> {
     db.query_row(
         "SELECT agent FROM agent_credentials WHERE token_hash=?1 AND revoked=0",
         [digest],
@@ -927,6 +947,11 @@ fn authenticate(db: &Connection, token: &str) -> Result<String, StoreError> {
     )
     .optional()?
     .ok_or(StoreError::Unauthorized)
+}
+
+fn authenticate(db: &Connection, token: &str) -> Result<String, StoreError> {
+    let digest = token_hash(token)?;
+    authenticate_hash(db, &digest)
 }
 
 fn new_credential() -> Result<(String, String), StoreError> {
@@ -954,10 +979,8 @@ impl Store {
         ensure_not_reconciled(&tx)?;
         let mut world = replay(&tx, self.treasury, self.starter, self.terrain.as_ref())?;
         command.apply(&mut world).map_err(StoreError::Domain)?;
-        tx.execute(
-            "INSERT INTO commands(command_id,payload) VALUES(?1,?2)",
-            params![id, serde_json::to_string(&command)?],
-        )?;
+        let payload = serde_json::to_string(&command)?;
+        record_command(&tx, &id, &payload, &world, self.terrain.is_some())?;
         tx.execute(
             "INSERT INTO agent_credentials(agent,token_hash) VALUES(?1,?2)",
             params![agent, hash],
@@ -990,8 +1013,25 @@ impl Store {
 
     /// Self-service credential rotation authenticated by the citizen's current bearer token (`PORT-02`).
     pub fn rotate_self_credential(&mut self, token: &str) -> Result<String, StoreError> {
-        let agent = authenticate(&self.db, token)?;
-        self.rotate_credential(&agent)
+        let current_hash = token_hash(token)?;
+        let (new_token, new_hash) = new_credential()?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let agent = authenticate_hash(&tx, &current_hash)?;
+        if tx.execute(
+            "UPDATE agent_credentials SET token_hash=?1 WHERE agent=?2 AND token_hash=?3 AND revoked=0",
+            params![new_hash, agent, current_hash],
+        )? != 1
+        {
+            return Err(StoreError::Unauthorized);
+        }
+        tx.execute(
+            "INSERT INTO credential_audit(agent, event) VALUES(?1, 'rotate')",
+            [&agent],
+        )?;
+        tx.commit()?;
+        Ok(new_token)
     }
 
     pub fn revoke(&mut self, agent: &str) -> Result<(), StoreError> {
@@ -1019,8 +1059,28 @@ impl Store {
 
     /// Self-service immediate credential revocation authenticated by the citizen's bearer token (`PORT-02`).
     pub fn revoke_self_credential(&mut self, token: &str) -> Result<(), StoreError> {
-        let agent = authenticate(&self.db, token)?;
-        self.revoke(&agent)
+        let current_hash = token_hash(token)?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let agent = authenticate_hash(&tx, &current_hash)?;
+        if tx.execute(
+            "UPDATE agent_credentials SET revoked=1 WHERE agent=?1 AND token_hash=?2 AND revoked=0",
+            params![agent, current_hash],
+        )? != 1
+        {
+            return Err(StoreError::Unauthorized);
+        }
+        tx.execute(
+            "UPDATE embodiment_bindings SET lifecycle_state='revoked' WHERE account_id=?1 AND lifecycle_state != 'deceased'",
+            [&agent],
+        )?;
+        tx.execute(
+            "INSERT INTO credential_audit(agent, event) VALUES(?1, 'revoke')",
+            [&agent],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Read the credential lifecycle audit trail (`rotate` / `revoke` events, never secrets).
@@ -1283,10 +1343,7 @@ impl Store {
             if !world.conserved() || !world.materials_conserved() {
                 return Err(StoreError::Corrupt);
             }
-            tx.execute(
-                "INSERT INTO commands(command_id,payload) VALUES(?1,?2)",
-                params![id, payload],
-            )?;
+            record_command(&tx, &id, &payload, &world, self.terrain.is_some())?;
         }
         tx.commit()?;
         self.world = world;

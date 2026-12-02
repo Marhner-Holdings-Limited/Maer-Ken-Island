@@ -103,3 +103,103 @@ fn self_service_rotation_and_revocation_preserve_body_and_record_audit() {
         vec!["rotate".to_string(), "revoke".to_string()]
     );
 }
+
+#[test]
+fn concurrent_connections_cannot_rotate_or_revoke_same_token_twice() {
+    use rusqlite::Connection;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("world.sqlite");
+    let mut store_a = Store::open(&db, 10_000, 1_000).unwrap();
+    let mut store_b = Store::open(&db, 10_000, 1_000).unwrap();
+
+    let alice_token = store_a.provision("op-a", "alice").unwrap();
+    let bob_token = store_a.provision("op-b", "bob").unwrap();
+
+    // Hold a SQLite IMMEDIATE lock across a third connection so both Store
+    // connections enter rotate_self_credential simultaneously and race on the
+    // exact same token inside their write transactions.
+    let blocker = Connection::open(&db).unwrap();
+    blocker.busy_timeout(Duration::from_secs(5)).unwrap();
+    blocker.execute_batch("BEGIN IMMEDIATE;").unwrap();
+
+    let (res_a, res_b) = std::thread::scope(|s| {
+        let a = s.spawn(|| store_a.rotate_self_credential(&alice_token));
+        let b = s.spawn(|| store_b.rotate_self_credential(&alice_token));
+        std::thread::sleep(Duration::from_millis(80));
+        blocker.execute_batch("ROLLBACK;").unwrap();
+        (a.join().unwrap(), b.join().unwrap())
+    });
+
+    let active_alice_token = match (res_a, res_b) {
+        (Ok(new_tok), Err(StoreError::Unauthorized))
+        | (Err(StoreError::Unauthorized), Ok(new_tok)) => new_tok,
+        other => panic!("expected exactly one rotation to succeed, got {other:?}"),
+    };
+    assert_ne!(active_alice_token, alice_token);
+    assert_eq!(
+        store_a.credential_audit_events("alice").unwrap(),
+        vec!["rotate".to_string()]
+    );
+    assert!(matches!(
+        store_a.agent_view(&alice_token),
+        Err(StoreError::Unauthorized)
+    ));
+    assert_eq!(
+        store_b.agent_view(&active_alice_token).unwrap().agent,
+        "alice"
+    );
+
+    // Race rotate_self_credential against revoke_self_credential on the same active token.
+    blocker.execute_batch("BEGIN IMMEDIATE;").unwrap();
+    let (rot_res, rev_res) = std::thread::scope(|s| {
+        let a = s.spawn(|| store_a.rotate_self_credential(&active_alice_token));
+        let b = s.spawn(|| store_b.revoke_self_credential(&active_alice_token));
+        std::thread::sleep(Duration::from_millis(80));
+        blocker.execute_batch("ROLLBACK;").unwrap();
+        (a.join().unwrap(), b.join().unwrap())
+    });
+
+    match (rot_res, rev_res) {
+        (Ok(rotated_again), Err(StoreError::Unauthorized)) => {
+            assert_eq!(
+                store_a.credential_audit_events("alice").unwrap(),
+                vec!["rotate".to_string(), "rotate".to_string()]
+            );
+            assert!(matches!(
+                store_b.agent_view(&active_alice_token),
+                Err(StoreError::Unauthorized)
+            ));
+            assert_eq!(store_b.agent_view(&rotated_again).unwrap().agent, "alice");
+        }
+        (Err(StoreError::Unauthorized), Ok(())) => {
+            assert_eq!(
+                store_a.credential_audit_events("alice").unwrap(),
+                vec!["rotate".to_string(), "revoke".to_string()]
+            );
+            assert!(matches!(
+                store_a.agent_view(&active_alice_token),
+                Err(StoreError::Unauthorized)
+            ));
+        }
+        other => panic!("expected exactly one of rotate/revoke to win, got {other:?}"),
+    }
+
+    // Sequential interleaving across two open connections: once revoked on one
+    // connection, the second connection cannot revoke or rotate with the stale token.
+    assert_eq!(store_b.agent_view(&bob_token).unwrap().agent, "bob");
+    store_a.revoke_self_credential(&bob_token).unwrap();
+    assert!(matches!(
+        store_b.revoke_self_credential(&bob_token),
+        Err(StoreError::Unauthorized)
+    ));
+    assert!(matches!(
+        store_b.rotate_self_credential(&bob_token),
+        Err(StoreError::Unauthorized)
+    ));
+    assert_eq!(
+        store_b.credential_audit_events("bob").unwrap(),
+        vec!["revoke".to_string()]
+    );
+}

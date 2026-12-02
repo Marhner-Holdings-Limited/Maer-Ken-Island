@@ -56,10 +56,15 @@ target/debug/maer-gateway "$DB" 1000000 1000 revoke agent-a
   living body, and logs `'revoke'` in `credential_audit`.
 - GET /v1/me/audit: authenticated citizen credential lifecycle audit trail
   (`rotate` / `revoke` event names, zero secrets).
-- Rate limiting: `/v1/*` routes enforce a per-key token-bucket limiter
-  (`MAER_GATEWAY_RATE_LIMIT_BURST` / `MAER_GATEWAY_RATE_LIMIT_PER_MIN`,
-  returning HTTP `429` + `Retry-After`) and security headers (`nosniff`,
-  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`).
+- Rate limiting: `/v1/*` routes enforce a pre-auth per-client-IP token-bucket
+  limiter keyed strictly by peer socket IP (`warp::addr::remote()`, falling back
+  to `"unknown-peer"`), ignoring `Authorization` and proxy headers so rotating
+  invalid credentials share the same IP bucket and cannot inflate bucket
+  cardinality. Configured via `MAER_GATEWAY_RATE_LIMIT_BURST` (default `120`)
+  and `MAER_GATEWAY_RATE_LIMIT_PER_MIN` (default `120`), returning HTTP
+  `429 Too Many Requests` + `Retry-After`. `GET /health` is exempt. Security
+  headers (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`)
+  are included on JSON responses.
 - POST /v1/actions: authenticated command, maximum body 8192 bytes.
   Accepts a command_id and a nested action object.
   Actions: transfer (to, amount), post_job (job, reward), claim_job (job),

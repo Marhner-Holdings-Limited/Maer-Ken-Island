@@ -37,12 +37,12 @@ impl Inventory {
         }
     }
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PhysicalView {
     pub position: Position,
     pub inventory: Inventory,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ParcelView {
     pub position: Position,
     pub kind: String,
@@ -405,7 +405,7 @@ pub enum OfferStatus {
     Cancelled,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OfferView {
     pub id: String,
     pub seller: String,

@@ -24,7 +24,12 @@ fn free_port() -> u16 {
         .port()
 }
 
-fn http_request(port: u16, method: &str, path: &str, token: Option<&str>) -> (u16, String) {
+fn http_request_with_headers(
+    port: u16,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+) -> (u16, String, String) {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect gateway");
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
@@ -45,11 +50,22 @@ fn http_request(port: u16, method: &str, path: &str, token: Option<&str>) -> (u1
         .and_then(|line| line.split_whitespace().nth(1))
         .and_then(|code| code.parse::<u16>().ok())
         .expect("HTTP status code");
-    (status, body.to_string())
+    (status, head.to_string(), body.to_string())
 }
 
-#[test]
-fn gateway_http_self_service_rotate_and_revoke() {
+fn http_request(port: u16, method: &str, path: &str, token: Option<&str>) -> (u16, String) {
+    let (status, _head, body) = http_request_with_headers(port, method, path, token);
+    (status, body)
+}
+
+fn header_value<'a>(head: &'a str, name: &str) -> Option<&'a str> {
+    head.lines().skip(1).find_map(|line| {
+        let (k, v) = line.split_once(':')?;
+        k.trim().eq_ignore_ascii_case(name).then(|| v.trim())
+    })
+}
+
+fn spawn_gateway(rate_limit: Option<(u64, u64)>) -> (tempfile::TempDir, String, u16, ChildGuard) {
     let dir = tempfile::tempdir().expect("tempdir");
     let db = dir.path().join("world.sqlite");
     let terrain = Terrain {
@@ -66,14 +82,17 @@ fn gateway_http_self_service_rotate_and_revoke() {
     drop(store);
 
     let port = free_port();
-    let child = Command::new(env!("CARGO_BIN_EXE_maer-gateway"))
-        .arg(&db)
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_maer-gateway"));
+    cmd.arg(&db)
         .args(["10000", "1000", "serve", &port.to_string()])
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn maer-gateway");
-    let _guard = ChildGuard(child);
+        .stderr(Stdio::null());
+    if let Some((burst, per_min)) = rate_limit {
+        cmd.env("MAER_GATEWAY_RATE_LIMIT_BURST", burst.to_string())
+            .env("MAER_GATEWAY_RATE_LIMIT_PER_MIN", per_min.to_string());
+    }
+    let child = cmd.spawn().expect("spawn maer-gateway");
+    let guard = ChildGuard(child);
 
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
@@ -84,6 +103,13 @@ fn gateway_http_self_service_rotate_and_revoke() {
         assert!(Instant::now() < deadline, "gateway did not listen in time");
         thread::sleep(Duration::from_millis(25));
     }
+
+    (dir, token, port, guard)
+}
+
+#[test]
+fn gateway_http_self_service_rotate_and_revoke() {
+    let (_dir, token, port, _guard) = spawn_gateway(None);
 
     let (status, _) = http_request(port, "GET", "/v1/me", Some(&token));
     assert_eq!(status, 200);
@@ -116,47 +142,47 @@ fn gateway_http_self_service_rotate_and_revoke() {
 
 #[test]
 fn gateway_http_enforces_token_bucket_rate_limits_with_429() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let db = dir.path().join("world.sqlite");
-    let terrain = Terrain {
-        rows: 5,
-        cols: 5,
-        cell_size_m: 2000.0,
-        elevation_m: vec![12.0; 25],
-        land: vec![true; 25],
-    };
-    let terrain_bytes = terrain.encode();
-    let mut store = Store::open_with_terrain(&db, 10_000, 1_000, &terrain_bytes, 0, 0)
-        .expect("open_with_terrain");
-    let token = store.provision("owner-1", "agent-1").expect("provision");
-    drop(store);
-
-    let port = free_port();
-    let child = Command::new(env!("CARGO_BIN_EXE_maer-gateway"))
-        .arg(&db)
-        .args(["10000", "1000", "serve", &port.to_string()])
-        .env("MAER_GATEWAY_RATE_LIMIT_BURST", "2")
-        .env("MAER_GATEWAY_RATE_LIMIT_PER_MIN", "1")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn maer-gateway");
-    let _guard = ChildGuard(child);
-
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Ok(s) = TcpStream::connect(("127.0.0.1", port)) {
-            let _ = s.shutdown(std::net::Shutdown::Both);
-            break;
-        }
-        assert!(Instant::now() < deadline, "gateway did not listen in time");
-        thread::sleep(Duration::from_millis(25));
-    }
+    let (_dir, token, port, _guard) = spawn_gateway(Some((2, 1)));
 
     assert_eq!(http_request(port, "GET", "/v1/me", Some(&token)).0, 200);
     assert_eq!(http_request(port, "GET", "/v1/me", Some(&token)).0, 200);
-    let (status, body) = http_request(port, "GET", "/v1/me", Some(&token));
+    let (status, head, body) = http_request_with_headers(port, "GET", "/v1/me", Some(&token));
     assert_eq!(status, 429);
+    let retry_after: u64 = header_value(&head, "retry-after")
+        .expect("Retry-After header")
+        .parse()
+        .expect("numeric Retry-After");
+    assert!(retry_after >= 1);
     let err: serde_json::Value = serde_json::from_str(&body).expect("429 json");
     assert_eq!(err["error"], serde_json::json!("rate_limited"));
+}
+
+#[test]
+fn gateway_http_rate_limits_rotating_invalid_bearer_tokens_by_ip() {
+    let (_dir, token, port, _guard) = spawn_gateway(Some((2, 1)));
+
+    assert_eq!(
+        http_request(port, "GET", "/v1/me", Some("invalid-random-token-1")).0,
+        401
+    );
+    assert_eq!(
+        http_request(port, "GET", "/v1/me", Some("invalid-random-token-2")).0,
+        401
+    );
+
+    let (status, head, body) =
+        http_request_with_headers(port, "GET", "/v1/me", Some("invalid-random-token-3"));
+    assert_eq!(status, 429);
+    let retry_after: u64 = header_value(&head, "retry-after")
+        .expect("Retry-After header")
+        .parse()
+        .expect("numeric Retry-After");
+    assert!(retry_after >= 1);
+    let err: serde_json::Value = serde_json::from_str(&body).expect("429 json");
+    assert_eq!(err["error"], serde_json::json!("rate_limited"));
+    assert!(err["retry_after_seconds"].as_u64().unwrap_or(0) >= 1);
+
+    // Same IP bucket is shared across credentials, while /health remains exempt.
+    assert_eq!(http_request(port, "GET", "/v1/me", Some(&token)).0, 429);
+    assert_eq!(http_request(port, "GET", "/health", None).0, 200);
 }
