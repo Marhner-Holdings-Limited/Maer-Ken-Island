@@ -12,7 +12,7 @@ Maer-Ken World progresses from verifying and hardening its in-flight hybrid embo
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Gates 1–3 Hardening & Verification** - Verify and harden in-flight hybrid embodiment, account/body separation, native autonomy preservation, and deterministic `SafeSurvival` disconnect/reconnect behavior.
+- [x] **Phase 1: Gates 1–3 Hardening & Verification** - Verify and harden in-flight hybrid embodiment, account/body separation, native autonomy preservation, and deterministic `SafeSurvival` disconnect/reconnect behavior. (completed 2026-12-02)
 - [ ] **Phase 2: Child-to-Adult External AI Entry & Minor Protection** - Enable child-to-adult external AI admission with consenting simulated parents and strict `18.0`-year adult-consent gates.
 - [ ] **Phase 3: Gate 4 Ledger Reconciliation (`mk_civilisation` → `mk_engine::regional`)** - Reconcile prototype wallets, jobs, listings, and land into one canonical economy and unified `TimedActionRequest` work pipeline.
 - [ ] **Phase 4: Phase 4b Industry & Founding Town Completion** - Complete petroleum/gas, food/timber/housing supply chains, and founding town payroll/dividends with step-level conservation closure.
@@ -137,7 +137,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Gates 1–3 Hardening & Verification | 0/TBD | Not started | - |
+| 1. Gates 1–3 Hardening & Verification | 2/2 | Complete    | 2026-12-02 |
 | 2. Child-to-Adult External AI Entry & Minor Protection | 0/TBD | Not started | - |
 | 3. Gate 4 Ledger Reconciliation (`mk_civilisation` → `mk_engine::regional`) | 0/TBD | Not started | - |
 | 4. Phase 4b Industry & Founding Town Completion | 0/TBD | Not started | - |

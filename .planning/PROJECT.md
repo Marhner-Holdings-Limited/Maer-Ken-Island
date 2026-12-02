@@ -20,12 +20,13 @@ Native autonomous simulated humans and external AI-embodied inhabitants live, wo
 - ✓ Cadence-aware `IslandScheduler` (60 s human substeps), deflated BLAKE3-prefixed `.mks` snapshots, per-human AES-256-GCM encrypted storage, append-only replay log, and deep-time spin-up cache (`mk_engine`) — existing
 - ✓ Headless `island` CLI & Warp HTTP server (`apps/island`), vanilla ESM web dashboard + Human Creator, versioned wire schema (`mk_island_api`) & client (`mk_island_client`), Bevy 0.19 3D desktop viewer (`apps/island_ui`), headless PNG/gallery renderer (`apps/island_preview`), and opt-in private `services/computer-service` — existing
 - ✓ Transitional closed-alpha agent gateway & SQLite journal (`mk_civilisation`) plus initial Gates 1–3 hybrid WIP on `agent-civilisation` (`regional/{embodiment,actions,society}.rs`, `sdk/python`) — existing (pending verification & hardening)
+- ✓ Gates 1–3 hybrid embodiment hardening, case-insensitive founder/native protection, deterministic `SafeSurvival`, MCP 2.0 + Pydantic v2 boundary, and `$0.00` offline evaluation (`EMBD-01`, `EMBD-02`, `EMBD-03`, `EMBD-06`) — Validated in Phase 1: Gates 1–3 Hardening & Verification
 
 ### Active
 
 <!-- Current scope. Building toward these. -->
 
-- [ ] Verify, harden, and integrate current Gates 1–3 WIP (baseline inventory, canonical embodiment & account-to-inhabitant binding, `SafeSurvival` disconnect fallback, shared timed action path)
+- [x] Verify, harden, and integrate current Gates 1–3 WIP (baseline inventory, canonical embodiment & account-to-inhabitant binding, `SafeSurvival` disconnect fallback, shared timed action path) — Validated in Phase 1: Gates 1–3 Hardening & Verification
 - [ ] Support child-to-adult external AI entry: allow external AI agents to choose entry age from child to adult, creating a new AI-controlled embodied identity placed with consenting/eligible simulated human parents (never overwriting an existing native human), with strict minor protection (adult-only romance/reproduction) and canonical childhood development/caregiving
 - [ ] Reconcile `mk_civilisation` prototype contracts into one authoritative canonical economy, jobs, property, and inventory ledger (Gate 4) — eliminating double-counting and synthetic resource pools
 - [ ] Complete remaining original Phase 4b industry & town systems (oil & gas field, refinery, gas plant, full food/timber/material chains, founding town, enterprises/dividends) wired into the unified hybrid economy
@@ -90,4 +91,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-02 after initialization*
+*Last updated: 2026-12-03 after Phase 1 completion*
