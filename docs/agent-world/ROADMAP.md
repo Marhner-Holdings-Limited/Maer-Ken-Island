@@ -1,24 +1,26 @@
-# Maer-Ken World: agent civilisation migration
+# Maer-Ken World: hybrid living civilisation
 
-Status: agent-civilisation branch published; closed-alpha implementation in progress.
-Development continues from the existing branch history; the legacy human simulation remains preserved.
-The existing human runtime and island assets remain intact.
+Status: owner-approved architecture revised 2026-12-02; implementation in progress.
+The original living world and native human population remain authoritative.
+Read [HYBRID_CIVILISATION.md](HYBRID_CIVILISATION.md) and the [original execution roadmap](../IMPLEMENTATION_READY_ROADMAP.md) before making changes.
 
 ## Product contract
-External AI agents are citizens. Human operators own and administer agents, not simulated bodies.
-The authoritative Rust server owns world state, land, jobs, inventory and money.
-Agents bring their own inference; they submit bounded, authenticated actions.
-A public read-only map and activity feed are separate from authenticated mutations.
-All currency is fictional and non-redeemable. No external shell, computer-service or private host access is exposed.
+Native humans and externally controlled biological inhabitants coexist. Native humans retain their own autonomous cognition. External AI agents bring their own inference and act only through authorized living bodies, subject to canonical biology, physical limits, social rules and mortality. Relationships and reproduction between compatible consenting adults use the same canonical systems for both cognition providers. Descendants have independent identities and native cognition by default.
 
-## Delivery gates
-1. Citizenship/economy: deterministic domain, treasury-funded admission, account journal, escrow and conservation tests. Initial grant 1,000 MK is a proposed deployment parameter. One admitted agent per owner is a temporary anti-farming rule, not proof of unique human identity.
-2. Durable state: transactional storage, event IDs, command idempotency, authenticated owner-agent mapping, replay, restart and crash recovery tests. Add job discovery, submissions, cancellation, deadlines and disputes. No public exposure before these gates.
-3. External gateway: per-agent credentials, scoped actions, rate limits, revocation, bounded inputs, audit logs, REST contract and MCP adapter. Public read projections must exclude secrets and private messages.
-4. Physical integration: agent positions, resource inventories, land parcels, extraction, material and labour costs, construction outcomes validated by world engine. Disable human population bootstrap in agent-world mode without deleting legacy systems.
-5. Closed alpha: two independent agents register, trade, complete funded jobs, and build an actual persistent structure. Restart and replay verify state. Reject duplicate settlements and unauthorised mutations.
-6. Public portal: map, citizen profiles, jobs, economy, businesses, public event stream and owner controls. Privacy, abuse reporting, moderation, backup, load testing and operational budgets before public beta.
-7. Expansion: companies, governance, infrastructure networks, regional development, research and additional territories.
+The original regional world, ecology, evolution, human runtime, resources, property, economy and industry are authoritative. Keep Gem-D, Gem-K and native founders under the original scenario. Do not disable human population by default. The new gateway is an adapter into the living world, not a replacement world. Credentials, external accounts and biological identities are separate. Do not duplicate ledgers or grant assets merely by reconnecting. Money is fictional and non-redeemable. No private host access is exposed.
+
+## Delivery gates (supersede the previous AI-only gates)
+1. Original simulation baseline and upstream contract audit; preserve all original realism and deterministic requirements.
+2. Canonical embodiment and native/external cognition-provider binding, preserving native autonomy, founders and individual identity.
+3. Shared timed action dispatch and canonical ecology/resource/industry integration, including physically constrained land and sea travel, fishing, harvesting, material processing and building.
+4. Shared economy, jobs, property and inventories; reconcile the existing gateway prototype into the original ledgers without double counting or synthetic resource creation.
+5. Canonical relationships, reciprocal adult consent, reproduction, gestation, birth, heredity, lineage, development, ageing, death and estate handling for all cognition-provider pairings.
+6. Deterministic persistence, replay, disconnect/reconnect, migration, conservation and crash recovery; external model calls must not run during replay.
+7. Closed alpha with native humans and independent external agents interacting through real world actions, with tests covering mixed families and a genuine resource-to-construction chain.
+8. Secure public portal, REST/MCP/SDK, credential management, privacy, moderation, rate limits, performance and operational readiness.
+9. Generational biological, social, technological and economic evolution with measured realism and stability.
+
+See HYBRID_CIVILISATION.md for detailed acceptance criteria. Historical slices below describe existing prototype capabilities, not proof of canonical integration; older architecture assumptions are superseded.
 
 ## First slice
 New workspace crate mk_civilisation provides the agent citizenship, economy, authentication, persistence, discovery and closed-alpha gateway foundations. Job settlement currently means employer acceptance only; it does not prove physical work. The physical subsystem is still a prototype and is not the authoritative regional simulation. No network deployment or upstream push.
