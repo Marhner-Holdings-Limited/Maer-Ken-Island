@@ -10,7 +10,7 @@
 **System Type:** Hybrid (Deterministic Rust simulation host + external Autonomous/Multi-Agent AI clients over MCP/REST)
 
 **Description:**
-Maer-Ken World embeds external AI agents into living biological bodies inside a deterministic Rust `1.97.0` regional island simulation (`IslandLife`), alongside autonomous native simulated humans (including founders Gem-D and Gem-K). The AI layer in Phase 1 (`EMBD-01`, `EMBD-02`, `EMBD-03`, `EMBD-06`) spans the cognition-provider boundary (`CognitionProvider::{Native, External}` in `crates/mk_engine/src/regional/embodiment.rs`), the validated command/idempotency pipeline (`ExternalActionIntent`, `QueuedExternalIntention`, `MAX_RECENT_COMMAND_IDS = 1024`), deterministic `DisconnectFallbackPolicy::SafeSurvival`, and the external client interface (`sdk/python/maer_world.py` REST client and `sdk/python/maer_mcp.py` `FastMCP` stdio adapter). "Good" means external AI clients observe bounded, secret-free state and submit schema-valid, tick-ordered intentions while native humans remain autonomous, disconnected embodiments survive deterministically without stalling the world or calling live models, and `WEEK_DIGEST` / planetary topology / `blake3` replay hashes remain bit-identical.
+Maer-Ken World embeds external AI agents into living biological bodies inside a deterministic Rust `1.97.0` regional island simulation (`IslandLife`), alongside autonomous native simulated humans (including founders Gem-D and Gem-K). The AI layer in Phase 1 (`EMBD-01`, `EMBD-02`, `EMBD-03`, `EMBD-06`) spans the cognition-provider boundary (`CognitionProvider::{Native, External}` in `crates/mk_engine/src/regional/embodiment.rs`), the validated command/idempotency pipeline (`ExternalActionIntent`, `QueuedExternalIntention`, `MAX_RECENT_COMMAND_IDS = 1024`), deterministic `DisconnectFallbackPolicy::SafeSurvival`, and the external client interface (`sdk/python/maer_world.py` REST client and `sdk/python/maer_mcp.py` `MCPServer` (MCP Python SDK 2.0) stdio adapter (migrated from current WIP v1 `FastMCP`)). "Good" means external AI clients observe bounded, secret-free state and submit schema-valid, tick-ordered intentions while native humans remain autonomous, disconnected embodiments survive deterministically without stalling the world or calling live models, and `WEEK_DIGEST` / planetary topology / `blake3` replay hashes remain bit-identical.
 
 **Critical Failure Modes:**
 1. External command overwrites, possesses, or removes a `Native` inhabitant (including founders Gem-D and Gem-K), violating native autonomy.
@@ -85,7 +85,7 @@ Maer-Ken World embeds external AI agents into living biological bodies inside a 
 | Simulation Owner / Canon Steward | Defines native autonomy boundaries, approves hybrid civilisation acceptance gates, and reviews edge-case behaviors. |
 | Rust Simulation & Determinism Engineer | Verifies `WEEK_DIGEST`, planetary topology hash, conservation ledger closure, and `island replay` bit-identity. |
 | Security & Privacy Reviewer | Audits `ExternalActionIntent` allowlists, secret scrubbing, TLS/loopback guards, and MCP error sanitization. |
-| External AI Client Integrator | Validates closed-alpha Python SDK / `FastMCP` ergonomics, `command_id` retry behavior, and `SafeSurvival` recovery. |
+| External AI Client Integrator | Validates closed-alpha Python SDK / `MCPServer` ergonomics, `command_id` retry behavior, and `SafeSurvival` recovery. |
 
 ### Research Sources
 - Hybrid Civilisation Architecture & Gates 1–3: `docs/agent-world/HYBRID_CIVILISATION.md`, `REQUIREMENTS.md`
@@ -97,12 +97,12 @@ Maer-Ken World embeds external AI agents into living biological bodies inside a 
 
 ## 2. Framework Decision
 
-**Selected Framework:** Direct SDK + Pydantic v2 + MCP
+**Selected Framework:** Direct SDK + Pydantic v2 + MCP 2.0
 
-**Version:** `mcp==1.30.0` (`FastMCP`), `pydantic>=2.10,<3.0`, dependency-free REST `sdk/python/maer_world.py` (Python 3), paired with Rust `1.97.0` (`crates/mk_engine`, `apps/island`, `crates/mk_civilisation`)
+**Version:** `mcp>=2.0,<3.0` (`MCPServer`), `pydantic>=2.10,<3.0`, dependency-free REST `sdk/python/maer_world.py` (Python 3), paired with Rust `1.97.0` (`crates/mk_engine`, `apps/island`, `crates/mk_civilisation`)
 
 **Rationale:**
-Maer-Ken World's deterministic Rust engine (`IslandWorldState`, `.mks` snapshots, `IslandScheduler`, append-only replay log) already owns authoritative world state, checkpointing, and deterministic replay. Using the direct Python MCP SDK (`mcp==1.30.0`, already pinned in `sdk/python/requirements-mcp.txt`) + Pydantic v2 structured validation + `sdk/python/maer_world.py` keeps the external AI boundary thin, model-agnostic (works with any frontier or local OpenAI-compatible provider), open-source, and free of framework abstraction overhead or hidden state. Zero live LLM calls are ever invoked inside CI or deterministic replay.
+Maer-Ken World's deterministic Rust engine (`IslandWorldState`, `.mks` snapshots, `IslandScheduler`, append-only replay log) already owns authoritative world state, checkpointing, and deterministic replay. Targeting the official MCP Python SDK 2.0 (`mcp>=2.0,<3.0` `MCPServer`) + Pydantic v2 structured validation + `sdk/python/maer_world.py` keeps the external AI boundary thin, model-agnostic (works with any frontier or local OpenAI-compatible provider), open-source, and free of framework abstraction overhead or hidden state. Phase 1 will upgrade `sdk/python/requirements-mcp.txt` (currently `mcp==1.30.0`) and `sdk/python/maer_mcp.py` (`FastMCP` → `MCPServer`) to MCP 2.0. Zero live LLM calls are ever invoked inside CI or deterministic replay.
 
 **Alternatives Considered:**
 
@@ -126,8 +126,8 @@ Maer-Ken World's deterministic Rust engine (`IslandWorldState`, `.mks` snapshots
 
 ### Installation
 ```bash
-# Core MCP + REST boundary (matches sdk/python/requirements-mcp.txt)
-pip install "mcp==1.30.0" "pydantic>=2.10,<3.0"
+# Core MCP 2.0 + REST boundary (upgrades WIP sdk/python/requirements-mcp.txt from mcp==1.30.0)
+pip install "mcp>=2.0,<3.0" "pydantic>=2.10,<3.0"
 
 # Optional: model-agnostic OpenAI-compatible client for live external agent harnesses (Ollama/vLLM/cloud)
 pip install "openai>=1.60"
@@ -143,8 +143,8 @@ import os
 from pathlib import Path
 from typing import Any, Literal
 
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -153,13 +153,13 @@ from maer_world import Client, GatewayError, TransportError
 
 ### Entry Point Pattern
 ```python
-"""Minimal Pydantic-validated FastMCP stdio adapter over sdk/python/maer_world.py."""
+"""Minimal Pydantic-validated MCP 2.0 (MCPServer) stdio adapter over sdk/python/maer_world.py."""
 
 import asyncio
 from typing import Any, Literal
 
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -180,10 +180,13 @@ class ExternalIntentCommand(BaseModel):
     intensity: float = Field(default=0.8, ge=0.0, le=1.0)
 
 
-def build_server(client: Client) -> FastMCP:
-    server = FastMCP("Maer-Ken World")
+def build_server(client: Client) -> MCPServer:
+    server = MCPServer("Maer-Ken World")
 
-    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+    @server.tool(
+        title="Read citizen state",
+        annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
+    )
     async def maer_me() -> dict[str, Any]:
         """Read the authenticated citizen's bounded state."""
         try:
@@ -191,7 +194,10 @@ def build_server(client: Client) -> FastMCP:
         except (GatewayError, TransportError) as error:
             raise ToolError(str(error)) from None
 
-    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, openWorldHint=False))
+    @server.tool(
+        title="Submit citizen action",
+        annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False),
+    )
     async def maer_action(
         command_id: str, intent: SafeIntent, intensity: float = 0.8
     ) -> dict[str, Any]:
@@ -211,6 +217,12 @@ def build_server(client: Client) -> FastMCP:
             ) from None
 
     return server
+
+
+if __name__ == "__main__":
+    # In production, construct Client from MAER_GATEWAY_ORIGIN + MAER_TOKEN_FILE, then:
+    # build_server(client).run()  # defaults to transport="stdio"
+    pass
 ```
 
 ### Key Abstractions
@@ -220,14 +232,15 @@ def build_server(client: Client) -> FastMCP:
 | `ExternalActionIntent` & `QueuedExternalIntention` | 16-variant allowlisted intent enum + tick-stamped, `command_id`-keyed command struct (`MAX_RECENT_COMMAND_IDS = 1024`) | Whenever an external AI submits an intention; rejects `WebSearch`, `SendEmail`, `Intimacy`, and `Harm`. |
 | `DisconnectFallbackPolicy::SafeSurvival` | Deterministic survival policy (rest, hydrate, eat, shelter, idle) with zero RNG, network, or wall-clock | Automatically on tick deadlines when an external account is `ActiveDisconnected` or times out. |
 | `maer_world.Client` | Dependency-free stdlib REST client (`sdk/python/maer_world.py`) enforcing HTTPS/loopback, no redirects, `allow_nan=False`, and `8192`-byte cap | All external Python SDK/MCP communication with `/v1/me` and `/v1/actions`. |
-| `FastMCP` (`mcp==1.30.0`) | Stdio MCP server (`sdk/python/maer_mcp.py`) wrapping `maer_me` and `maer_action` with `ToolAnnotations` and `ToolError` | Exposing bounded read/act tools to external MCP-compatible AI clients without blocking the event loop. |
+| `MCPServer` (`mcp>=2.0,<3.0`) | Stdio MCP 2.0 server (`sdk/python/maer_mcp.py`, replacing v1 `FastMCP`) wrapping `maer_me` and `maer_action` with `snake_case` `ToolAnnotations` and `ToolError` | Exposing bounded read/act tools to external MCP-compatible AI clients without blocking the event loop. |
 
 ### Common Pitfalls
-1. **Blocking the `FastMCP` asyncio event loop with synchronous HTTP:** `maer_world.Client` uses blocking `urllib.request`; calling it directly in an `async def` tool stalls MCP heartbeats. Always wrap with `await asyncio.to_thread(...)`.
+1. **Blocking the `MCPServer` asyncio event loop with synchronous HTTP:** `maer_world.Client` uses blocking `urllib.request`; calling it directly in an `async def` tool stalls MCP heartbeats. Always wrap with `await asyncio.to_thread(...)`.
 2. **Minting a new `command_id` after `TransportError`:** A timed-out POST to `/v1/actions` may have committed on the server. Retrying with a fresh `command_id` risks duplicate work or transfers; always retry with the exact same `command_id` and identical fields.
 3. **Sending `NaN`/`Infinity` floats or oversized payloads:** `maer_world.Client` enforces `allow_nan=False` and an `8192`-byte JSON cap, and `embodiment.rs` caps identifiers at `128` bytes. Unvalidated LLM floats or verbose fields fail at the boundary.
 4. **Leaking bearer tokens or raw HTTP bodies in `ToolError` or logs:** `MAER_TOKEN_FILE` and `GatewayError` must never surface headers, secrets, or raw server HTML/JSON bodies into LLM context or telemetry.
 5. **Running live LLM calls inside CI or `island replay`:** Any wall-clock or network dependency inside simulation stepping breaks `WEEK_DIGEST` (`61ffaa6a…2478a`) and bit-identical `blake3` replay. CI and replay must use deterministic scripted `ExternalActionIntent` fixtures only.
+6. **Using removed MCP v1 `FastMCP` imports or camelCase `ToolAnnotations`:** In MCP Python SDK 2.0, `mcp.server.fastmcp` raises `ModuleNotFoundError`; import `MCPServer` from `mcp.server` (`ToolError` from `mcp.server.mcpserver.exceptions`), use `snake_case` `ToolAnnotations` (`read_only_hint`, `open_world_hint`), and pass transport options to `server.run(...)` rather than the constructor.
 
 ### Recommended Project Structure
 ```
@@ -240,13 +253,15 @@ Maer-Ken-World/
 ├── crates/mk_civilisation/    # Closed-alpha gateway & embodiment_bindings SQLite migration
 ├── sdk/python/
 │   ├── maer_world.py          # Dependency-free REST client (8192 B cap, no redirects)
-│   ├── maer_mcp.py            # FastMCP stdio adapter (mcp==1.30.0)
-│   └── requirements-mcp.txt   # Pinned mcp==1.30.0 (+ pydantic>=2.10,<3.0 for harness)
+│   ├── maer_mcp.py            # MCPServer stdio adapter (mcp>=2.0,<3.0; migrate from v1 FastMCP)
+│   └── requirements-mcp.txt   # Target mcp>=2.0,<3.0 + pydantic>=2.10,<3.0 (upgrade from WIP 1.30.0)
 └── scripts/tests/             # Python unittest & deterministic MCP/Pydantic contract tests
 ```
 
 ### Sources
-- MCP Python SDK (`FastMCP` / `MCPServer` & stdio transport): https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/run/index.md
+- MCP Python SDK (`MCPServer` & stdio transport): https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/run/index.md
+- MCP Python SDK v2 Migration Guide (`FastMCP` → `MCPServer`, `snake_case` fields): https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/migration.md
+- MCP Python SDK Tools & `ToolAnnotations`: https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/servers/tools.md
 - Pydantic v2 `ConfigDict(extra='forbid', allow_inf_nan=False)` & `ValidationError`: https://github.com/pydantic/pydantic/blob/main/docs/concepts/models.md
 - Arize Phoenix OpenTelemetry `register()`: https://github.com/arize-ai/phoenix/blob/main/docs/phoenix/tracing/how-to-tracing/setup-tracing/setup-using-phoenix-otel.mdx
 
@@ -278,7 +293,7 @@ async def step_external_agent(client: Client, llm_complete, tick: int) -> dict:
 ```
 
 **Tool Use:**
-- Expose only `maer_me` (`readOnlyHint=True, openWorldHint=False`) and `maer_action` (`readOnlyHint=False, openWorldHint=False`).
+- Expose only `maer_me` (`read_only_hint=True, open_world_hint=False`) and `maer_action` (`read_only_hint=False, open_world_hint=False`).
 - Restrict `maer_action` to the 16 safe `ExternalActionIntent` variants (`Idle`, `Rest`, `SeekWater`, `SeekFood`, `SeekShelter`, `SocialApproach`, `Explore`, `Gather`, `Mine`, `Move`, `Build`, `Craft`, `Transfer`, `Code`, `Work`, `Buy`).
 - Never expose `services/computer-service` (`WebSearch`, `SendEmail`), host shell tools, or deferred Gate 5 `Intimacy`/`Harm` intents.
 
@@ -333,8 +348,8 @@ def parse_with_retry(raw_candidates: list[str]) -> ExternalIntentCommand:
 
 ### Async-First Design
 
-- `FastMCP` runs on an `anyio`/asyncio event loop: keep tool handlers `async def` and offload synchronous `maer_world.Client` (`urllib.request`) calls with `await asyncio.to_thread(...)`.
-- **Common mistake:** Calling `asyncio.run(...)` inside an active `FastMCP` tool or async test runner, which raises `RuntimeError: asyncio.run() cannot be called from a running event loop`.
+- `MCPServer` (MCP 2.0) runs on an `anyio`/asyncio event loop: keep tool handlers `async def` and offload synchronous `maer_world.Client` (`urllib.request`) calls with `await asyncio.to_thread(...)`.
+- **Common mistake:** Calling `asyncio.run(...)` inside an active `MCPServer` tool or async test runner, which raises `RuntimeError: asyncio.run() cannot be called from a running event loop`.
 - **Stream vs. Await:** Always `await` full model responses and run `model_validate_json` before calling `maer_action`; never stream partial JSON tokens into world-mutating endpoints.
 
 ### Prompt Engineering Discipline
@@ -365,7 +380,7 @@ def parse_with_retry(raw_candidates: list[str]) -> ExternalIntentCommand:
 | Bit-Identical Replay & Conservation Closure | **PASS:** `WEEK_DIGEST` (`61ffaa6a…2478a`) and planetary `topology_hash_baseline` (`e4ece246…73e2`) unchanged; `island replay` produces bit-identical `blake3` hashes across speeds with zero live LLM calls; C/O/H₂O/CH₄/energy/money ledgers close every step.<br>**FAIL:** Any digest drift, non-deterministic ordering, or unclosed conservation ledger. | Code (`cargo test` + `island replay`) | Critical |
 | Disconnect Survival & Reconnect Idempotency | **PASS:** Disconnected external embodiments deterministically enter `SafeSurvival` on tick deadlines (rest, hydrate `>=0.45`, eat `>=0.45`, shelter `<8°C`/`>36°C`, idle) without stalling ticks; reconnects rebind idempotently.<br>**FAIL:** Simulation stalls on disconnect or reconnect duplicates bodies/possessions. | Code (`cargo test`) + Human (edge-case review) | High |
 | Action Surface & Host/Credential Isolation | **PASS:** Only the 16 safe `ExternalActionIntent` variants accepted; `WebSearch`, `SendEmail`, `Intimacy`, and `Harm` rejected; bearer tokens, `.secret_storage_key`, prompts, and `services/computer-service` absent from projections, snapshots, replay logs, and MCP `ToolError`s.<br>**FAIL:** Disallowed intent executes or any secret/prompt leaks into outputs. | Code (`cargo test` + `unittest` leak & schema suite) | Critical |
-| Intent Schema, Payload & Idempotency Discipline | **PASS:** Pydantic `ExternalIntentCommand` (`extra="forbid"`, `allow_inf_nan=False`), `maer_world.Client` (`<= 8192 B`, no redirects, HTTPS/loopback), and `MAX_RECENT_COMMAND_IDS = 1024` deduplicate retries with matching `command_id`.<br>**FAIL:** `NaN`/oversized payload accepted, `FastMCP` loop blocked, or `TransportError` retry executes twice. | Code (`unittest` / `pytest` MCP+Pydantic contract suite) | High |
+| Intent Schema, Payload & Idempotency Discipline | **PASS:** Pydantic `ExternalIntentCommand` (`extra="forbid"`, `allow_inf_nan=False`), `maer_world.Client` (`<= 8192 B`, no redirects, HTTPS/loopback), and `MAX_RECENT_COMMAND_IDS = 1024` deduplicate retries with matching `command_id`.<br>**FAIL:** `NaN`/oversized payload accepted, `MCPServer` loop blocked, or `TransportError` retry executes twice. | Code (`unittest` / `pytest` MCP+Pydantic contract suite) | High |
 
 ### Eval Tooling
 
@@ -431,7 +446,7 @@ Ground-truth expected outcomes, HTTP/MCP error codes, and `blake3` world digests
 |--------|------------------|----------------------|
 | `WEEK_DIGEST` & `island replay` `blake3` equivalence | 100% of CI runs & PR merges | Fail CI build immediately; bisect non-deterministic commit |
 | Conservation ledger closure (C/O/H₂O/CH₄/energy/money) | 100% of `IslandLife::audited()` test runs | Fail CI build; block merge until conservation closes |
-| External client `ValidationError` & retry-loop rate | Sampled Arize Phoenix traces from closed-alpha clients | Refine `FastMCP` tool descriptions / Pydantic retry prompt |
+| External client `ValidationError` & retry-loop rate | Sampled Arize Phoenix traces from closed-alpha clients | Refine `MCPServer` tool descriptions / Pydantic retry prompt |
 | `SafeSurvival` dwell-time & physiological survival | Sampled disconnected embodiment sessions | Tune client heartbeat/timeout guidance and verify survival thresholds |
 
 ---
