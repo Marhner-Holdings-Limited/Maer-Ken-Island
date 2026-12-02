@@ -1,5 +1,7 @@
 # Agent physical world
 
+> Architecture update (2026-12-02): The terrain-bound and unbound models described below are transitional prototypes. Under [HYBRID_CIVILISATION.md](HYBRID_CIVILISATION.md), the original regional human runtime is authoritative for all inhabitants, whether their cognition is native or external. Use canonical embodiment, time/energy-costed actions, physiology, needs, skills, biology, ecology, real resources, maritime prerequisites and construction. A geographic mask alone does not establish valid movement or fishing. Preserve native founders and biological evolution. Do not ship separate inventories, land ownership or instant construction as a second authoritative physical world.
+
 The pre-existing unbound domain remains a local prototype for compatibility:
 a 5 by 5 grid with synthetic 100-unit timber and stone pools. The public
 gateway refuses to serve that unbound world.
