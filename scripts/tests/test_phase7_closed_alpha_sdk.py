@@ -222,6 +222,47 @@ class Phase7ClosedAlphaSdkTests(unittest.TestCase):
             server_http.shutdown()
             server_http.server_close()
 
+    def test_credential_rotate_and_revoke(self) -> None:
+        _CapturingHandler.requests = []
+        _CapturingHandler.error_mode = None
+        _CapturingHandler.expected_token = "initial-token-alpha"
+
+        class _RotationHandler(_CapturingHandler):
+            def do_POST(self) -> None:
+                auth = self.headers.get("Authorization")
+                if auth != f"Bearer {_CapturingHandler.expected_token}":
+                    self._send(401, {"error": "unauthorized"})
+                    return
+                if self.path == "/v1/me/rotate":
+                    _CapturingHandler.expected_token = "rotated-token-beta"
+                    self._send(200, {"token": "rotated-token-beta"})
+                    return
+                if self.path == "/v1/me/revoke":
+                    _CapturingHandler.expected_token = ""
+                    self._send(200, {"revoked": True})
+                    return
+                super().do_POST()
+
+        server_http = ThreadingHTTPServer(("127.0.0.1", 0), _RotationHandler)
+        thread = threading.Thread(target=server_http.serve_forever, daemon=True)
+        thread.start()
+        try:
+            port = server_http.server_address[1]
+            client = Client(f"http://127.0.0.1:{port}", "initial-token-alpha")
+            rotated = client.rotate_credential()
+            self.assertEqual(rotated, {"token": "rotated-token-beta"})
+            me_res = client.me()
+            self.assertEqual(me_res["path"], "/v1/me")
+            revoked = client.revoke_credential()
+            self.assertEqual(revoked, {"revoked": True})
+            with self.assertRaises(GatewayError) as exc:
+                client.me()
+            self.assertEqual(exc.exception.status, 401)
+        finally:
+            _CapturingHandler.expected_token = "closed-alpha-secret-token-xyz"
+            server_http.shutdown()
+            server_http.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

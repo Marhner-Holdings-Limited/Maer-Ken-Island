@@ -16,6 +16,7 @@ import {
   handleMapCellClick,
   getImage,
   getJson,
+  isReadOnlyPublicViewer,
   readIfAvailable,
   mediumCellCentre,
   townWorkerRows,
@@ -1287,9 +1288,7 @@ async function load() {
   } catch (error) {
     // The footer is decoration; a failure here must not stop the page.
   }
-  const readOnlyPublic =
-    serverStatus?.writes_mode === "disabled" ||
-    new URLSearchParams(location.search).get("readonly") === "1";
+  const readOnlyPublic = isReadOnlyPublicViewer(serverStatus, location.search);
   if (viewerModeBannerEl) viewerModeBannerEl.hidden = !readOnlyPublic;
   try {
     const world = await getJson("/api/world");

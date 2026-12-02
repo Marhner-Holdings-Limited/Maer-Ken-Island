@@ -12,6 +12,7 @@ import {
   emptyState,
   fillChrome,
   getJson,
+  isReadOnlyPublicViewer,
   message,
   postJson,
   reportOffline,
@@ -30,6 +31,8 @@ const pauseEl = document.getElementById("pause");
 const introHeading = document.getElementById("intro-heading");
 const introLead = document.getElementById("intro-lead");
 const timeClaim = document.getElementById("time-claim");
+const viewerModeBannerEl = document.getElementById("viewer-mode-banner");
+let readOnlyPublic = isReadOnlyPublicViewer(null, location.search);
 
 function stat(label, value, note) {
   const card = el("div", null, { class: "stat" });
@@ -63,6 +66,9 @@ function writesWords(status) {
 }
 
 function showStats(status) {
+  readOnlyPublic = isReadOnlyPublicViewer(status, location.search);
+  if (viewerModeBannerEl) viewerModeBannerEl.hidden = !readOnlyPublic;
+  if (worldControls) worldControls.hidden = readOnlyPublic || !worldPanel || worldPanel.hidden;
   const [median, ageNote] = medianWords(status);
   const [writes, writesNote] = writesWords(status);
   const sexes = [];
@@ -260,7 +266,7 @@ function showWorld(world) {
   }
   tellTheTruthAboutTime(true);
   worldPanel.hidden = false;
-  worldControls.hidden = false;
+  worldControls.hidden = readOnlyPublic;
   worldNote.textContent =
     `${clockWords(world.clock)}. ${speedWords(world.clock)}. ${digestWords(world)}`.trim();
 

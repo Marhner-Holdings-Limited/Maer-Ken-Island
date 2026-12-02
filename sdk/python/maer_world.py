@@ -113,6 +113,18 @@ class Client:
             {"command_id": command_id, "action": {"action": action, **fields}},
         )
 
+    def rotate_credential(self) -> dict:
+        """Rotate the authenticated citizen's bearer token and update this client."""
+        result = self._post_json("/v1/me/rotate", {})
+        token = result.get("token")
+        if isinstance(token, str) and token:
+            self._token = token
+        return result
+
+    def revoke_credential(self) -> dict:
+        """Immediately revoke the authenticated citizen's bearer token."""
+        return self._post_json("/v1/me/revoke", {})
+
     def _post_json(self, path: str, payload: dict) -> dict:
         data = json.dumps(payload, allow_nan=False, separators=(",", ":")).encode()
         if len(data) > 8192:
