@@ -21,9 +21,11 @@ test("all dashboard HTML pages include WCAG landmarks, skip links, and status li
   }
 
   const indexHtml = await readFile(new URL("../static/index.html", import.meta.url), "utf8");
+  const peopleHtml = await readFile(new URL("../static/people.html", import.meta.url), "utf8");
   const islandHtml = await readFile(new URL("../static/island.html", import.meta.url), "utf8");
   const creatorHtml = await readFile(new URL("../static/creator.html", import.meta.url), "utf8");
   assert.match(indexHtml, /id="viewer-mode-banner"[^>]*role="status"/);
+  assert.match(peopleHtml, /id="viewer-mode-banner"[^>]*role="status"/);
   assert.match(islandHtml, /id="viewer-mode-banner"[^>]*role="status"/);
   assert.match(creatorHtml, /id="viewer-mode-banner"[^>]*role="status"/);
   assert.match(islandHtml, /id="inspectors-panel"/);
@@ -31,10 +33,12 @@ test("all dashboard HTML pages include WCAG landmarks, skip links, and status li
 
 test("overview.js, island.js, and creator.js suppress mutation controls in read-only public spectator mode", async () => {
   const overviewJs = await readFile(new URL("../static/overview.js", import.meta.url), "utf8");
+  const peopleJs = await readFile(new URL("../static/people.js", import.meta.url), "utf8");
   const islandJs = await readFile(new URL("../static/island.js", import.meta.url), "utf8");
   const creatorJs = await readFile(new URL("../static/creator.js", import.meta.url), "utf8");
   assert.match(overviewJs, /isReadOnlyPublicViewer/);
   assert.match(overviewJs, /worldControls\.hidden\s*=\s*readOnlyPublic/);
+  assert.match(peopleJs, /isReadOnlyPublicViewer/);
   assert.match(islandJs, /isReadOnlyPublicViewer/);
   assert.match(islandJs, /intervenePanel\.hidden\s*=\s*readOnlyPublic/);
   assert.match(creatorJs, /isReadOnlyPublicViewer/);

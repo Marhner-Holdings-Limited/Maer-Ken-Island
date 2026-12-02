@@ -661,6 +661,8 @@ async fn end_to_end_server_routes_snapshots_and_replay_never_expose_secrets() {
     let auth_header = format!("Bearer {read_secret}");
     for path in [
         "/api/world",
+        "/api/public/world",
+        "/api/world/provenance",
         "/api/status",
         "/api/health",
         "/api/version",
@@ -674,6 +676,23 @@ async fn end_to_end_server_routes_snapshots_and_replay_never_expose_secrets() {
             .header("authorization", auth_header.as_str())
             .reply(&filter)
             .await;
+        assert_eq!(
+            resp.status(),
+            StatusCode::OK,
+            "{path} returned {}",
+            resp.status()
+        );
+        if path == "/api/public/world" {
+            let cc = resp
+                .headers()
+                .get("cache-control")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            assert!(
+                cc.contains("public"),
+                "public world must be cacheable: {cc}"
+            );
+        }
         let body = String::from_utf8_lossy(resp.body());
         for secret in [ctrl_secret, read_secret, storage_secret, cs_secret, cs_url] {
             assert!(
@@ -682,6 +701,47 @@ async fn end_to_end_server_routes_snapshots_and_replay_never_expose_secrets() {
             );
         }
     }
+
+    // Embodiment admission rejects read-only token (401) and accepts control token (202).
+    let admit_body = serde_json::json!({
+        "account_id": "acct_http_admit",
+        "provider_kind": "external.llm-v1",
+        "fallback_policy": "SafeSurvival",
+        "minor_parent_placement": null,
+        "human": {
+            "name": "HttpAdmitted",
+            "biological_sex": "Female",
+            "birth_timestamp": "1998-04-01T00:00:00Z",
+            "age_years": 25.0,
+            "height_cm": 168.0,
+            "build": "Average",
+            "hair_color": "Black",
+            "eye_color": "Brown",
+            "skin_tone": "Medium",
+            "location": { "EstateSpace": space },
+            "birthplace_here": true,
+            "birth_latitude": -41.3,
+            "birth_longitude": 174.8
+        }
+    });
+    let unauth_admit = warp::test::request()
+        .method("POST")
+        .path("/api/world/embodiments/admit")
+        .header("authorization", auth_header.as_str())
+        .json(&admit_body)
+        .reply(&filter)
+        .await;
+    assert_eq!(unauth_admit.status(), StatusCode::UNAUTHORIZED);
+
+    let ctrl_header = format!("Bearer {ctrl_secret}");
+    let auth_admit = warp::test::request()
+        .method("POST")
+        .path("/api/world/embodiments/admit")
+        .header("authorization", ctrl_header.as_str())
+        .json(&admit_body)
+        .reply(&filter)
+        .await;
+    assert_eq!(auth_admit.status(), StatusCode::ACCEPTED);
 
     for secret in [ctrl_secret, read_secret, storage_secret, cs_secret, cs_url] {
         assert!(
@@ -696,4 +756,470 @@ async fn end_to_end_server_routes_snapshots_and_replay_never_expose_secrets() {
         );
     }
     drop(handle);
+}
+
+async fn post_world_json<F>(
+    filter: &F,
+    path: &str,
+    auth: Option<&str>,
+    body: &serde_json::Value,
+) -> (StatusCode, bytes::Bytes)
+where
+    F: warp::Filter<Error = std::convert::Infallible> + Clone + Send + Sync + 'static,
+    F::Extract: warp::Reply,
+{
+    let req = warp::test::request().method("POST").path(path);
+    let req = match auth {
+        Some(header) => req.header("authorization", header),
+        None => req,
+    };
+    let resp = req.json(body).reply(filter).await;
+    let status = resp.status();
+    let bytes = resp.into_body();
+    (status, bytes)
+}
+
+async fn queue_and_poll_world_command<F>(
+    filter: &F,
+    path: &str,
+    ctrl_header: &str,
+    body: &serde_json::Value,
+) -> serde_json::Value
+where
+    F: warp::Filter<Error = std::convert::Infallible> + Clone + Send + Sync + 'static,
+    F::Extract: warp::Reply,
+{
+    let (status, resp_bytes) = post_world_json(filter, path, Some(ctrl_header), body).await;
+    assert_eq!(
+        status,
+        StatusCode::ACCEPTED,
+        "POST {path} returned {status}: {}",
+        String::from_utf8_lossy(&resp_bytes)
+    );
+    let accepted: serde_json::Value =
+        serde_json::from_slice(&resp_bytes).expect("accepted response is JSON");
+    let id = accepted["command"]
+        .as_u64()
+        .expect("accepted response contains command id");
+    let poll = accepted["poll"]
+        .as_str()
+        .expect("accepted response contains poll path");
+    assert_eq!(poll, format!("/api/world/commands/{id}"));
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        // Space polls slightly beyond one 100ms sim step (Times(600)) so the
+        // command resolves promptly without exhausting the per-IP token bucket.
+        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+        let poll_resp = warp::test::request()
+            .method("GET")
+            .path(poll)
+            .header("authorization", ctrl_header)
+            .reply(filter)
+            .await;
+        if poll_resp.status() == StatusCode::OK {
+            let value: serde_json::Value =
+                serde_json::from_slice(poll_resp.body()).expect("command outcome is JSON");
+            if value["state"] != "queued" {
+                return value;
+            }
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "command {id} from POST {path} never resolved"
+        );
+    }
+}
+
+#[tokio::test]
+async fn hybrid_world_http_routes_enforce_auth_and_queue_canonical_commands() {
+    use island::serve::auth::ControlAuth;
+    use island::serve::server::{routes_with_config, ServeConfig};
+    use island::serve::sim::{spawn, SimSpeed};
+    use mk_engine::regional::actions::{ExternalTimedActionCommand, TimedActionRequest};
+    use mk_engine::regional::embodiment::ParentingConsentCommand;
+    use mk_engine::regional::social_lifecycle::{
+        ExternalSocialLifecycleCommand, SocialLifecycleCommand,
+    };
+    use mk_engine::regional::society::{
+        ExternalSocietyCommand, GatewayReconciliationImport, ReconciledCitizenBalance,
+        SocietyAction,
+    };
+    use std::sync::Mutex;
+
+    let ctrl_secret = "ctrl-hybrid-canary-998877";
+    let read_secret = "read-hybrid-canary-665544";
+    let storage_secret = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    let cs_secret = "cs-hybrid-canary-332211";
+    let cs_url = "http://127.0.0.1:8002";
+
+    let mut life = small_test_island();
+    let (land_r, land_c) = {
+        let mask = &life.physical.geophysics.land_mask;
+        let mut found = None;
+        for r in 0..mask.nlat().saturating_sub(1) {
+            for c in 0..mask.nlon() {
+                if *mask.get(r, c) && *mask.get(r + 1, c) {
+                    found = Some((r, c));
+                    break;
+                }
+            }
+            if found.is_some() {
+                break;
+            }
+        }
+        found.expect("adjacent land cells")
+    };
+
+    // Seed a deceased elder with a frozen estate hold so POST /api/world/estates/settle
+    // resolves cleanly through the canonical settlement path.
+    let space = life
+        .placed
+        .layout
+        .spaces_outside_house()
+        .next()
+        .expect("outside house space")
+        .id;
+    let elder_id = match life
+        .apply_command(IslandCommand::AdmitExternalAccount(Box::new(
+            AdmitExternalAccountRequest {
+                account_id: "acct_deceased_elder".to_string(),
+                provider_kind: "external.llm-v1".to_string(),
+                fallback_policy: DisconnectFallbackPolicy::SafeSurvival,
+                minor_parent_placement: None,
+                human: IslandCreateHuman {
+                    name: "ElderDeceased".to_string(),
+                    biological_sex: BiologicalSex::Female,
+                    birth_timestamp: "1930-01-01T00:00:00Z".to_string(),
+                    age_years: 90.0,
+                    height_cm: 164.0,
+                    build: "Average".to_string(),
+                    hair_color: "Gray".to_string(),
+                    eye_color: "Brown".to_string(),
+                    skin_tone: "Medium".to_string(),
+                    location: CreateLocation::EstateSpace(space),
+                    birthplace_here: true,
+                    birth_latitude: -41.3,
+                    birth_longitude: 174.8,
+                },
+            },
+        )))
+        .expect("admit elder")
+    {
+        Applied::ExternalAdmitted(admitted) => admitted.created.agent_id,
+        other => panic!("unexpected elder admit outcome: {other:?}"),
+    };
+    life.apply_command(IslandCommand::ReconcileGatewayLedger(Box::new(
+        GatewayReconciliationImport {
+            reconciliation_id: "rec-elder-seed".to_string(),
+            citizens: vec![ReconciledCitizenBalance {
+                account_id: "acct_deceased_elder".to_string(),
+                inhabitant_id: elder_id.clone(),
+                balance_cents: 500,
+            }],
+            open_jobs: Vec::new(),
+            parcels: Vec::new(),
+        },
+    )))
+    .expect("seed elder balance");
+    life.humans
+        .registry
+        .get_human_mut(&elder_id)
+        .expect("elder exists")
+        .development
+        .age_years = 123.0;
+    for _ in 0..5 {
+        life.advance(60).expect("advance for elder mortality");
+        if matches!(
+            life.humans
+                .registry
+                .get_human(&elder_id)
+                .expect("elder exists")
+                .profile
+                .status,
+            HumanStatus::Dead
+        ) {
+            break;
+        }
+    }
+    assert!(matches!(
+        life.humans
+            .registry
+            .get_human(&elder_id)
+            .expect("elder exists")
+            .profile
+            .status,
+        HumanStatus::Dead
+    ));
+
+    // Record secret canaries in the replay log so /api/world/provenance must scrub them.
+    life.apply_command(IslandCommand::Control(ControlCommand::SetSpeed(format!(
+        "600x Bearer {ctrl_secret} {read_secret} MK_STORAGE_KEY={storage_secret} COMPUTER_SERVICE_TOKEN={cs_secret} COMPUTER_SERVICE_URL={cs_url}"
+    ))))
+    .expect("record canary speed command");
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (population, _) =
+        island::population::IslandHumanPopulation::open(dir.path(), [11u8; 32]).expect("open pop");
+    let pop = Arc::new(Mutex::new(population));
+    let handle = spawn(life, SimSpeed::Times(600));
+    let mut cfg = ServeConfig::local(ControlAuth::BearerToken(ctrl_secret.to_string()));
+    cfg.reads = ReadAuth::BearerToken(read_secret.to_string());
+    let filter = routes_with_config(pop, Some(handle.clone()), cfg);
+
+    let read_header = format!("Bearer {read_secret}");
+    let ctrl_header = format!("Bearer {ctrl_secret}");
+
+    // 1. Public viewer HTML route and secret-free provenance route.
+    let public_resp = warp::test::request()
+        .method("GET")
+        .path("/public")
+        .reply(&filter)
+        .await;
+    assert_eq!(public_resp.status(), StatusCode::OK);
+    let content_type = public_resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(
+        content_type.contains("text/html"),
+        "/public returned unexpected content-type: {content_type}"
+    );
+    let public_html = String::from_utf8_lossy(public_resp.body());
+    assert!(
+        public_html.contains("viewer-mode-banner"),
+        "/public HTML missing viewer-mode-banner"
+    );
+
+    let unauth_prov = warp::test::request()
+        .method("GET")
+        .path("/api/world/provenance")
+        .reply(&filter)
+        .await;
+    assert_eq!(unauth_prov.status(), StatusCode::UNAUTHORIZED);
+
+    let prov_resp = warp::test::request()
+        .method("GET")
+        .path("/api/world/provenance")
+        .header("authorization", read_header.as_str())
+        .reply(&filter)
+        .await;
+    assert_eq!(prov_resp.status(), StatusCode::OK);
+    let prov_text = String::from_utf8_lossy(prov_resp.body());
+    let prov_json: serde_json::Value =
+        serde_json::from_slice(prov_resp.body()).expect("provenance JSON");
+    assert_eq!(prov_json["secret_free"], serde_json::json!(true));
+    assert!(
+        !prov_json["entries"]
+            .as_array()
+            .expect("provenance entries array")
+            .is_empty(),
+        "expected provenance entries"
+    );
+    for secret in [ctrl_secret, read_secret, storage_secret, cs_secret, cs_url] {
+        assert!(
+            !prov_text.contains(secret),
+            "/api/world/provenance leaked secret canary {secret}: {prov_text}"
+        );
+    }
+
+    // 2. All 9 hybrid POST routes enforce 401 Unauthorized for missing and read-only tokens.
+    let empty_json = serde_json::json!({});
+    for path in [
+        "/api/world/embodiments/admit",
+        "/api/world/embodiments/lifecycle",
+        "/api/world/embodiments/intentions",
+        "/api/world/embodiments/parenting-consent",
+        "/api/world/timed-actions",
+        "/api/world/society",
+        "/api/world/social",
+        "/api/world/reconcile",
+        "/api/world/estates/settle",
+    ] {
+        let (missing_status, _) = post_world_json(&filter, path, None, &empty_json).await;
+        assert_eq!(
+            missing_status,
+            StatusCode::UNAUTHORIZED,
+            "missing token on {path} returned {missing_status}"
+        );
+
+        let (readonly_status, _) =
+            post_world_json(&filter, path, Some(read_header.as_str()), &empty_json).await;
+        assert_eq!(
+            readonly_status,
+            StatusCode::UNAUTHORIZED,
+            "read-only token on {path} returned {readonly_status}"
+        );
+    }
+
+    // 3. Control token queues canonical commands (202 Accepted) and resolves via /api/world/commands/{id}.
+    let admit_req = AdmitExternalAccountRequest {
+        account_id: "acct_http_hybrid".to_string(),
+        provider_kind: "external.llm-v1".to_string(),
+        fallback_policy: DisconnectFallbackPolicy::SafeSurvival,
+        minor_parent_placement: None,
+        human: IslandCreateHuman {
+            name: "HybridHttpCitizen".to_string(),
+            biological_sex: BiologicalSex::Female,
+            birth_timestamp: "1998-04-01T00:00:00Z".to_string(),
+            age_years: 26.0,
+            height_cm: 168.0,
+            build: "Average".to_string(),
+            hair_color: "Black".to_string(),
+            eye_color: "Brown".to_string(),
+            skin_tone: "Medium".to_string(),
+            location: CreateLocation::IslandCell {
+                row: land_r,
+                col: land_c,
+            },
+            birthplace_here: true,
+            birth_latitude: -41.3,
+            birth_longitude: 174.8,
+        },
+    };
+    let admit_outcome = queue_and_poll_world_command(
+        &filter,
+        "/api/world/embodiments/admit",
+        ctrl_header.as_str(),
+        &serde_json::to_value(&admit_req).expect("serialize admit"),
+    )
+    .await;
+    assert_eq!(admit_outcome["state"], "created", "{admit_outcome}");
+    let inhabitant_id = admit_outcome["agent_id"]
+        .as_str()
+        .expect("admitted agent_id")
+        .to_string();
+
+    let consent_req = ParentingConsentCommand {
+        inhabitant_id: inhabitant_id.clone(),
+        consenting: true,
+    };
+    let consent_outcome = queue_and_poll_world_command(
+        &filter,
+        "/api/world/embodiments/parenting-consent",
+        ctrl_header.as_str(),
+        &serde_json::to_value(&consent_req).expect("serialize parenting consent"),
+    )
+    .await;
+    assert_eq!(consent_outcome["state"], "intervened", "{consent_outcome}");
+
+    let intention_req = ExternalIntentionCommand {
+        account_id: "acct_http_hybrid".to_string(),
+        command_id: "cmd-http-intent-1".to_string(),
+        intent: ExternalActionIntent::Explore,
+        intensity: 0.5,
+    };
+    let intention_outcome = queue_and_poll_world_command(
+        &filter,
+        "/api/world/embodiments/intentions",
+        ctrl_header.as_str(),
+        &serde_json::to_value(&intention_req).expect("serialize intention"),
+    )
+    .await;
+    assert_eq!(
+        intention_outcome["state"], "intervened",
+        "{intention_outcome}"
+    );
+
+    let timed_req = ExternalTimedActionCommand {
+        account_id: "acct_http_hybrid".to_string(),
+        command_id: "cmd-http-timed-1".to_string(),
+        request: TimedActionRequest::TravelLand {
+            dest_row: land_r + 1,
+            dest_col: land_c,
+        },
+    };
+    let timed_outcome = queue_and_poll_world_command(
+        &filter,
+        "/api/world/timed-actions",
+        ctrl_header.as_str(),
+        &serde_json::to_value(&timed_req).expect("serialize timed action"),
+    )
+    .await;
+    assert_eq!(timed_outcome["state"], "intervened", "{timed_outcome}");
+
+    let social_req = ExternalSocialLifecycleCommand {
+        account_id: "acct_http_hybrid".to_string(),
+        command_id: "cmd-http-social-1".to_string(),
+        action: SocialLifecycleCommand::ProposeCourtship {
+            proposer_id: inhabitant_id.clone(),
+            partner_id: "Gem-D".to_string(),
+        },
+    };
+    let social_outcome = queue_and_poll_world_command(
+        &filter,
+        "/api/world/social",
+        ctrl_header.as_str(),
+        &serde_json::to_value(&social_req).expect("serialize social"),
+    )
+    .await;
+    assert_eq!(social_outcome["state"], "intervened", "{social_outcome}");
+
+    let reconcile_req = GatewayReconciliationImport {
+        reconciliation_id: "rec-http-hybrid-1".to_string(),
+        citizens: vec![ReconciledCitizenBalance {
+            account_id: "acct_http_hybrid".to_string(),
+            inhabitant_id: inhabitant_id.clone(),
+            balance_cents: 25_000,
+        }],
+        open_jobs: Vec::new(),
+        parcels: Vec::new(),
+    };
+    let reconcile_outcome = queue_and_poll_world_command(
+        &filter,
+        "/api/world/reconcile",
+        ctrl_header.as_str(),
+        &serde_json::to_value(&reconcile_req).expect("serialize reconcile"),
+    )
+    .await;
+    assert_eq!(
+        reconcile_outcome["state"], "intervened",
+        "{reconcile_outcome}"
+    );
+
+    let society_req = ExternalSocietyCommand {
+        account_id: "acct_http_hybrid".to_string(),
+        command_id: "cmd-http-society-1".to_string(),
+        action: SocietyAction::TransferMoney {
+            to_inhabitant_id: "Gem-D".to_string(),
+            cents: 100,
+            memo: "http hybrid transfer".to_string(),
+        },
+    };
+    let society_outcome = queue_and_poll_world_command(
+        &filter,
+        "/api/world/society",
+        ctrl_header.as_str(),
+        &serde_json::to_value(&society_req).expect("serialize society"),
+    )
+    .await;
+    assert_eq!(society_outcome["state"], "intervened", "{society_outcome}");
+
+    let lifecycle_req = ExternalAccountLifecycleCommand::Disconnect {
+        account_id: "acct_http_hybrid".to_string(),
+    };
+    let lifecycle_outcome = queue_and_poll_world_command(
+        &filter,
+        "/api/world/embodiments/lifecycle",
+        ctrl_header.as_str(),
+        &serde_json::to_value(&lifecycle_req).expect("serialize lifecycle"),
+    )
+    .await;
+    assert_eq!(
+        lifecycle_outcome["state"], "intervened",
+        "{lifecycle_outcome}"
+    );
+
+    let settle_req = serde_json::json!({ "deceased_id": elder_id });
+    let settle_outcome = queue_and_poll_world_command(
+        &filter,
+        "/api/world/estates/settle",
+        ctrl_header.as_str(),
+        &settle_req,
+    )
+    .await;
+    assert_eq!(settle_outcome["state"], "intervened", "{settle_outcome}");
+
+    handle.stop_and_wait();
 }

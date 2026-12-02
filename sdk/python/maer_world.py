@@ -162,3 +162,59 @@ class Client:
         if not isinstance(payload, dict):
             raise TransportError("Gateway response was not a JSON object")
         return payload
+
+
+class IslandWorldClient(Client):
+    """Dependency-free REST client for the canonical `apps/island` hybrid HTTP API."""
+
+    def public_world(self) -> dict:
+        """Read the cacheable read-only public world projection."""
+        return self._request("/api/public/world")
+
+    def provenance(self) -> dict:
+        """Read the secret-scrubbed causal provenance timeline."""
+        return self._request("/api/world/provenance")
+
+    def admit_embodiment(self, payload: dict) -> dict:
+        """Admit an external account with a new canonical biological inhabitant."""
+        return self._post_json("/api/world/embodiments/admit", payload)
+
+    def embodiment_lifecycle_world(self, payload: dict) -> dict:
+        """Submit a disconnect, reconnect, or revoke lifecycle command."""
+        return self._post_json("/api/world/embodiments/lifecycle", payload)
+
+    def submit_intention(self, payload: dict) -> dict:
+        """Submit a structured external embodiment intention."""
+        return self._post_json("/api/world/embodiments/intentions", payload)
+
+    def set_parenting_consent(self, payload: dict) -> dict:
+        """Record or withdraw parenting consent for minor entrants."""
+        return self._post_json("/api/world/embodiments/parenting-consent", payload)
+
+    def submit_timed_action(self, payload: dict) -> dict:
+        """Submit a canonical timed action for an external embodiment."""
+        return self._post_json("/api/world/timed-actions", payload)
+
+    def submit_society_action(self, payload: dict) -> dict:
+        """Submit a canonical society action (trade, job, parcel)."""
+        return self._post_json("/api/world/society", payload)
+
+    def submit_social_action(self, payload: dict) -> dict:
+        """Submit a canonical adult social/courtship/consent action."""
+        return self._post_json("/api/world/social", payload)
+
+    def reconcile_gateway(self, payload: dict) -> dict:
+        """Submit an exported `GatewayReconciliationImport` payload."""
+        return self._post_json("/api/world/reconcile", payload)
+
+    def settle_deceased_estate(self, deceased_id: str) -> dict:
+        """Settle a deceased inhabitant's estate and distribute to heirs or commons."""
+        if not isinstance(deceased_id, str) or not deceased_id.strip():
+            raise ValueError("deceased_id must be a non-empty string")
+        return self._post_json("/api/world/estates/settle", {"deceased_id": deceased_id})
+
+    def command_outcome(self, command_id: int) -> dict:
+        """Poll the outcome of a queued world command."""
+        if isinstance(command_id, bool) or not isinstance(command_id, int) or command_id < 0:
+            raise ValueError("command_id must be a non-negative integer")
+        return self._request(f"/api/world/commands/{command_id}")

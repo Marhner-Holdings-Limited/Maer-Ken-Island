@@ -11,6 +11,7 @@ import {
   emptyState,
   fillChrome,
   getJson,
+  isReadOnlyPublicViewer,
   message,
   reportOffline,
 } from "/static/app.js";
@@ -30,6 +31,17 @@ const lineageStatsEl = document.getElementById("lineage-stats");
 const lineageTreeEl = document.getElementById("lineage-tree");
 const lineageLoadAllEl = document.getElementById("lineage-load-all");
 const lineageFilterButtons = [...document.querySelectorAll(".lineage-filter-btn")];
+const viewerModeBannerEl = document.getElementById("viewer-mode-banner");
+
+async function syncPublicViewerBanner() {
+  let serverStatus = null;
+  try {
+    serverStatus = await getJson("/api/status");
+  } catch (_) {}
+  const readOnlyPublic = isReadOnlyPublicViewer(serverStatus, location.search);
+  if (viewerModeBannerEl) viewerModeBannerEl.hidden = !readOnlyPublic;
+}
+void syncPublicViewerBanner();
 
 /// Whose roster this is. When an island is running the page shows *its*
 /// people: a dashboard with a world should not have two different lists of

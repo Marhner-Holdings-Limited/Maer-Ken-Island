@@ -9,3 +9,33 @@
 | Preserve state before upgrades | Preserve the snapshot, command log, scenario and producing version. Validate restore on a disposable copy. Do not downgrade against the only copy of newer state. |
 | Recover gateway state | Use the [SQLite recovery procedure](agent-world/RECOVERY.md), not the island snapshot procedure. |
 | Review runtime configuration | Check [systemd](../deploy/island.service), [environment template](../deploy/island.env) and [Dockerfile](../deploy/Dockerfile). Keep development instances loopback-bound. |
+
+## Non-loopback authentication & TLS proxy
+
+When binding `island serve` to a non-loopback address (such as `ISLAND_BIND=0.0.0.0:8080` in [Dockerfile](../deploy/Dockerfile) and [island.env](../deploy/island.env)), `validate_public_bind_auth` fails closed (`PermissionDenied`) unless all three are set:
+
+- `ISLAND_READ_TOKEN`: non-empty bearer token for read routes (`ReadAuth::Open` and `ReadAuth::LoopbackOnly` are forbidden off-host).
+- `ISLAND_CONTROL_TOKEN`: non-empty bearer token for mutating routes.
+- `ISLAND_BEHIND_TLS_PROXY=1` (or `true`, case-insensitive): explicit confirmation that the backend sits behind a TLS-terminating reverse proxy.
+
+## Health watchdog (`/api/health`)
+
+`GET /api/health` (and `/healthz`) requires no bearer token so container/service watchdogs (such as the `HEALTHCHECK` in [Dockerfile](../deploy/Dockerfile)) can probe liveness without embedding secrets. It acquires the population lock and checks `SimHandle::is_running()`:
+
+- `200 OK`: server is responsive and the simulation thread is running (`"island": "running"` when a scenario is attached).
+- `503 Service Unavailable`: a simulation step failed and stopped the simulation thread (`"status": "island stopped"`, `"island": "stopped: a step failed; the reason is in the server log"`), signaling systemd (`Restart=on-failure`) or Docker to restart the process and resume from `latest.mks` via `--resume`.
+
+## Public spectator, provenance & hybrid `/api/world/*` endpoints
+
+- **Public spectator view & caching:** `GET /public` serves the read-only spectator HTML view (`id="viewer-mode-banner"`, `Cache-Control: no-cache`). `GET /api/public/world` returns a read-only projection (`running`, `clock`, `land`, `estate`, `stocks`, `people`, `records_at_tick`, `read_only: true`) with `Cache-Control: public, max-age=1, stale-while-revalidate=5`.
+- **Scrubbed causal provenance:** `GET /api/world/provenance` returns `{ entries, tick, secret_free: true }` (`404` if no island is running), scrubbing `ISLAND_CONTROL_TOKEN` and `ISLAND_READ_TOKEN` from timeline entries via `mk_engine::regional::provenance::scrub_secrets`.
+- **Hybrid `/api/world/*` command routes:** All mutating hybrid endpoints require control-token authorization, queue a deterministic `IslandCommand` onto the simulation thread, and return `202 Accepted` with `{ command, poll: "/api/world/commands/{id}", audit }` (or `409 Conflict` if the island has stopped):
+  - `POST /api/world/embodiments/admit` — admit external account (`AdmitExternalAccount`)
+  - `POST /api/world/embodiments/lifecycle` — update embodiment lifecycle (`ExternalAccountLifecycle`)
+  - `POST /api/world/embodiments/intentions` — submit external embodiment intention (`ExternalIntention`)
+  - `POST /api/world/embodiments/parenting-consent` — update parenting consent (`SetParentingConsent`)
+  - `POST /api/world/timed-actions` — submit external timed action (`ExternalTimedAction`)
+  - `POST /api/world/society` — submit external society action (`ExternalSocietyAction`)
+  - `POST /api/world/social` — submit external social lifecycle action (`ExternalSocialLifecycle`)
+  - `POST /api/world/reconcile` — reconcile gateway ledger (`ReconcileGatewayLedger`)
+  - `POST /api/world/estates/settle` — settle deceased estate (`SettleDeceasedEstate`)

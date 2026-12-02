@@ -73,6 +73,66 @@ fn with<T: Clone + Send>(
     warp::any().map(move || value.clone())
 }
 
+fn queue_world_command_route<T, F>(
+    path: warp::filters::BoxedFilter<()>,
+    world: Option<SimHandle>,
+    auth: ControlAuth,
+    what: &'static str,
+    build: F,
+) -> warp::filters::BoxedFilter<(JsonReply,)>
+where
+    T: serde::de::DeserializeOwned + Send + 'static,
+    F: Fn(T) -> IslandCommand + Clone + Send + Sync + 'static,
+{
+    path.and(warp::post())
+        .and(warp::header::optional::<String>("authorization"))
+        .and(warp::body::content_length_limit(MAX_CREATE_BODY))
+        .and(warp::body::bytes())
+        .and(with(world))
+        .and(with(auth))
+        .map(
+            move |authorization: Option<String>,
+                  body: bytes::Bytes,
+                  world: Option<SimHandle>,
+                  auth: ControlAuth| {
+                if !auth.permits(authorization.as_deref()) {
+                    return may_not_write(&auth, what);
+                }
+                let Some(world) = world else {
+                    return json(
+                        StatusCode::CONFLICT,
+                        &serde_json::json!({ "errors": ["No island is running. Start the server with --scenario."] }),
+                    );
+                };
+                let request: T = match serde_json::from_slice(&body) {
+                    Ok(request) => request,
+                    Err(err) => {
+                        return json(
+                            StatusCode::BAD_REQUEST,
+                            &serde_json::json!({ "errors": [format!(
+                                "That request body is not the JSON this endpoint expects: {err}."
+                            )] }),
+                        );
+                    }
+                };
+                match world.send(build(request)) {
+                    Some(id) => json(
+                        StatusCode::ACCEPTED,
+                        &serde_json::json!({
+                            "command": id,
+                            "poll": format!("/api/world/commands/{id}"),
+                        }),
+                    ),
+                    None => json(
+                        StatusCode::CONFLICT,
+                        &serde_json::json!({ "errors": ["The island has stopped, so nothing more will be applied."] }),
+                    ),
+                }
+            },
+        )
+        .boxed()
+}
+
 /// What the dashboard says about itself: how many people there are, where
 /// they are kept, and who is allowed to add more.
 pub fn status(population: &IslandHumanPopulation, auth: &ControlAuth) -> serde_json::Value {
@@ -886,6 +946,37 @@ pub fn routes_with_config(
                     "reason": "No island is running. Start the server with --scenario to simulate one."
                 }),
             ),
+        });
+
+    let get_public_world = warp::path!("api" / "public" / "world")
+        .and(read())
+        .and(with(world.clone()))
+        .map(|world: Option<SimHandle>| {
+            let body = match world {
+                Some(handle) => {
+                    let current = handle.projection();
+                    serde_json::json!({
+                        "running": current.running,
+                        "clock": current.clock,
+                        "land": current.land,
+                        "estate": current.estate,
+                        "stocks": current.stocks,
+                        "people": current.people,
+                        "records_at_tick": current.records_at_tick,
+                        "read_only": true,
+                    })
+                }
+                None => serde_json::json!({
+                    "running": false,
+                    "read_only": true,
+                    "reason": "No island is running. Start the server with --scenario to simulate one."
+                }),
+            };
+            warp::reply::with_header(
+                warp::reply::with_status(warp::reply::json(&body), StatusCode::OK),
+                "cache-control",
+                "public, max-age=1, stale-while-revalidate=5",
+            )
         });
 
     let get_status = warp::path!("api" / "status")
@@ -1795,6 +1886,154 @@ pub fn routes_with_config(
             },
         );
 
+    let post_world_embodiment_admit = queue_world_command_route(
+        warp::path!("api" / "world" / "embodiments" / "admit").boxed(),
+        world.clone(),
+        auth.clone(),
+        "admit external embodiments",
+        |req: mk_engine::regional::embodiment::AdmitExternalAccountRequest| {
+            IslandCommand::AdmitExternalAccount(Box::new(req))
+        },
+    );
+
+    let post_world_embodiment_lifecycle = queue_world_command_route(
+        warp::path!("api" / "world" / "embodiments" / "lifecycle").boxed(),
+        world.clone(),
+        auth.clone(),
+        "update external embodiment lifecycle",
+        IslandCommand::ExternalAccountLifecycle,
+    );
+
+    let post_world_embodiment_intentions = queue_world_command_route(
+        warp::path!("api" / "world" / "embodiments" / "intentions").boxed(),
+        world.clone(),
+        auth.clone(),
+        "submit external embodiment intentions",
+        IslandCommand::ExternalIntention,
+    );
+
+    let post_world_embodiment_parenting_consent = queue_world_command_route(
+        warp::path!("api" / "world" / "embodiments" / "parenting-consent").boxed(),
+        world.clone(),
+        auth.clone(),
+        "update parenting consent",
+        IslandCommand::SetParentingConsent,
+    );
+
+    let post_world_timed_actions = queue_world_command_route(
+        warp::path!("api" / "world" / "timed-actions").boxed(),
+        world.clone(),
+        auth.clone(),
+        "submit external timed actions",
+        IslandCommand::ExternalTimedAction,
+    );
+
+    let post_world_society = queue_world_command_route(
+        warp::path!("api" / "world" / "society").boxed(),
+        world.clone(),
+        auth.clone(),
+        "submit external society actions",
+        IslandCommand::ExternalSocietyAction,
+    );
+
+    let post_world_social = queue_world_command_route(
+        warp::path!("api" / "world" / "social").boxed(),
+        world.clone(),
+        auth.clone(),
+        "submit external social lifecycle actions",
+        IslandCommand::ExternalSocialLifecycle,
+    );
+
+    let post_world_reconcile = queue_world_command_route(
+        warp::path!("api" / "world" / "reconcile").boxed(),
+        world.clone(),
+        auth.clone(),
+        "reconcile gateway ledger",
+        |import: mk_engine::regional::society::GatewayReconciliationImport| {
+            IslandCommand::ReconcileGatewayLedger(Box::new(import))
+        },
+    );
+
+    #[derive(serde::Deserialize)]
+    struct SettleEstateRequest {
+        deceased_id: String,
+    }
+
+    let post_world_estates_settle = queue_world_command_route(
+        warp::path!("api" / "world" / "estates" / "settle").boxed(),
+        world.clone(),
+        auth.clone(),
+        "settle deceased estate",
+        |req: SettleEstateRequest| IslandCommand::SettleDeceasedEstate {
+            deceased_id: req.deceased_id,
+        },
+    );
+
+    let provenance_ctrl_secret = match &auth {
+        ControlAuth::BearerToken(t) => Some(t.clone()),
+        _ => None,
+    };
+    let provenance_read_secret = match &config.reads {
+        ReadAuth::BearerToken(t) => Some(t.clone()),
+        _ => None,
+    };
+    let get_world_provenance = warp::path!("api" / "world" / "provenance")
+        .and(read())
+        .and(with(world.clone()))
+        .and(with(provenance_ctrl_secret))
+        .and(with(provenance_read_secret))
+        .map(
+            |world: Option<SimHandle>,
+             ctrl_secret: Option<String>,
+             read_secret: Option<String>| match world {
+                None => json(
+                    StatusCode::NOT_FOUND,
+                    &serde_json::json!({ "errors": ["No island is running."] }),
+                ),
+                Some(world) => {
+                    let current = world.projection();
+                    let env_cs_url = std::env::var("COMPUTER_SERVICE_URL").ok();
+                    let env_cs_tok = std::env::var("COMPUTER_SERVICE_TOKEN").ok();
+                    let env_mk_key = std::env::var("MK_STORAGE_KEY").ok();
+                    let mut secrets: Vec<&str> = vec!["http://127.0.0.1:8002"];
+                    if let Some(s) = ctrl_secret.as_deref() {
+                        secrets.push(s);
+                    }
+                    if let Some(s) = read_secret.as_deref() {
+                        secrets.push(s);
+                    }
+                    if let Some(s) = env_cs_url.as_deref().filter(|v| !v.is_empty()) {
+                        secrets.push(s);
+                    }
+                    if let Some(s) = env_cs_tok.as_deref().filter(|v| !v.is_empty()) {
+                        secrets.push(s);
+                    }
+                    if let Some(s) = env_mk_key.as_deref().filter(|v| !v.is_empty()) {
+                        secrets.push(s);
+                    }
+                    let entries: Vec<serde_json::Value> = current
+                        .timeline
+                        .iter()
+                        .map(|entry| {
+                            serde_json::json!({
+                                "tick": entry.tick,
+                                "sequence": entry.sequence,
+                                "what": mk_engine::regional::provenance::scrub_secrets(&entry.what, &secrets),
+                            })
+                        })
+                        .collect();
+                    json(
+                        StatusCode::OK,
+                        &serde_json::json!({
+                            "entries": entries,
+                            "tick": current.clock.tick,
+                            "secret_free": true,
+                        }),
+                    )
+                }
+            },
+        );
+
     let api = get_status
         .or(get_estate_layout)
         .or(get_properties)
@@ -1813,10 +2052,21 @@ pub fn routes_with_config(
         .or(get_patch)
         .or(get_elevation)
         .or(get_cover)
+        .or(get_public_world)
         .or(get_world)
         .or(post_world_human)
         .or(post_world_intervention)
         .or(post_moderation_suspend)
+        .or(post_world_embodiment_admit)
+        .or(post_world_embodiment_lifecycle)
+        .or(post_world_embodiment_intentions)
+        .or(post_world_embodiment_parenting_consent)
+        .or(post_world_timed_actions)
+        .or(post_world_society)
+        .or(post_world_social)
+        .or(post_world_reconcile)
+        .or(post_world_estates_settle)
+        .or(get_world_provenance)
         .or(get_world_human)
         .or(get_world_humans)
         .or(get_command)

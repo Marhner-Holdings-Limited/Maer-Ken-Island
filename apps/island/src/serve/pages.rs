@@ -97,6 +97,7 @@ pub fn routes_for(
     let overview = warp::path::end().and(read()).map(|| page(OVERVIEW));
     let people = warp::path!("people").and(read()).map(|| page(PEOPLE));
     let island = warp::path!("island").and(read()).map(|| page(ISLAND));
+    let public_viewer = warp::path!("public").and(read()).map(|| page(ISLAND));
     let creator = warp::path!("creator").and(read()).map(|| page(CREATOR));
     // Generated, so it is not in the `ASSETS` table, and never cached:
     // it is the one file whose contents depend on how this server was
@@ -137,6 +138,7 @@ pub fn routes_for(
     overview
         .or(people)
         .or(island)
+        .or(public_viewer)
         .or(creator)
         .or(config)
         .or(assets)
@@ -154,6 +156,8 @@ mod tests {
         for (path, kind, marker) in [
             ("/", "text/html", "id=\"activity\""),
             ("/people", "text/html", "id=\"roster\""),
+            ("/island", "text/html", "id=\"inspectors-panel\""),
+            ("/public", "text/html", "id=\"viewer-mode-banner\""),
             ("/creator", "text/html", "id=\"creator\""),
             ("/static/app.js", "text/javascript", "export"),
             (

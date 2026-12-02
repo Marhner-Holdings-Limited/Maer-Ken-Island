@@ -24,7 +24,7 @@ from maer_schema import (  # noqa: E402
     SocialConsentRequest,
     TimedWorkRequest,
 )
-from maer_world import Client, GatewayError  # noqa: E402
+from maer_world import Client, GatewayError, IslandWorldClient  # noqa: E402
 
 
 class _CapturingHandler(BaseHTTPRequestHandler):
@@ -259,6 +259,81 @@ class Phase7ClosedAlphaSdkTests(unittest.TestCase):
                 client.me()
             self.assertEqual(exc.exception.status, 401)
         finally:
+            _CapturingHandler.expected_token = "closed-alpha-secret-token-xyz"
+            server_http.shutdown()
+            server_http.server_close()
+
+    def test_island_world_client_hybrid_endpoints(self) -> None:
+        _CapturingHandler.requests = []
+        _CapturingHandler.error_mode = None
+        _CapturingHandler.expected_token = "island-control-token-xyz"
+        server_http = ThreadingHTTPServer(("127.0.0.1", 0), _CapturingHandler)
+        thread = threading.Thread(target=server_http.serve_forever, daemon=True)
+        thread.start()
+        try:
+            port = server_http.server_address[1]
+            client = IslandWorldClient(f"http://127.0.0.1:{port}", "island-control-token-xyz")
+            self.assertEqual(client.public_world()["path"], "/api/public/world")
+            self.assertEqual(client.provenance()["path"], "/api/world/provenance")
+            self.assertEqual(
+                client.admit_embodiment({"account_id": "acct-1"})["path"],
+                "/api/world/embodiments/admit",
+            )
+            self.assertEqual(
+                client.embodiment_lifecycle_world({"account_id": "acct-1", "action": "disconnect"})["path"],
+                "/api/world/embodiments/lifecycle",
+            )
+            self.assertEqual(
+                client.submit_intention({"account_id": "acct-1", "command_id": "c1"})["path"],
+                "/api/world/embodiments/intentions",
+            )
+            self.assertEqual(
+                client.set_parenting_consent({"account_id": "acct-1", "consented": True})["path"],
+                "/api/world/embodiments/parenting-consent",
+            )
+            self.assertEqual(
+                client.submit_timed_action({"account_id": "acct-1"})["path"],
+                "/api/world/timed-actions",
+            )
+            self.assertEqual(
+                client.submit_society_action({"account_id": "acct-1", "action": "claim_job"})["path"],
+                "/api/world/society",
+            )
+            self.assertEqual(
+                client.submit_social_action({"action": "propose"})["path"],
+                "/api/world/social",
+            )
+            self.assertEqual(
+                client.reconcile_gateway({"reconciliation_id": "rec-1"})["path"],
+                "/api/world/reconcile",
+            )
+            estate_res = client.settle_deceased_estate("inhabitant-9")
+            self.assertEqual(estate_res["path"], "/api/world/estates/settle")
+            self.assertEqual(estate_res["payload"], {"deceased_id": "inhabitant-9"})
+            self.assertEqual(client.command_outcome(7)["path"], "/api/world/commands/7")
+
+            with self.assertRaises(ValueError):
+                client.settle_deceased_estate("")
+            with self.assertRaises(ValueError):
+                client.settle_deceased_estate("   ")
+            with self.assertRaises(ValueError):
+                client.command_outcome(-1)
+            with self.assertRaises(ValueError):
+                client.command_outcome(True)
+
+            _CapturingHandler.error_mode = "leak_token"
+            with self.assertRaises(GatewayError) as leak_ctx:
+                client.settle_deceased_estate("inhabitant-9")
+            self.assertNotIn("island-control-token-xyz", str(leak_ctx.exception))
+
+            bad_client = IslandWorldClient(f"http://127.0.0.1:{port}", "wrong-island-secret-xyz")
+            with self.assertRaises(GatewayError) as auth_ctx:
+                bad_client.provenance()
+            self.assertEqual(auth_ctx.exception.status, 401)
+            self.assertNotIn("wrong-island-secret-xyz", str(auth_ctx.exception))
+            self.assertNotIn("island-control-token-xyz", str(auth_ctx.exception))
+        finally:
+            _CapturingHandler.error_mode = None
             _CapturingHandler.expected_token = "closed-alpha-secret-token-xyz"
             server_http.shutdown()
             server_http.server_close()
