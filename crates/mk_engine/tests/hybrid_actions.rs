@@ -892,6 +892,62 @@ fn slope_checked_knowledge_gated_timed_construction_and_provider_guards() {
     ))
     .expect("shelter starts");
     assert!((life.materials.stock_kg(Material::Wood) - (wood_before - 50.0)).abs() < 1e-9);
+
+    // A second inhabitant cannot start a concurrent build at the same cell.
+    // The first build has reserved its materials but has not placed the structure yet.
+    let wood_while_reserved = life.materials.stock_kg(Material::Wood);
+    life.apply_command(IslandCommand::AdmitExternalAccount(Box::new(
+        external_request(
+            "acct-builder-two",
+            "Kiri",
+            BiologicalSex::Female,
+            CreateLocation::IslandCell {
+                row: build_cell.0,
+                col: build_cell.1,
+            },
+        ),
+    )))
+    .expect("admit second builder at shared work site");
+    assert!(matches!(
+        life.apply_command(IslandCommand::ExternalTimedAction(
+            ExternalTimedActionCommand {
+                account_id: "acct-builder-two".to_string(),
+                command_id: "cmd-build-shelter-contested".to_string(),
+                request: TimedActionRequest::ConstructStructure {
+                    recipe: RecipeId::WoodenShelter,
+                    row: build_cell.0,
+                    col: build_cell.1,
+                    wood_kg: 50.0,
+                },
+            },
+        )),
+        Err(CommandError::TimedAction(
+            TimedActionError::BuildSiteReserved { .. }
+        ))
+    ));
+    assert!((life.materials.stock_kg(Material::Wood) - wood_while_reserved).abs() < 1e-9);
+
+    // The reservation is derived from the persisted active action, so restore
+    // must not reopen the site while the original build is still in progress.
+    life = IslandLife::restore(canon(), life.snapshot()).expect("restore active construction");
+    assert!(matches!(
+        life.apply_command(IslandCommand::ExternalTimedAction(
+            ExternalTimedActionCommand {
+                account_id: "acct-builder-two".to_string(),
+                command_id: "cmd-build-shelter-contested-after-restore".to_string(),
+                request: TimedActionRequest::ConstructStructure {
+                    recipe: RecipeId::WoodenShelter,
+                    row: build_cell.0,
+                    col: build_cell.1,
+                    wood_kg: 50.0,
+                },
+            },
+        )),
+        Err(CommandError::TimedAction(
+            TimedActionError::BuildSiteReserved { .. }
+        ))
+    ));
+    assert!((life.materials.stock_kg(Material::Wood) - wood_while_reserved).abs() < 1e-9);
     advance_until_idle(&mut life, &builder_id, 4000);
     assert_eq!(life.economy.structures.len(), 1);
     assert_eq!(life.economy.structures[0].recipe, RecipeId::WoodenShelter);
