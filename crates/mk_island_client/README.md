@@ -4,6 +4,12 @@
 
 Reads the island HTTP API and decodes shared wire types without compiling a simulation.
 
+When a bearer token is configured, the client requires HTTPS unless the HTTP
+origin uses a literal loopback IP address. For local servers use
+`http://127.0.0.1:8080` or `http://[::1]:8080`, not `http://localhost:8080`;
+use a TLS-terminating proxy for remote authenticated access. Anonymous remote
+HTTP remains supported.
+
 | Find | Source |
 | --- | --- |
 | Build targets and dependencies | [Cargo.toml](Cargo.toml) |

@@ -101,6 +101,8 @@ impl IslandClient {
     ///
     /// `base` is scheme, host and port: `http://island.local:8080`. A
     /// trailing slash is harmless and is trimmed.
+    /// A bearer token requires HTTPS, except when using a literal loopback IP
+    /// over HTTP. Use `127.0.0.1` or `[::1]` rather than `localhost`.
     pub fn new(base: &str, token: Option<String>) -> Self {
         Self {
             base: base.trim_end_matches('/').to_string(),
@@ -369,6 +371,15 @@ impl IslandClient {
             || parsed.fragment().is_some()
         {
             return Err(invalid());
+        }
+        if self.token.is_some()
+            && parsed.scheme() == "http"
+            && !matches!(parsed.host(), Some(url::Host::Ipv4(ip)) if ip.is_loopback())
+            && !matches!(parsed.host(), Some(url::Host::Ipv6(ip)) if ip.is_loopback())
+        {
+            return Err(ClientError::InvalidRequest {
+                reason: "bearer tokens require HTTPS or literal loopback HTTP".into(),
+            });
         }
         Ok(())
     }
@@ -660,6 +671,45 @@ mod human_id_tests {
             assert!(!debug.contains("owner-token"), "token leaked through Debug");
             assert!(!err.worth_retrying());
         }
+    }
+
+    #[test]
+    fn bearer_tokens_require_tls_except_on_literal_loopback() {
+        for base in [
+            "http://example.com:8080",
+            "http://localhost:8080",
+            "http://127.0.0.1.example:8080",
+            "http://192.0.2.1:8080",
+        ] {
+            let client = IslandClient::new(base, Some("private-token".into()));
+            // Exercise origin validation directly so a regression cannot send
+            // this test's bearer token to a public host.
+            let err = client
+                .validate_base()
+                .expect_err("plaintext bearer token must be rejected");
+            assert!(
+                matches!(err, ClientError::InvalidRequest { .. }),
+                "{base}: {err:?}"
+            );
+            assert!(!err.to_string().contains("private-token"));
+            assert!(client.with_token(None).validate_base().is_ok());
+        }
+        for base in [
+            "http://127.0.0.1:8080",
+            "http://[::1]:8080",
+            "https://example.com",
+        ] {
+            assert!(
+                IslandClient::new(base, Some("private-token".into()))
+                    .validate_base()
+                    .is_ok(),
+                "{base}"
+            );
+        }
+        assert!(IslandClient::new("http://example.com", None)
+            .with_token(Some("private-token".into()))
+            .validate_base()
+            .is_err());
     }
 
     #[test]
