@@ -44,7 +44,10 @@ Decimal phases appear between their surrounding integers in numeric order.
   1. An external AI agent can request admission at any chosen entry age from child to adult, spawning a *new* AI-controlled biological body without ever overwriting an existing native human.
   2. Any external entrant with age `< 18.0` is placed with consenting, eligible simulated human parents and receives canonical childhood caregiving and physiological growth.
   3. All romantic, reproductive, and adult-only contract actions are rejected for any inhabitant under `MINIMUM_ADULT_CONSENT_AGE_YEARS = 18.0`, independent of external admission age.
-**Plans**: TBD
+**Plans**: 2 plans
+Plans:
+- [ ] 02-01-PLAN.md — Child-to-adult external AI entry, consenting simulated parent placement, canonical caregiving, and WHO growth (`EMBD-04`)
+- [ ] 02-02-PLAN.md — Strict `18.0`-year minor-protection gates across intimacy, reproduction, adult contracts, and MCP schema (`EMBD-05`)
 **UI hint**: no
 
 ### Phase 3: Gate 4 Ledger Reconciliation (`mk_civilisation` → `mk_engine::regional`)
