@@ -21,13 +21,14 @@ Native autonomous simulated humans and external AI-embodied inhabitants live, wo
 - ✓ Headless `island` CLI & Warp HTTP server (`apps/island`), vanilla ESM web dashboard + Human Creator, versioned wire schema (`mk_island_api`) & client (`mk_island_client`), Bevy 0.19 3D desktop viewer (`apps/island_ui`), headless PNG/gallery renderer (`apps/island_preview`), and opt-in private `services/computer-service` — existing
 - ✓ Transitional closed-alpha agent gateway & SQLite journal (`mk_civilisation`) plus initial Gates 1–3 hybrid WIP on `agent-civilisation` (`regional/{embodiment,actions,society}.rs`, `sdk/python`) — existing (pending verification & hardening)
 - ✓ Gates 1–3 hybrid embodiment hardening, case-insensitive founder/native protection, deterministic `SafeSurvival`, MCP 2.0 + Pydantic v2 boundary, and `$0.00` offline evaluation (`EMBD-01`, `EMBD-02`, `EMBD-03`, `EMBD-06`) — Validated in Phase 1: Gates 1–3 Hardening & Verification
+- ✓ Child-to-adult external AI entry (`0.0..=122.45` years), consenting simulated parent placement, canonical `BirthRecordSchema` parentage, caregiving/WHO growth, and strict `18.0`-year minor protection gates + Pydantic v2 `ExternalAdmissionRequest` (`EMBD-04`, `EMBD-05`) — Validated in Phase 2: Child-to-Adult External AI Entry & Minor Protection (`hybrid_child_entry` 2/2, `minor_protection` 2/2, `hybrid_embodiment` 7/7, `hybrid_society` 3/3, `hybrid_actions` 5/5, `children_do_not_do_adult_actions` 1/1, Python eval 3/3)
 
 ### Active
 
 <!-- Current scope. Building toward these. -->
 
 - [x] Verify, harden, and integrate current Gates 1–3 WIP (baseline inventory, canonical embodiment & account-to-inhabitant binding, `SafeSurvival` disconnect fallback, shared timed action path) — Validated in Phase 1: Gates 1–3 Hardening & Verification
-- [ ] Support child-to-adult external AI entry: allow external AI agents to choose entry age from child to adult, creating a new AI-controlled embodied identity placed with consenting/eligible simulated human parents (never overwriting an existing native human), with strict minor protection (adult-only romance/reproduction) and canonical childhood development/caregiving
+- [x] Support child-to-adult external AI entry: allow external AI agents to choose entry age from child to adult, creating a new AI-controlled embodied identity placed with consenting/eligible simulated human parents (never overwriting an existing native human), with strict minor protection (adult-only romance/reproduction) and canonical childhood development/caregiving — Validated in Phase 2 (`02-VERIFICATION.md` passed)
 - [ ] Reconcile `mk_civilisation` prototype contracts into one authoritative canonical economy, jobs, property, and inventory ledger (Gate 4) — eliminating double-counting and synthetic resource pools
 - [ ] Complete remaining original Phase 4b industry & town systems (oil & gas field, refinery, gas plant, full food/timber/material chains, founding town, enterprises/dividends) wired into the unified hybrid economy
 - [ ] Complete canonical social life & family lifecycle across all three adult pairings (native–native, native–external, external–external): dialogue, trust, reciprocal adult consent, refusal, conception, gestation, birth, heredity, lineage, independent native-cognition offspring, ageing, death, and estate inheritance (Gate 5)
@@ -91,4 +92,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-03 after Phase 1 completion*
+*Last updated: 2026-12-03 after Phase 2 verification and Phases 3–9 targeted fast verification (`mk_civilisation` 9/9, `island` 11/11, `mk_engine` 33/33 + 1 ignored, `island_ui --tests` check PASS, Node 70/70, Python 6/6 + 8/8; `--release` `WEEK_DIGEST`, `slow_multigenerational_hybrid_validation`, `island_bench`, and Bevy X11 smoke test deferred)*

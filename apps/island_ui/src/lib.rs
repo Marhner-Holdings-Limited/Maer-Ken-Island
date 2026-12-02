@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 pub mod camera;
+pub mod civilisation_inspector;
 pub mod estate;
 pub mod forest;
 pub mod foundry;

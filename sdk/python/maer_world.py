@@ -71,14 +71,53 @@ class Client:
             raise ValueError("A command ID and action name are required")
         if "action" in fields:
             raise ValueError("Fields must not override the action name")
-        data = json.dumps(
+        return self._post_json(
+            "/v1/actions",
             {"command_id": command_id, "action": {"action": action, **fields}},
-            allow_nan=False,
-            separators=(",", ":"),
-        ).encode()
+        )
+
+    def embodiment_lifecycle(
+        self, command_id: str, action: str, /, *, account_id: str | None = None
+    ) -> dict:
+        """Submit an embodiment lifecycle command (disconnect, reconnect, revoke)."""
+        if not isinstance(command_id, str) or not command_id:
+            raise ValueError("A command ID is required")
+        if action not in {"disconnect", "reconnect", "revoke"}:
+            raise ValueError("Lifecycle action must be disconnect, reconnect, or revoke")
+        payload: dict[str, object] = {"command_id": command_id, "action": action}
+        if account_id is not None:
+            if not isinstance(account_id, str) or not account_id:
+                raise ValueError("account_id must be a non-empty string")
+            payload["account_id"] = account_id
+        return self._post_json("/v1/embodiment/lifecycle", payload)
+
+    def timed_action(self, command_id: str, action: str, /, **fields) -> dict:
+        """Submit a canonical timed in-world work or survival action."""
+        if not isinstance(command_id, str) or not command_id or not isinstance(action, str) or not action:
+            raise ValueError("A command ID and timed action name are required")
+        if "action" in fields:
+            raise ValueError("Fields must not override the action name")
+        return self._post_json(
+            "/v1/timed-actions",
+            {"command_id": command_id, "action": {"action": action, **fields}},
+        )
+
+    def social_action(self, command_id: str, action: str, /, **fields) -> dict:
+        """Submit a reciprocal adult courtship or consent action."""
+        if not isinstance(command_id, str) or not command_id or not isinstance(action, str) or not action:
+            raise ValueError("A command ID and social action name are required")
+        if "action" in fields:
+            raise ValueError("Fields must not override the action name")
+        return self._post_json(
+            "/v1/social",
+            {"command_id": command_id, "action": {"action": action, **fields}},
+        )
+
+    def _post_json(self, path: str, payload: dict) -> dict:
+        data = json.dumps(payload, allow_nan=False, separators=(",", ":")).encode()
         if len(data) > 8192:
             raise ValueError("Action exceeds the gateway's 8192-byte limit")
-        return self._request("/v1/actions", data)
+        return self._request(path, data)
 
     def _request(self, path, data=None):
         headers = {"Authorization": f"Bearer {self._token}", "Accept": "application/json"}

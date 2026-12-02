@@ -12,8 +12,8 @@ Requirements for the unified hybrid living-civilisation release. Each maps to a 
 - [x] **EMBD-01**: Verify and harden Gates 1–3 WIP (`regional/{embodiment,actions,society}.rs`, `HumanSystem::step_on_with_decisions`, `IslandCommand`/`replay.rs`, `embodiment_bindings` SQLite migration) with passing tests and zero `WEEK_DIGEST`/planetary-topology drift
 - [x] **EMBD-02**: Separate external account, bearer credential, inference provider, and biological inhabitant identity via `CognitionProvider::{Native, External}` so rotation/revocation never deletes or duplicates a living human
 - [x] **EMBD-03**: Preserve native autonomy and founders Gem-D and Gem-K; reject any external command attempting to overwrite, possess, or remove a `Native` inhabitant
-- [ ] **EMBD-04**: External AI agents can choose an entry age from child to adult, spawning a *new* AI-controlled biological body; `< 18.0` entry places the new child with consenting, eligible simulated human parents with canonical caregiving and growth
-- [ ] **EMBD-05**: Enforce strict minor-protection gates (`MINIMUM_ADULT_CONSENT_AGE_YEARS = 18.0`) blocking all romantic, reproductive, and adult-only contract actions for minors, independent of admission age
+- [x] **EMBD-04**: External AI agents can choose an entry age from child to adult, spawning a *new* AI-controlled biological body; `< 18.0` entry places the new child with consenting, eligible simulated human parents with canonical caregiving and growth
+- [x] **EMBD-05**: Enforce strict minor-protection gates (`MINIMUM_ADULT_CONSENT_AGE_YEARS = 18.0`) blocking all romantic, reproductive, and adult-only contract actions for minors, independent of admission age
 - [x] **EMBD-06**: Disconnected external embodiments deterministically fall back to `DisconnectFallbackPolicy::SafeSurvival` on tick deadlines without freezing the world or calling live models; reconnects rebind idempotently without duplicating bodies, grants, or possessions
 
 ### Shared Work, Economy & Phase 4b Industry
@@ -89,8 +89,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | EMBD-01 | Phase 1 | Complete |
 | EMBD-02 | Phase 1 | Complete |
 | EMBD-03 | Phase 1 | Complete |
-| EMBD-04 | Phase 2 | Pending |
-| EMBD-05 | Phase 2 | Pending |
+| EMBD-04 | Phase 2 | Complete |
+| EMBD-05 | Phase 2 | Complete |
 | EMBD-06 | Phase 1 | Complete |
 | ECON-01 | Phase 3 | Pending |
 | ECON-02 | Phase 3 | Pending |
@@ -129,4 +129,4 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 ---
 *Requirements defined: 2026-12-02*
-*Last updated: 2026-12-02 after roadmap creation*
+*Last updated: 2026-12-03 after Phase 2 verification (`02-VERIFICATION.md` passed) and Phases 3–9 targeted fast verification (release/slow checks deferred)*

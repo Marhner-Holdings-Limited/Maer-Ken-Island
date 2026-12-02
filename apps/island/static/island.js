@@ -25,8 +25,10 @@ import {
   storedToken,
 } from "/static/app.js";
 import { cellEnvironmentDetails, createCellSelectionGate } from "/static/cell-details.mjs";
+import { formatIndustryInspectors } from "/static/lineage-tree.mjs";
 
 const panels = {
+  inspectors: document.getElementById("inspectors-panel"),
   properties: document.getElementById("properties-panel"),
   economy: document.getElementById("economy-panel"),
   industry: document.getElementById("industry-panel"),
@@ -37,6 +39,7 @@ const panels = {
   timeline: document.getElementById("timeline-panel"),
 };
 const bodies = {
+  inspectors: document.getElementById("inspectors"),
   properties: document.getElementById("properties"),
   economy: document.getElementById("economy"),
   industry: document.getElementById("industry"),
@@ -47,6 +50,7 @@ const bodies = {
   timeline: document.getElementById("timeline"),
 };
 const notes = {
+  inspectors: document.getElementById("inspectors-note"),
   properties: document.getElementById("properties-note"),
   economy: document.getElementById("economy-note"),
   industry: document.getElementById("industry-note"),
@@ -57,6 +61,16 @@ const notes = {
   timeline: document.getElementById("timeline-note"),
 };
 const noWorldEl = document.getElementById("no-world");
+const viewerModeBannerEl = document.getElementById("viewer-mode-banner");
+
+const latestProjection = {
+  world: null,
+  industry: null,
+  town: null,
+  power: null,
+  timber: null,
+  food: null,
+};
 
 /** A definition row: a label and a value. */
 function pair(label, value) {
@@ -233,6 +247,7 @@ function qty(x) {
 
 async function showIndustry() {
   const { industry: data, tick } = await getJson("/api/industry");
+  latestProjection.industry = data;
   const parts = el("div");
 
   if (!data.chain) {
@@ -326,6 +341,7 @@ async function showIndustry() {
 async function showTown() {
   const response = await readIfAvailable(getJson, "/api/town");
   if (response === null) {
+    latestProjection.town = null;
     setTownLocation(null);
     // The frontend can be newer than the backend it is pointed at. A 404
     // here means this particular view is unavailable, not that the island
@@ -338,6 +354,7 @@ async function showTown() {
     return;
   }
   const { town: data, tick } = response;
+  latestProjection.town = data;
   setTownLocation(data.founded ? data.cell : null);
   const parts = el("div");
   if (!data.founded) {
@@ -388,6 +405,7 @@ async function showTown() {
 
 async function showPower() {
   const { power: data, tick } = await getJson("/api/power");
+  latestProjection.power = data;
   const parts = el("div");
   const fuel = data.fuel_stores.reduce((sum, [, l]) => sum + l, 0);
   notes.power.textContent =
@@ -435,6 +453,7 @@ async function showPower() {
 
 async function showTimber() {
   const { timber: data, tick } = await getJson("/api/timber");
+  latestProjection.timber = data;
   const parts = el("div");
   notes.timber.textContent =
     `${data.standing_trees.toLocaleString()} trees standing on the estate's patch; ` +
@@ -456,6 +475,7 @@ async function showTimber() {
 
 async function showFood() {
   const { food: data, tick } = await getJson("/api/food");
+  latestProjection.food = data;
   const parts = el("div");
   notes.food.textContent =
     `${qty(data.plant_food_kg)} kg of plant food and ${qty(data.meat_kg)} kg of meat in the store.`;
@@ -1157,6 +1177,76 @@ async function showTimeline() {
   panels.timeline.hidden = false;
 }
 
+const INSPECTOR_TARGET_PANEL = {
+  power: "power-panel",
+  petroleum: "industry-panel",
+  town: "town-panel",
+  food: "food-panel",
+  timber: "timber-panel",
+  payroll: "industry-panel",
+  finance: "industry-panel",
+};
+
+function renderInspectorsSummary() {
+  if (!panels.inspectors || !bodies.inspectors) return;
+  const sectors = formatIndustryInspectors(latestProjection);
+  const ordered = [
+    sectors.power,
+    sectors.petroleum,
+    sectors.town,
+    sectors.food,
+    sectors.timber,
+    sectors.payroll,
+    sectors.finance,
+  ];
+  const cards = ordered.map((sector) => {
+    const card = el("article", null, {
+      class: "card inspector-card",
+      "aria-labelledby": `inspector-title-${sector.id}`,
+    });
+    const head = el("div", null, { class: "inspector-head" });
+    head.append(
+      el("h3", sector.title, { id: `inspector-title-${sector.id}` }),
+      el("span", sector.status, {
+        class: `inspector-status is-${sector.status}`,
+        "aria-label": `${sector.title} status: ${sector.status}`,
+      }),
+    );
+    card.append(head, el("p", sector.summary, { class: "inspector-summary" }));
+    if (sector.metrics.length) {
+      const dl = el("dl", null, { class: "inspector-metrics" });
+      for (const m of sector.metrics) {
+        dl.append(el("dt", m.label), el("dd", m.value));
+      }
+      card.append(dl);
+    }
+    const targetId = INSPECTOR_TARGET_PANEL[sector.id];
+    if (targetId) {
+      const jump = el("a", `View ${sector.title} details`, {
+        class: "inspector-jump",
+        href: `#${targetId}`,
+        "aria-label": `Jump to ${sector.title} detailed panel`,
+      });
+      jump.addEventListener("click", (event) => {
+        const target = document.getElementById(targetId);
+        if (target && !target.hidden) {
+          event.preventDefault();
+          target.scrollIntoView({ behavior: "smooth", block: "start" });
+          target.focus({ preventScroll: true });
+        }
+      });
+      card.append(jump);
+    }
+    return card;
+  });
+  bodies.inspectors.replaceChildren(...cards);
+  if (notes.inspectors && latestProjection.world?.clock?.tick !== undefined) {
+    notes.inspectors.textContent =
+      `Read-only sector summaries from tick ${latestProjection.world.clock.tick.toLocaleString()}.`;
+  }
+  panels.inspectors.hidden = false;
+}
+
 /// Take every view off the page. Used when the island is not running: what
 /// they hold was true once and is not now, and leaving a write form up for
 /// a stopped island invites an operator to act on it.
@@ -1165,7 +1255,7 @@ function hidePanels() {
   townPoint = null;
   const townButton = document.getElementById("map-town");
   if (townButton) townButton.disabled = true;
-  for (const id of ["intervene-panel", "map-panel", "properties-panel", "economy-panel", "industry-panel", "town-panel", "power-panel", "timber-panel", "food-panel", "timeline-panel"]) {
+  for (const id of ["intervene-panel", "map-panel", "inspectors-panel", "properties-panel", "economy-panel", "industry-panel", "town-panel", "power-panel", "timber-panel", "food-panel", "timeline-panel"]) {
     const panel = document.getElementById(id);
     if (panel) panel.hidden = true;
   }
@@ -1190,14 +1280,20 @@ function sayNoWorld(stopped) {
 }
 
 async function load() {
+  let serverStatus = null;
   try {
-    const status = await getJson("/api/status");
-    fillChrome(status);
+    serverStatus = await getJson("/api/status");
+    fillChrome(serverStatus);
   } catch (error) {
     // The footer is decoration; a failure here must not stop the page.
   }
+  const readOnlyPublic =
+    serverStatus?.writes_mode === "disabled" ||
+    new URLSearchParams(location.search).get("readonly") === "1";
+  if (viewerModeBannerEl) viewerModeBannerEl.hidden = !readOnlyPublic;
   try {
     const world = await getJson("/api/world");
+    latestProjection.world = world;
     clearOffline();
     if (!world.running) {
       // Everything shown was true of an island that is no longer stepping,
@@ -1220,7 +1316,8 @@ async function load() {
       return;
     }
     noWorldEl.hidden = true;
-    document.getElementById("intervene-panel").hidden = false;
+    const intervenePanel = document.getElementById("intervene-panel");
+    if (intervenePanel) intervenePanel.hidden = readOnlyPublic;
     showMap(world);
     await Promise.all([
       showProperties(),
@@ -1233,6 +1330,7 @@ async function load() {
       showTimeline(),
       fillPlacesAndPeople(),
     ]);
+    renderInspectorsSummary();
     // Again after the panels, so the structures the economy just read are
     // drawn without fetching them a second time.
     try {

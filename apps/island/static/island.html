@@ -39,6 +39,11 @@
     <span>This dashboard was started without <code>--scenario</code>, so there is no world to describe. The People page still works: it shows the stored population.</span>
   </p>
 
+  <p class="banner is-quiet" id="viewer-mode-banner" hidden role="status">
+    <strong>Read-only public viewer.</strong>
+    <span>This server publishes live world projections with zero mutation controls.</span>
+  </p>
+
   <section class="panel" aria-labelledby="intervene-heading" id="intervene-panel" hidden>
     <h2 id="intervene-heading">Reach into the world</h2>
     <p class="panel-note">
@@ -110,6 +115,12 @@
     <div id="map-cell" aria-live="polite"></div>
   </section>
 
+  <section class="panel" aria-labelledby="inspectors-heading" id="inspectors-panel" hidden>
+    <h2 id="inspectors-heading">Industry, town and household at a glance</h2>
+    <p class="panel-note" id="inspectors-note">Read-only summaries across power, petroleum, town, food, timber, payroll, and finance from the current world projection.</p>
+    <div id="inspectors" class="inspector-grid" role="region" aria-label="Island sector summaries"></div>
+  </section>
+
   <section class="panel" aria-labelledby="properties-heading" id="properties-panel" hidden>
     <h2 id="properties-heading">Properties</h2>
     <p class="panel-note" id="properties-note"></p>
@@ -122,27 +133,27 @@
     <div id="economy"></div>
   </section>
 
-  <section class="panel" aria-labelledby="industry-heading" id="industry-panel" hidden>
+  <section class="panel" aria-labelledby="industry-heading" id="industry-panel" tabindex="-1" hidden>
     <h2 id="industry-heading">Oil, fuel and money</h2>
     <p class="panel-note" id="industry-note"></p>
     <div id="industry"></div>
   </section>
-  <section class="panel" aria-labelledby="town-heading" id="town-panel" hidden>
+  <section class="panel" aria-labelledby="town-heading" id="town-panel" tabindex="-1" hidden>
     <h2 id="town-heading">The town</h2>
     <p class="panel-note" id="town-note"></p>
     <div id="town"></div>
   </section>
-  <section class="panel" aria-labelledby="power-heading" id="power-panel" hidden>
+  <section class="panel" aria-labelledby="power-heading" id="power-panel" tabindex="-1" hidden>
     <h2 id="power-heading">Power, fuel and vehicles</h2>
     <p class="panel-note" id="power-note"></p>
     <div id="power"></div>
   </section>
-  <section class="panel" aria-labelledby="timber-heading" id="timber-panel" hidden>
+  <section class="panel" aria-labelledby="timber-heading" id="timber-panel" tabindex="-1" hidden>
     <h2 id="timber-heading">Timber</h2>
     <p class="panel-note" id="timber-note"></p>
     <div id="timber"></div>
   </section>
-  <section class="panel" aria-labelledby="food-heading" id="food-panel" hidden>
+  <section class="panel" aria-labelledby="food-heading" id="food-panel" tabindex="-1" hidden>
     <h2 id="food-heading">Food and water</h2>
     <p class="panel-note" id="food-note"></p>
     <div id="food"></div>

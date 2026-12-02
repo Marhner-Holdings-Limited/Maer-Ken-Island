@@ -251,6 +251,78 @@ fn describe(command: &mk_engine::regional::commands::IslandCommand) -> String {
             ControlCommand::Snapshot => "wrote a snapshot".to_string(),
             ControlCommand::SetSpeed(speed) => format!("set the speed to {speed}"),
         },
+        IslandCommand::AdmitExternalAccount(request) => {
+            format!("admitted external account {}", request.account_id)
+        }
+        IslandCommand::SetParentingConsent(cmd) => {
+            if cmd.consenting {
+                format!("recorded parenting consent for {}", cmd.inhabitant_id)
+            } else {
+                format!("withdrew parenting consent for {}", cmd.inhabitant_id)
+            }
+        }
+        IslandCommand::ExternalAccountLifecycle(cmd) => {
+            use mk_engine::regional::embodiment::ExternalAccountLifecycleCommand;
+            match cmd {
+                ExternalAccountLifecycleCommand::Disconnect { account_id } => {
+                    format!("disconnected external account {account_id}")
+                }
+                ExternalAccountLifecycleCommand::Reconnect { account_id } => {
+                    format!("reconnected external account {account_id}")
+                }
+                ExternalAccountLifecycleCommand::Revoke { account_id } => {
+                    format!("revoked external account {account_id}")
+                }
+            }
+        }
+        IslandCommand::ExternalIntention(cmd) => {
+            format!(
+                "queued external intention {:?} for {}",
+                cmd.intent, cmd.account_id
+            )
+        }
+        IslandCommand::EnableCoastalFishery {
+            resilience,
+            carrying_capacity_t,
+        } => {
+            format!("enabled coastal fishery ({resilience:?}, {carrying_capacity_t:.1} t)")
+        }
+        IslandCommand::NativeTimedAction(cmd) => {
+            format!("started native timed action for {}", cmd.inhabitant_id)
+        }
+        IslandCommand::ExternalTimedAction(cmd) => {
+            format!("started external timed action for {}", cmd.account_id)
+        }
+        IslandCommand::NativeSocietyAction(cmd) => {
+            format!("applied native society action for {}", cmd.inhabitant_id)
+        }
+        IslandCommand::ExternalSocietyAction(cmd) => {
+            format!("applied external society action for {}", cmd.account_id)
+        }
+        IslandCommand::ReconcileGatewayLedger(import) => {
+            format!("reconciled gateway ledger {}", import.reconciliation_id)
+        }
+        IslandCommand::RunEnterprisePayroll => "ran enterprise payroll".to_string(),
+        IslandCommand::SocialLifecycle(cmd) => {
+            format!(
+                "updated social lifecycle for {} and {}",
+                cmd.actor_id(),
+                cmd.partner_id()
+            )
+        }
+        IslandCommand::NativeSocialLifecycle(cmd) => {
+            format!(
+                "updated native social lifecycle for {} and {}",
+                cmd.action.actor_id(),
+                cmd.action.partner_id()
+            )
+        }
+        IslandCommand::ExternalSocialLifecycle(cmd) => {
+            format!("updated external social lifecycle for {}", cmd.account_id)
+        }
+        IslandCommand::SettleDeceasedEstate { deceased_id } => {
+            format!("settled deceased estate for {deceased_id}")
+        }
     }
 }
 
@@ -896,6 +968,25 @@ fn people(life: &IslandLife) -> Vec<Person> {
                         fat_kg: f.fat_kg(mass_kg),
                     }
                 }),
+                cognition_provider: Some(
+                    match life.cognition_provider(id) {
+                        mk_engine::regional::embodiment::CognitionProvider::Native => "Native",
+                        mk_engine::regional::embodiment::CognitionProvider::External { .. } => {
+                            "External"
+                        }
+                    }
+                    .to_string(),
+                ),
+                parent_ids: {
+                    let mut parents = Vec::new();
+                    if let Some((father, mother)) = human.parent_agent_ids() {
+                        parents.push(father);
+                        if mother != parents[0] {
+                            parents.push(mother);
+                        }
+                    }
+                    parents
+                },
             }
         })
         .collect()
@@ -1280,6 +1371,7 @@ fn account(holder: &mk_engine::regional::economy::money::Holder, cents: i64) -> 
         Holder::Enterprise(name) => ("enterprise", name.clone()),
         Holder::Bank => ("bank", "The bank".to_string()),
         Holder::KiwiSaver(id) => ("kiwisaver", id.clone()),
+        Holder::Escrow(id) => ("escrow", id.clone()),
     };
     Account {
         kind: kind.to_string(),

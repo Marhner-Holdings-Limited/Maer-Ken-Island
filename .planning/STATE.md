@@ -1,27 +1,29 @@
 
 
+
+
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-02)
+See: .planning/PROJECT.md (updated 2026-12-03)
 
 **Core value:** Native autonomous simulated humans and external AI-embodied inhabitants live, work, form families, and evolve across generations in one single authoritative, deterministic, physically realistic world—with zero parallel ledgers, zero invented stock, and intact biological and autonomy rules.
-**Current focus:** Phase 2 — child to adult external ai entry & minor protection
+**Current focus:** Phase 3 — gate 4 ledger reconciliation (`mk_civilisation` → `mk_engine::regional`)
 
 ## Current Position
 
-Phase: 2 of 9 (child to adult external ai entry & minor protection)
-Plan: 0 of 2 in current phase
-Status: Planned — Ready to execute
-Last activity: 2026-12-03 — Phase 2 planned (2 plans across 2 waves)
+Phase: 3 of 9 (gate 4 ledger reconciliation (`mk_civilisation` → `mk_engine::regional`))
+Plan: Not started
+Status: Phase 2 verified; Phases 3–9 targeted fast/unit checks passed (release/slow checks deferred)
+Last activity: 2026-12-03 — Consolidated fast verification passed across Phases 2–9 (Rust 53/53 targeted tests + 1 ignored, Node 70/70, Python 6/6 + 8/8, check-repository PASS)
 
 Progress: [░░░░░░░░░░] 0%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 2
+- Total plans completed: 4
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -30,6 +32,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 1 | 2 | - | - |
+| 2 | 2 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -60,10 +63,10 @@ None yet.
 
 | Category | Item | Status | Deferred At |
 |----------|------|--------|-------------|
-| *(none)* | | | |
+| Release & Slow Validation | `--release` `WEEK_DIGEST` (`slow_a_week_on_the_island_matches_the_reference_packs`), `slow_multigenerational_hybrid_validation`, `island_bench` capacity benchmark, and Bevy X11 render/interaction smoke test | Deferred (slow/release-only) | 2026-12-03 |
 
 ## Session Continuity
 
-Last session: 2026-12-02 12:30
-Stopped at: Roadmap, STATE.md, and REQUIREMENTS.md traceability initialized
-Resume file: None
+Last session: 2026-12-03
+Stopped at: Consolidated fast verification passed across Phases 2–9 (mk_civilisation 9/9, island 11/11, mk_engine 33/33 + 1 ignored + lib 1/1, island_ui check PASS, Node 70/70, Python 6/6 + 8/8, check-repository PASS); release/slow checks deferred
+Resume file: .planning/phases/02-child-to-adult-external-ai-entry-minor-protection/02-VERIFICATION.md

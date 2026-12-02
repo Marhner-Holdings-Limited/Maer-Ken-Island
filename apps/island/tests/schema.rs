@@ -54,6 +54,8 @@ fn a_projection() -> IslandProjection {
         body_carbon_kg: Some(16.0),
         height_m: 1.74,
         physique: None,
+        cognition_provider: Some("Native".to_string()),
+        parent_ids: Vec::new(),
     });
     projection
 }

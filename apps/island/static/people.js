@@ -15,6 +15,7 @@ import {
   reportOffline,
 } from "/static/app.js";
 import { createLivePersonInspector, createLatestRequest, createLiveRosterPoller, reconcileLiveRoster, loadPeopleRoster, preparePeopleRoster, personRecordPath, personRecordExport, validateConversationFeed, createConversationClockGuard } from "/static/people-selection.mjs";
+import { providerBadgeInfo, extractPersonLineage, buildLineageTree } from "/static/lineage-tree.mjs";
 
 const rosterEl = document.getElementById("roster");
 const rosterCountEl = document.getElementById("roster-count");
@@ -22,6 +23,13 @@ const detailEl = document.getElementById("detail");
 const statusEl = document.getElementById("status");
 const searchEl = document.getElementById("search");
 const sortEl = document.getElementById("sort");
+const providerFilterEl = document.getElementById("provider-filter");
+const lineagePanelEl = document.getElementById("lineage-panel");
+const lineageNoteEl = document.getElementById("lineage-note");
+const lineageStatsEl = document.getElementById("lineage-stats");
+const lineageTreeEl = document.getElementById("lineage-tree");
+const lineageLoadAllEl = document.getElementById("lineage-load-all");
+const lineageFilterButtons = [...document.querySelectorAll(".lineage-filter-btn")];
 
 /// Whose roster this is. When an island is running the page shows *its*
 /// people: a dashboard with a world should not have two different lists of
@@ -33,13 +41,40 @@ const leadEl = document.getElementById("people-lead");
 
 let everyone = [];
 let selected = null;
+let lineageProviderFilter = "all";
+const inspectedLineage = new Map();
 
+function mergedPerson(human) {
+  const cached = inspectedLineage.get(human.agent_id);
+  if (!cached) return human;
+  return {
+    ...human,
+    cognition_provider: cached.provider.label,
+    parent_ids: cached.parentIds.length ? cached.parentIds : human.parent_ids,
+    guardian_parent_ids: cached.guardianParentIds.length
+      ? cached.guardianParentIds
+      : human.guardian_parent_ids,
+    children_ids: cached.explicitChildrenIds.length
+      ? cached.explicitChildrenIds
+      : human.children_ids,
+    pair_bond: cached.pairBond ?? human.pair_bond,
+    is_founder: cached.isFounder || human.is_founder,
+  };
+}
+
+function resolvedProviderBadge(human) {
+  return providerBadgeInfo(mergedPerson(human));
+}
 
 function displayName(human) {
   return human.name || human.agent_id;
 }
 
 function matches(human, needle) {
+  const providerWanted = providerFilterEl ? providerFilterEl.value : "all";
+  if (providerWanted !== "all" && resolvedProviderBadge(human).label !== providerWanted) {
+    return false;
+  }
   if (!needle) return true;
   const hay = `${human.name || ""} ${human.agent_id} ${human.human_id}`.toLowerCase();
   return hay.includes(needle);
@@ -59,20 +94,44 @@ function sorted(people, order) {
   }
 }
 
+function inlineProviderBadge(badge) {
+  return el("span", badge.label, {
+    class: `badge-inline ${badge.label === "External" ? "is-external" : "is-native"}`,
+    "aria-label": badge.ariaLabel,
+  });
+}
+
 function rosterButton(human) {
-  const button = el("button", displayName(human), {
+  const badge = resolvedProviderBadge(human);
+  const button = el("button", null, {
     type: "button",
     role: "option",
     "aria-selected": String(human.agent_id === selected),
     "data-agent": human.agent_id,
   });
+  const top = el("span", null, { class: "roster-row-top" });
+  top.append(el("span", displayName(human), { class: "roster-name" }), inlineProviderBadge(badge));
+  const metaParts = [human.biological_sex, ageWords(human.age_years), human.status].filter(Boolean);
   button.append(
-    el("span", `${human.biological_sex} · ${ageWords(human.age_years)} · ${human.status}`, {
+    top,
+    el("span", metaParts.join(" · "), {
       class: "meta",
     }),
   );
   button.addEventListener("click", () => select(human.agent_id));
   return button;
+}
+
+function updateRosterBadge(agentId, badge) {
+  for (const button of rosterEl.querySelectorAll("button")) {
+    if (button.dataset.agent !== agentId) continue;
+    const existing = button.querySelector(".badge-inline");
+    if (existing) {
+      existing.textContent = badge.label;
+      existing.className = `badge-inline ${badge.label === "External" ? "is-external" : "is-native"}`;
+      existing.setAttribute("aria-label", badge.ariaLabel);
+    }
+  }
 }
 
 /** Arrow keys walk the roster the way a listbox should. */
@@ -191,13 +250,257 @@ function recordDetails(person) {
   return details;
 }
 
+function absorbLineageRecords(records) {
+  if (!Array.isArray(records)) return;
+  for (const item of records) {
+    const info = extractPersonLineage(item);
+    if (!info) continue;
+    const prev = inspectedLineage.get(info.id);
+    if (!prev) {
+      inspectedLineage.set(info.id, info);
+      continue;
+    }
+    const parentSet = new Set(prev.parentIds);
+    const parentIds = [...prev.parentIds];
+    for (const pid of info.parentIds) {
+      if (!parentSet.has(pid)) {
+        parentSet.add(pid);
+        parentIds.push(pid);
+      }
+    }
+    const guardianSet = new Set(prev.guardianParentIds);
+    const guardianParentIds = [...prev.guardianParentIds];
+    for (const gid of info.guardianParentIds) {
+      if (!guardianSet.has(gid)) {
+        guardianSet.add(gid);
+        guardianParentIds.push(gid);
+      }
+    }
+    const childSet = new Set(prev.explicitChildrenIds);
+    const explicitChildrenIds = [...prev.explicitChildrenIds];
+    for (const cid of info.explicitChildrenIds) {
+      if (!childSet.has(cid)) {
+        childSet.add(cid);
+        explicitChildrenIds.push(cid);
+      }
+    }
+    const provider =
+      info.provider.label === "External" ? info.provider : prev.provider;
+    inspectedLineage.set(info.id, {
+      ...info,
+      provider,
+      parentIds,
+      guardianParentIds,
+      explicitChildrenIds,
+      pairBond: info.pairBond || prev.pairBond,
+      isFounder: (info.isFounder || prev.isFounder) && parentIds.length === 0,
+      isChildAdmittedExternal:
+        provider.label === "External" &&
+        (info.isChildAdmittedExternal ||
+          prev.isChildAdmittedExternal ||
+          guardianParentIds.length > 0 ||
+          parentIds.length > 0),
+    });
+  }
+}
+
+function roleLabel(role) {
+  switch (role) {
+    case "founder":
+      return "Founder";
+    case "child-external":
+      return "Child-admitted external";
+    case "offspring":
+      return "Island offspring";
+    case "external-entrant":
+      return "External entrant";
+    default:
+      return "Settler";
+  }
+}
+
+function makeKinRow(label, ids, knownIds) {
+  const row = el("p", null, { class: "lineage-kin-row" });
+  row.append(el("span", `${label}: `, { class: "lineage-kin-label" }));
+  ids.forEach((id, idx) => {
+    if (idx > 0) row.append(document.createTextNode(", "));
+    if (knownIds.has(id)) {
+      const jump = el("button", id, {
+        type: "button",
+        class: "linkish lineage-kin-link",
+        "aria-label": `Select ${id}`,
+      });
+      jump.addEventListener("click", () => {
+        void select(id);
+      });
+      row.append(jump);
+    } else {
+      row.append(el("span", `${id} (off-island)`, { class: "lineage-kin-missing" }));
+    }
+  });
+  return row;
+}
+
+function drawLineageTree() {
+  if (!lineagePanelEl || !lineageTreeEl) return;
+  if (!everyone.length) {
+    lineagePanelEl.hidden = true;
+    lineageTreeEl.replaceChildren();
+    if (lineageStatsEl) lineageStatsEl.replaceChildren();
+    return;
+  }
+
+  const tree = buildLineageTree(everyone.map(mergedPerson));
+  const knownIds = new Set(tree.nodes.map((n) => n.id));
+  const filteredNodes =
+    lineageProviderFilter === "all"
+      ? tree.nodes
+      : tree.nodes.filter((n) => n.provider.label === lineageProviderFilter);
+
+  if (lineageStatsEl) {
+    const statItems = [
+      ["People", String(tree.stats.total)],
+      ["Founders", String(tree.stats.founders)],
+      ["Native", String(tree.stats.native)],
+      ["External", String(tree.stats.external)],
+      ["With recorded parents", String(tree.stats.offspring)],
+    ];
+    lineageStatsEl.replaceChildren(
+      ...statItems.map(([label, val]) => {
+        const pill = el("span", null, { class: "lineage-stat" });
+        pill.append(el("span", `${label}: `, { class: "lineage-stat-label" }), el("strong", val));
+        return pill;
+      }),
+    );
+  }
+
+  if (lineageLoadAllEl) {
+    const uninspected = everyone.filter((h) => !inspectedLineage.get(h.agent_id)?.inspectedFull);
+    lineageLoadAllEl.hidden = uninspected.length === 0;
+  }
+
+  if (filteredNodes.length === 0) {
+    lineageTreeEl.replaceChildren(
+      emptyState(
+        `No ${lineageProviderFilter.toLowerCase()} inhabitants in lineage`,
+        "Choose another provider filter to view everyone on the island.",
+      ),
+    );
+    lineagePanelEl.hidden = false;
+    return;
+  }
+
+  const generations = tree.generations
+    .map((gen) => ({
+      ...gen,
+      nodes: gen.nodes.filter(
+        (n) => lineageProviderFilter === "all" || n.provider.label === lineageProviderFilter,
+      ),
+    }))
+    .filter((gen) => gen.nodes.length > 0);
+
+  const list = el("ol", null, {
+    class: "lineage-generations",
+    role: "tree",
+    "aria-label": "Family and lineage tree by generation",
+  });
+
+  for (const gen of generations) {
+    const genLi = el("li", null, { class: "lineage-gen", role: "presentation" });
+    genLi.append(el("h3", gen.label, { class: "lineage-gen-title" }));
+    const group = el("ul", null, { class: "lineage-nodes", role: "group" });
+    for (const node of gen.nodes) {
+      const card = el("li", null, {
+        class: `lineage-node${node.id === selected ? " is-selected" : ""}`,
+        role: "presentation",
+      });
+      const selectBtn = el("button", null, {
+        type: "button",
+        class: "lineage-node-select",
+        role: "treeitem",
+        "aria-selected": String(node.id === selected),
+        "data-lineage-agent": node.id,
+        "aria-label": `${node.name}, ${node.provider.label}, ${roleLabel(node.role)}, ${node.status}`,
+      });
+      const head = el("span", null, { class: "lineage-node-head" });
+      head.append(el("span", node.name, { class: "lineage-node-name" }), inlineProviderBadge(node.provider));
+      const metaParts = [
+        roleLabel(node.role),
+        node.ageYears !== null ? ageWords(node.ageYears) : null,
+        node.status !== "Unknown" ? node.status : null,
+      ].filter(Boolean);
+      selectBtn.append(head, el("span", metaParts.join(" · "), { class: "lineage-node-meta" }));
+      selectBtn.addEventListener("click", () => {
+        void select(node.id);
+      });
+      card.append(selectBtn);
+
+      const kinWrap = el("div", null, { class: "lineage-kin" });
+      if (node.parentIds.length > 0) {
+        kinWrap.append(
+          makeKinRow(
+            node.isChildAdmittedExternal ? "Consenting parents" : "Parents",
+            node.parentIds,
+            knownIds,
+          ),
+        );
+      }
+      if (node.childrenIds.length > 0) {
+        kinWrap.append(makeKinRow("Children", node.childrenIds, knownIds));
+      }
+      if (node.siblingIds.length > 0) {
+        kinWrap.append(makeKinRow("Siblings", node.siblingIds, knownIds));
+      }
+      if (node.pairBond) {
+        kinWrap.append(makeKinRow("Pair bond", [node.pairBond], knownIds));
+      }
+      if (kinWrap.childNodes.length > 0) card.append(kinWrap);
+      group.append(card);
+    }
+    genLi.append(group);
+    list.append(genLi);
+  }
+
+  lineageTreeEl.replaceChildren(list);
+  lineagePanelEl.hidden = false;
+}
+
+function onLineageTreeKey(event) {
+  if (!lineageTreeEl) return;
+  const keys = ["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Home", "End"];
+  if (!keys.includes(event.key)) return;
+  const items = [...lineageTreeEl.querySelectorAll('[role="treeitem"]')];
+  if (!items.length) return;
+  const idx = items.indexOf(document.activeElement);
+  if (idx === -1) return;
+  event.preventDefault();
+  let nextIdx = idx;
+  if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+    nextIdx = Math.min(items.length - 1, idx + 1);
+  } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+    nextIdx = Math.max(0, idx - 1);
+  } else if (event.key === "Home") {
+    nextIdx = 0;
+  } else if (event.key === "End") {
+    nextIdx = items.length - 1;
+  }
+  items[nextIdx].focus();
+}
+
 function drawPerson(person) {
   const summary = person.summary || {};
+  const extracted = extractPersonLineage(person);
+  if (extracted) {
+    inspectedLineage.set(extracted.id, { ...extracted, inspectedFull: true });
+    updateRosterBadge(extracted.id, extracted.provider);
+  }
+  const badge = providerBadgeInfo(person);
   const head = el("div", null, { class: "person-head" });
   head.append(el("h2", displayName(summary)));
   const chips = el("ul", null, { class: "chips" });
   chips.append(
     chip(summary.status === "alive" ? "Alive" : summary.status, summary.status === "alive" ? "is-alive" : "is-dead"),
+    el("li", badge.label, { class: badge.cssClass, "aria-label": badge.ariaLabel }),
     chip(summary.biological_sex),
     chip(ageWords(summary.age_years)),
     chip(summary.human_id),
@@ -212,6 +515,7 @@ function drawPerson(person) {
   const grid = el("div", null, { class: "section-grid" });
   for (const section of person.sections || []) grid.append(readingGroup(section));
   detailEl.append(grid, recordDetails(person));
+  drawLineageTree();
 }
 
 function loadingPerson() {
@@ -281,6 +585,7 @@ async function load() {
     if (live) liveRosterPoller.seed(roster);
     clearOffline();
     onTheIsland = live;
+    absorbLineageRecords(live ? roster.people : roster);
     if (onTheIsland) {
       // The standing copy says nothing has stepped these people, which is
       // true of a stored population and false of a living one.
@@ -309,9 +614,11 @@ async function load() {
         ),
       );
       rosterCountEl.textContent = "";
+      drawLineageTree();
       return;
     }
     drawRoster();
+    drawLineageTree();
     const wanted = new URLSearchParams(location.search).get("human");
     const first = everyone.find((human) => human.agent_id === wanted) || sorted(everyone, sortEl.value)[0];
     if (first) select(first.agent_id);
@@ -329,6 +636,7 @@ const liveRosterPoller = createLiveRosterPoller(
   (signal) => getJson("/api/world/humans", { signal }),
   (roster) => {
     const next = reconcileLiveRoster(roster, selected);
+    absorbLineageRecords(roster.people);
     everyone = next.people;
     statusEl.textContent = describeWorld(roster);
     clearOffline();
@@ -338,17 +646,59 @@ const liveRosterPoller = createLiveRosterPoller(
       rosterEl.replaceChildren();
       rosterCountEl.textContent = "Nobody lives on the island right now.";
       detailEl.replaceChildren(emptyState("Nobody lives here yet", "The running island has nobody to inspect."));
+      drawLineageTree();
       return;
     }
     drawRoster();
+    drawLineageTree();
     if (next.selectionChanged) void select(next.selected);
   },
   (error) => { if (error.status !== 404) reportOffline(error); },
 );
 
+async function loadAllFamilyRecords() {
+  if (!lineageLoadAllEl || !everyone.length) return;
+  const missing = everyone.filter((h) => !inspectedLineage.get(h.agent_id)?.inspectedFull);
+  if (!missing.length) {
+    drawLineageTree();
+    return;
+  }
+  lineageLoadAllEl.disabled = true;
+  const previousText = lineageLoadAllEl.textContent;
+  lineageLoadAllEl.textContent = `Loading ${missing.length} record${missing.length === 1 ? "" : "s"}…`;
+  try {
+    for (const human of missing) {
+      const record = await getJson(personRecordPath(onTheIsland, human.agent_id));
+      const extracted = extractPersonLineage(record);
+      if (extracted) {
+        inspectedLineage.set(extracted.id, { ...extracted, inspectedFull: true });
+      }
+    }
+    drawRoster();
+    drawLineageTree();
+  } catch (error) {
+    if (error.status !== 404) reportOffline(error);
+  } finally {
+    lineageLoadAllEl.disabled = false;
+    lineageLoadAllEl.textContent = previousText;
+  }
+}
+
 searchEl.addEventListener("input", drawRoster);
 sortEl.addEventListener("change", drawRoster);
+if (providerFilterEl) providerFilterEl.addEventListener("change", drawRoster);
 rosterEl.addEventListener("keydown", onRosterKey);
+if (lineageTreeEl) lineageTreeEl.addEventListener("keydown", onLineageTreeKey);
+if (lineageLoadAllEl) lineageLoadAllEl.addEventListener("click", () => { void loadAllFamilyRecords(); });
+for (const btn of lineageFilterButtons) {
+  btn.addEventListener("click", () => {
+    lineageProviderFilter = btn.dataset.provider || "all";
+    for (const b of lineageFilterButtons) {
+      b.setAttribute("aria-pressed", String(b === btn));
+    }
+    drawLineageTree();
+  });
+}
 // A back or forward step should land on the person in the address bar.
 addEventListener("popstate", () => {
   const wanted = new URLSearchParams(location.search).get("human");

@@ -1,3 +1,14 @@
+## Hybrid Civilisation & Phase 4b/5/7/8/9 Consolidated Status — 3 December 2026
+
+- **Phase 1 (Gates 1–3 hardening):** verified (`embodiment_migration` 1/1, `hybrid_embodiment` 7/7, `hybrid_actions` 5/5, `topology_hash_baseline` 1/1, `test_phase1_mcp_eval.py` 2/2, `test-agent-mcp.py` PASS, Bevy-free `apps/island`).
+- **Phase 2 (`EMBD-04`, `EMBD-05`):** verified (`children_do_not_do_adult_actions` 1/1, `hybrid_child_entry` 2/2, `minor_protection` 2/2, `hybrid_embodiment` 7/7, `hybrid_society` 3/3, `hybrid_actions` 5/5, `test_phase2_minor_protection.py` + `test_phase1_mcp_eval.py` 3/3).
+- **Gates 4–9 & Phase 4b/7/8 fast verification passes (2026-12-03):**
+  - Gate 4 & Phase 4b (`ECON-01`..`ECON-05`): `mk_civilisation` reconciliation export + SQLite freeze + `/v1/operator/reconcile*` (`ledger_reconciliation` 6/6, `embodiment_migration` 1/1, `maer-gateway` 2/2 — **9/9**); `GasStore::deliver_to_town_use`, `IndustryChain::settle_gas_delivery`, `FoodTimberEstate::step_and_settle` wired inside `IslandLife::audited`, `town_work` resident eligibility (`hybrid_industry_town` 3/3, `hybrid_society` 3/3).
+  - Gate 5 (`SOCL-01`..`SOCL-05`): `regional/social_lifecycle.rs` wired into `regional/{mod,commands,replay,life,provenance}.rs` and `apps/island/src/serve/{projection,sim}.rs` (`hybrid_social_lineage` 4/4).
+  - Gates 6 & 8 (`DETR-01`..`DETR-04`, `PORT-01`, `PORT-04`, `PORT-06`): `regional/provenance.rs`, `apps/island/src/serve/{auth,rate_limit,mod,server}.rs` (`portal_security` 7/7, `hybrid_determinism_recovery` 3/3).
+  - Gate 7 & 9 (`VIEW-01`..`VIEW-05`, `VALD-01`, `VALD-03`, `VALD-04`): Python closed-alpha SDK/MCP (`test_phase7_closed_alpha_sdk.py` + Phase 1/2 Python tests 6/6), Vanilla ESM web dashboard (`node --test apps/island/tests/*.test.mjs` 70/70, `pages.rs` asset wired), Bevy `apps/island_ui/src/civilisation_inspector.rs` + `mk_island_api::wire::Person` (`schema` 4/4, `cargo check -p island_ui --tests` PASS, Bevy-free `island` PASS), `test_sync_maerken_upstream.py` (8/8), `check-repository.py` (PASS), `hybrid_disaster_recovery` (2/2), `hybrid_multigen_validation` (1/1 + 1 ignored), `topology_hash_baseline` (1/1), `cargo fmt --all -- --check` (PASS).
+- **Deferred slow/release-only checks:** `--release` `WEEK_DIGEST` (`slow_a_week_on_the_island_matches_the_reference_packs`), `slow_multigenerational_hybrid_validation` (`#[ignore]`), `island_bench` capacity benchmark, and Bevy X11 render/interaction smoke test.
+
 ## Slice 8 & Swarm Realism/Enterprise Rollup — 28 November 2026
 
 ## Owner-approved hybrid civilisation (2026-12-02)

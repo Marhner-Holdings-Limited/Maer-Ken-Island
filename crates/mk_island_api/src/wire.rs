@@ -122,6 +122,13 @@ pub struct Person {
     /// Absent from a backend that does not track it.
     #[serde(default)]
     pub physique: Option<Physique>,
+    /// Non-sensitive cognition provider classification: `"Native"` or `"External"`.
+    /// Never carries account identifiers, credentials, tokens, or prompts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cognition_provider: Option<String>,
+    /// Recorded birth or guardian parent `agent_id`s on the island, when any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parent_ids: Vec<String>,
 }
 
 /// A person's trained body: aerobic capacity, strength and build.

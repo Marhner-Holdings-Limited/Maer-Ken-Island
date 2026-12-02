@@ -16,7 +16,7 @@ const CSS: &str = "text/css; charset=utf-8";
 
 /// The files under `/static/`. Keeping them in one table means a new asset is
 /// one line here rather than a new route.
-pub const ASSETS: [(&str, &str, &str); 8] = [
+pub const ASSETS: [(&str, &str, &str); 9] = [
     ("style.css", include_str!("../../static/style.css"), CSS),
     ("app.js", include_str!("../../static/app.js"), JS),
     ("overview.js", include_str!("../../static/overview.js"), JS),
@@ -24,6 +24,11 @@ pub const ASSETS: [(&str, &str, &str); 8] = [
     (
         "people-selection.mjs",
         include_str!("../../static/people-selection.mjs"),
+        JS,
+    ),
+    (
+        "lineage-tree.mjs",
+        include_str!("../../static/lineage-tree.mjs"),
         JS,
     ),
     ("island.js", include_str!("../../static/island.js"), JS),
@@ -171,6 +176,11 @@ mod tests {
                 "/static/people-selection.mjs",
                 "text/javascript",
                 "loadPeopleRoster",
+            ),
+            (
+                "/static/lineage-tree.mjs",
+                "text/javascript",
+                "providerBadgeInfo",
             ),
             (
                 "/static/creator.js",

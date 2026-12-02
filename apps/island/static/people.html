@@ -49,6 +49,12 @@
             <option value="age-asc">Sort: youngest first</option>
             <option value="id">Sort: id</option>
           </select>
+          <label class="visually-hidden" for="provider-filter">Filter by cognition provider</label>
+          <select id="provider-filter">
+            <option value="all">Providers: all</option>
+            <option value="Native">Native only</option>
+            <option value="External">External only</option>
+          </select>
         </div>
       </div>
       <ul class="roster" id="roster" role="listbox" aria-label="People on the island"></ul>
@@ -60,6 +66,21 @@
       <p class="hint">Pick someone from the roster to read their record.</p>
     </section>
   </div>
+
+  <section class="panel" aria-labelledby="lineage-heading" id="lineage-panel" hidden>
+    <h2 id="lineage-heading">Family and lineage</h2>
+    <p class="panel-note" id="lineage-note">Parent-child, sibling, and founder relationships across native and externally embodied inhabitants.</p>
+    <div class="lineage-toolbar" role="toolbar" aria-label="Lineage tree filters">
+      <div class="lineage-filters" role="group" aria-label="Filter lineage by cognition provider">
+        <button type="button" class="secondary lineage-filter-btn" data-provider="all" aria-pressed="true">All</button>
+        <button type="button" class="secondary lineage-filter-btn" data-provider="Native" aria-pressed="false">Native</button>
+        <button type="button" class="secondary lineage-filter-btn" data-provider="External" aria-pressed="false">External</button>
+      </div>
+      <button type="button" class="secondary" id="lineage-load-all">Load all family records</button>
+    </div>
+    <div class="lineage-stats" id="lineage-stats" aria-live="polite"></div>
+    <div id="lineage-tree" role="region" aria-label="Family and lineage tree"></div>
+  </section>
 
   <section class="panel" aria-labelledby="talk-heading" id="talk-panel" hidden>
     <h2 id="talk-heading">What they have said to each other</h2>

@@ -21,6 +21,7 @@ use bevy_egui::egui::{self, LayerId, Ui, UiBuilder};
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass};
 
 use island_ui::camera::Orbit;
+use island_ui::civilisation_inspector;
 use island_ui::estate;
 use island_ui::forest;
 use island_ui::inspectors;
@@ -238,6 +239,8 @@ struct Panels {
     said: Option<String>,
     show_conversations: bool,
     show_estate: bool,
+    show_lineage: bool,
+    show_industry_town: bool,
     /// The cell under the view, as the backend last described it.
     under_view: UnderView,
     /// What a click on the estate last picked, if anything.
@@ -2289,9 +2292,15 @@ fn panels(
 
             ui.separator();
             ui.heading("People");
+            let current_detail = panels.person.answer().and_then(|res| res.ok());
             for person in &snapshot.world.people {
+                let detail_for_row = (panels.selected.as_deref() == Some(&person.agent_id))
+                    .then_some(current_detail.as_ref())
+                    .flatten();
+                let badge = civilisation_inspector::classify_provider_badge(person, detail_for_row);
                 let label = format!(
-                    "{}{}{}",
+                    "[{}] {}{}{}",
+                    badge.label,
                     person.agent_id,
                     if person.alive { "" } else { " (dead)" },
                     if person.asleep { " — asleep" } else { "" }
@@ -2316,6 +2325,25 @@ fn panels(
                     panels.foundry.open = true;
                 }
             });
+
+            ui.separator();
+            ui.checkbox(&mut panels.show_industry_town, "Industry & town");
+            if panels.show_industry_town {
+                for cat in civilisation_inspector::summarize_industry_and_town(
+                    &snapshot.world,
+                    &snapshot.economy,
+                    &snapshot.properties,
+                ) {
+                    egui::CollapsingHeader::new(format!("{} ({})", cat.title, cat.status))
+                        .id_salt(("industry_cat", cat.title))
+                        .default_open(false)
+                        .show(ui, |ui| {
+                            for line in cat.lines {
+                                ui.small(line);
+                            }
+                        });
+                }
+            }
         });
 
     let cell_under_view = match *showing {
@@ -2357,6 +2385,12 @@ fn panels(
                             egui::vec2(width, width * 322.0 / 480.0),
                         )));
                     }
+                    let selected_detail = panels.person.answer().and_then(|res| res.ok());
+                    let badge = civilisation_inspector::classify_provider_badge(
+                        person,
+                        selected_detail.as_ref(),
+                    );
+                    ui.label(format!("[{}] {}", badge.label, badge.detail));
                     ui.label(format!("{:.1} years old", person.age_years));
                     ui.label(if person.asleep { "Asleep" } else { "Awake" });
                     if let Some(space) = &person.space {
@@ -2549,6 +2583,58 @@ fn panels(
                         }
                     }
                 });
+            }
+
+            ui.separator();
+            ui.checkbox(&mut panels.show_lineage, "Family & lineage tree");
+            if panels.show_lineage {
+                let selected_id_owned = panels.selected.clone();
+                let selected_detail_owned = selected_id_owned
+                    .as_deref()
+                    .zip(panels.person.answer().and_then(|res| res.ok()));
+                let selected_ref = selected_detail_owned
+                    .as_ref()
+                    .map(|(id, detail)| (*id, detail));
+                let tree = civilisation_inspector::build_lineage_tree(
+                    &snapshot.world.people,
+                    selected_ref,
+                    &snapshot.conversations,
+                );
+                egui::ScrollArea::vertical()
+                    .id_salt("lineage_tree")
+                    .max_height(220.0)
+                    .show(ui, |ui| {
+                        for node in tree {
+                            let header = format!(
+                                "[{}] {} ({:.1} y{})",
+                                node.badge.label(),
+                                node.agent_id,
+                                node.age_years,
+                                if node.alive { "" } else { ", dead" }
+                            );
+                            if ui
+                                .selectable_label(
+                                    panels.selected.as_deref() == Some(&node.agent_id),
+                                    header,
+                                )
+                                .clicked()
+                            {
+                                panels.selected = Some(node.agent_id.clone());
+                            }
+                            if !node.parents.is_empty() {
+                                ui.small(format!("  Parents: {}", node.parents.join(", ")));
+                            }
+                            if !node.children.is_empty() {
+                                ui.small(format!("  Children: {}", node.children.join(", ")));
+                            }
+                            if !node.siblings.is_empty() {
+                                ui.small(format!("  Siblings: {}", node.siblings.join(", ")));
+                            }
+                            for note in &node.relationship_notes {
+                                ui.small(format!("  {note}"));
+                            }
+                        }
+                    });
             }
         });
 }

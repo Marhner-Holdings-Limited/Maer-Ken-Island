@@ -13,7 +13,7 @@ Maer-Ken World progresses from verifying and hardening its in-flight hybrid embo
 Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Gates 1–3 Hardening & Verification** - Verify and harden in-flight hybrid embodiment, account/body separation, native autonomy preservation, and deterministic `SafeSurvival` disconnect/reconnect behavior. (completed 2026-12-02)
-- [ ] **Phase 2: Child-to-Adult External AI Entry & Minor Protection** - Enable child-to-adult external AI admission with consenting simulated parents and strict `18.0`-year adult-consent gates.
+- [x] **Phase 2: Child-to-Adult External AI Entry & Minor Protection** - Enable child-to-adult external AI admission with consenting simulated parents and strict `18.0`-year adult-consent gates. (completed 2026-12-03)
 - [ ] **Phase 3: Gate 4 Ledger Reconciliation (`mk_civilisation` → `mk_engine::regional`)** - Reconcile prototype wallets, jobs, listings, and land into one canonical economy and unified `TimedActionRequest` work pipeline.
 - [ ] **Phase 4: Phase 4b Industry & Founding Town Completion** - Complete petroleum/gas, food/timber/housing supply chains, and founding town payroll/dividends with step-level conservation closure.
 - [ ] **Phase 5: Gate 5 Social, Family, Consent & Lineage Lifecycle** - Deliver cross-provider adult relationships, reciprocal consent/refusal, canonical gestation/birth/heredity, native offspring, and `DeceasedEstateHold` inheritance.
@@ -46,8 +46,8 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. All romantic, reproductive, and adult-only contract actions are rejected for any inhabitant under `MINIMUM_ADULT_CONSENT_AGE_YEARS = 18.0`, independent of external admission age.
 **Plans**: 2 plans
 Plans:
-- [ ] 02-01-PLAN.md — Child-to-adult external AI entry, consenting simulated parent placement, canonical caregiving, and WHO growth (`EMBD-04`)
-- [ ] 02-02-PLAN.md — Strict `18.0`-year minor-protection gates across intimacy, reproduction, adult contracts, and MCP schema (`EMBD-05`)
+- [x] 02-01-PLAN.md — Child-to-adult external AI entry, consenting simulated parent placement, canonical caregiving, and WHO growth (`EMBD-04`)
+- [x] 02-02-PLAN.md — Strict `18.0`-year minor-protection gates across intimacy, reproduction, adult contracts, and MCP schema (`EMBD-05`)
 **UI hint**: no
 
 ### Phase 3: Gate 4 Ledger Reconciliation (`mk_civilisation` → `mk_engine::regional`)
@@ -141,7 +141,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Gates 1–3 Hardening & Verification | 2/2 | Complete    | 2026-12-02 |
-| 2. Child-to-Adult External AI Entry & Minor Protection | 0/TBD | Not started | - |
+| 2. Child-to-Adult External AI Entry & Minor Protection | 2/2 | Complete | 2026-12-03 |
 | 3. Gate 4 Ledger Reconciliation (`mk_civilisation` → `mk_engine::regional`) | 0/TBD | Not started | - |
 | 4. Phase 4b Industry & Founding Town Completion | 0/TBD | Not started | - |
 | 5. Gate 5 Social, Family, Consent & Lineage Lifecycle | 0/TBD | Not started | - |
