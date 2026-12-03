@@ -29,6 +29,8 @@ measurement before trusting a single figure. Peak memory is the stable column.
 | File | What |
 |---|---|
 | `2026-10-08-regional-baseline.json` | the `island_bench` baseline for the default island, two founders |
+| `2026-12-03-hybrid-release-baseline.json` | post-hybrid release `island_bench` baseline (`12 km / 2 km`, 14 inhabitants, 1000 ticks, `--compare-threads`, `709 MiB` `VmHWM`) |
+| `2026-12-03-hybrid-populated-200.json` | post-hybrid populated `island_bench` run (`12 km / 2 km`, 214 inhabitants, 120 ticks, `741 MiB` `VmHWM`) |
 | `island_week.md` | one simulated week and one simulated year of the founders |
 | `island_population.md` | 200 to 5,000 people: time, memory, snapshots, the human store |
 | `island_snapshot.md` | snapshot size and time (see the compression note in `island_population.md`) |

@@ -1,0 +1,28 @@
+{
+  "bootstrap_ms": 38964.017516,
+  "dt_seconds": 60,
+  "human_store_sync_ms": 2167.51228,
+  "load_ms": 5423.445358,
+  "peak_rss_bytes": 776761344,
+  "population": 214,
+  "save_ms": 61117.150482,
+  "scenario": "fixtures/island/default_scenario.json",
+  "serialized_state_bytes": 55974404,
+  "simulated_days_per_real_minute": 0.7681721286478371,
+  "snapshot_bytes": 55974404,
+  "snapshot_round_trip_hash_equal": true,
+  "spin_up_1000y_seconds": 17.137076264,
+  "spin_up_seconds": 17.137076264,
+  "spin_up_years": 1000,
+  "step_ms_per_tick": 54.24131534166667,
+  "subsystem_ms": {
+    "ecology_six_hourly": 0.0,
+    "households": 111.267854,
+    "human_store_cadence": 3502.515043,
+    "humans": 2590.466262,
+    "physics_hourly": 284.740309
+  },
+  "threads": 8,
+  "ticks": 120,
+  "ticks_per_second": 18.43613108754809
+}
