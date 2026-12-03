@@ -9,16 +9,16 @@
 See: .planning/PROJECT.md (updated 2026-12-03)
 
 **Core value:** Native autonomous simulated humans and external AI-embodied inhabitants live, work, form families, and evolve across generations in one single authoritative, deterministic, physically realistic world—with zero parallel ledgers, zero invented stock, and intact biological and autonomy rules.
-**Current focus:** Phase 3 — gate 4 ledger reconciliation (`mk_civilisation` → `mk_engine::regional`)
+**Current focus:** Milestone v1.0 complete — all 9 phases verified and audited
 
 ## Current Position
 
-Phase: 3 of 9 (gate 4 ledger reconciliation (`mk_civilisation` → `mk_engine::regional`))
-Plan: Not started
-Status: Phase 2 verified; Phases 3–9 targeted fast/unit checks passed (release/slow checks deferred)
-Last activity: 2026-12-03 — Consolidated fast verification passed across Phases 2–9 (Rust 53/53 targeted tests + 1 ignored, Node 70/70, Python 6/6 + 8/8, check-repository PASS)
+Phase: 9 of 9 (Gate 9 Multi-Generational Validation & Release Sign-Off)
+Plan: 1 of 1 in Phase 9 (all phases complete)
+Status: All 9 phases verified (fast, integration, `--release` `WEEK_DIGEST`, year-weather, `slow_multigenerational_hybrid_validation`, Bevy X11 render/interaction smoke, `island_bench`, `cargo audit`, `check-repository.py`)
+Last activity: 2026-12-03 — Completed `/gsd-autonomous` Phases 3–9 verification & milestone audit (`v1.0-MILESTONE-AUDIT.md`)
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -63,10 +63,10 @@ None yet.
 
 | Category | Item | Status | Deferred At |
 |----------|------|--------|-------------|
-| Release & Slow Validation | `--release` `WEEK_DIGEST` (`slow_a_week_on_the_island_matches_the_reference_packs`), `slow_multigenerational_hybrid_validation`, `island_bench` capacity benchmark, and Bevy X11 render/interaction smoke test | Deferred (slow/release-only) | 2026-12-03 |
+| Hardware GPU Profiling | Real-GPU Bevy frame-cost profiling (CI/smoke verified under Mesa lavapipe CPU rasterizer) | External hardware only | 2026-12-03 |
 
 ## Session Continuity
 
 Last session: 2026-12-03
-Stopped at: Consolidated fast verification passed across Phases 2–9 (mk_civilisation 9/9, island 11/11, mk_engine 33/33 + 1 ignored + lib 1/1, island_ui check PASS, Node 70/70, Python 6/6 + 8/8, check-repository PASS); release/slow checks deferred
-Resume file: .planning/phases/02-child-to-adult-external-ai-entry-minor-protection/02-VERIFICATION.md
+Stopped at: All 9 phases and 35 v1 requirements verified and audited (`v1.0-MILESTONE-AUDIT.md` status: passed)
+Resume file: .planning/v1.0-MILESTONE-AUDIT.md
