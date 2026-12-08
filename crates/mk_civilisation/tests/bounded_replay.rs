@@ -136,3 +136,41 @@ fn terrain_bound_store_creates_bounded_snapshots_and_matches_full_replay() {
     assert_eq!(reopened.world().balance("bob"), Some(1_000 + 64));
     assert!(reopened.world().conserved());
 }
+
+#[test]
+fn gateway_commands_checkpoint_and_replay_without_duplicate_transfers() {
+    use mk_civilisation::AgentAction;
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("gateway.db");
+    let mut store = Store::open(&path, 1_000_000, 1_000).unwrap();
+    let token = store.provision("owner-a", "alice").unwrap();
+    store.provision("owner-b", "bob").unwrap();
+    for i in 1..=66 {
+        store
+            .agent_execute(
+                &token,
+                &format!("transfer-{i}"),
+                AgentAction::Transfer {
+                    to: "bob".into(),
+                    amount: 1,
+                },
+            )
+            .unwrap();
+    }
+    assert_eq!(store.snapshot_seq().unwrap(), Some(64));
+    drop(store);
+    let mut reopened = Store::open(&path, 1_000_000, 1_000).unwrap();
+    reopened
+        .agent_execute(
+            &token,
+            "transfer-66",
+            AgentAction::Transfer {
+                to: "bob".into(),
+                amount: 1,
+            },
+        )
+        .unwrap();
+    assert_eq!(reopened.world().balance("alice"), Some(934));
+    assert_eq!(reopened.world().balance("bob"), Some(1066));
+    assert!(reopened.world().conserved());
+}

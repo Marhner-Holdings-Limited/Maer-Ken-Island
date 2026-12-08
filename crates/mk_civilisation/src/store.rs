@@ -1287,6 +1287,10 @@ impl Store {
                 "INSERT INTO commands(command_id,payload) VALUES(?1,?2)",
                 params![id, payload],
             )?;
+            let seq = tx.last_insert_rowid();
+            if seq % SNAPSHOT_INTERVAL == 0 {
+                save_snapshot(&tx, seq, &world, self.terrain.is_some())?;
+            }
         }
         tx.commit()?;
         self.world = world;
