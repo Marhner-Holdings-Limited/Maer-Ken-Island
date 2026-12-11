@@ -958,6 +958,13 @@ impl Store {
             "INSERT INTO commands(command_id,payload) VALUES(?1,?2)",
             params![id, serde_json::to_string(&command)?],
         )?;
+        let seq = tx.last_insert_rowid();
+        if !world.conserved() || !world.materials_conserved() {
+            return Err(StoreError::Corrupt);
+        }
+        if seq % SNAPSHOT_INTERVAL == 0 {
+            save_snapshot(&tx, seq, &world, self.terrain.is_some())?;
+        }
         tx.execute(
             "INSERT INTO agent_credentials(agent,token_hash) VALUES(?1,?2)",
             params![agent, hash],

@@ -174,3 +174,22 @@ fn gateway_commands_checkpoint_and_replay_without_duplicate_transfers() {
     assert_eq!(reopened.world().balance("bob"), Some(1066));
     assert!(reopened.world().conserved());
 }
+
+#[test]
+fn provisioning_alone_checkpoints_at_the_replay_boundary() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("provision.db");
+    let mut store = Store::open(&path, 1_000_000, 1_000).unwrap();
+    for i in 0..65 {
+        store
+            .provision(&format!("owner-{i}"), &format!("agent-{i}"))
+            .unwrap();
+    }
+    assert_eq!(store.snapshot_seq().unwrap(), Some(64));
+    drop(store);
+    let reopened = Store::open(&path, 1_000_000, 1_000).unwrap();
+    for i in 0..65 {
+        assert_eq!(reopened.world().balance(&format!("agent-{i}")), Some(1_000));
+    }
+    assert!(reopened.world().conserved());
+}
