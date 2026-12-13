@@ -193,3 +193,21 @@ fn provisioning_alone_checkpoints_at_the_replay_boundary() {
     }
     assert!(reopened.world().conserved());
 }
+
+#[test]
+fn snapshot_cannot_skip_beyond_the_journal() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("boundary.db");
+    let mut store = Store::open(&path, 1_000_000, 1_000).unwrap();
+    store.provision("owner", "alice").unwrap();
+    assert_eq!(store.checkpoint().unwrap(), 1);
+    drop(store);
+    let conn = Connection::open(&path).unwrap();
+    conn.execute("UPDATE world_snapshots SET seq = 100 WHERE seq = 1", [])
+        .unwrap();
+    drop(conn);
+    assert!(matches!(
+        Store::open(&path, 1_000_000, 1_000),
+        Err(StoreError::Corrupt)
+    ));
+}

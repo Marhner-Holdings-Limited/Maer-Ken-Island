@@ -441,6 +441,16 @@ fn replay(
             if snap_bound != i64::from(terrain.is_some()) {
                 return Err(StoreError::Conflict);
             }
+            // A checkpoint must refer to genesis or an existing journal entry.
+            // Indexed lookup keeps restoration bounded even for long journals.
+            let valid_boundary: bool = db.query_row(
+                "SELECT ?1 = 0 OR (?1 > 0 AND EXISTS(SELECT 1 FROM commands WHERE seq = ?1))",
+                [seq],
+                |row| row.get(0),
+            )?;
+            if !valid_boundary {
+                return Err(StoreError::Corrupt);
+            }
             let mut restored: World =
                 serde_json::from_str(&world_json).map_err(|_| StoreError::Corrupt)?;
             if !restored.matches_genesis(treasury, starter) {
