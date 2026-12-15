@@ -1783,7 +1783,9 @@ pub struct HumanBeing {
 /// every human — including every simulation-born child — collided on).
 pub(crate) fn deterministic_human_id(agent_id: &str) -> u64 {
     let digest = blake3::hash(agent_id.as_bytes());
-    u64::from_le_bytes(digest.as_bytes()[0..8].try_into().unwrap())
+    let mut bytes = [0u8; 8];
+    bytes.copy_from_slice(&digest.as_bytes()[..8]);
+    u64::from_le_bytes(bytes)
 }
 
 impl HumanBeing {

@@ -1702,7 +1702,7 @@ pub fn routes_with_config(
             }
             json(
                 StatusCode::NOT_FOUND,
-                &serde_json::json!({ "errors": ["No such endpoint. The dashboard serves /api/status, /api/world, /api/world/<estate|vegetation|materials|clock>, /api/world/estate/layout, /api/world/humans, /api/world/humans/<agent-id>, /api/world/interventions, /api/world/commands/<id>, /api/properties, /api/economy, /api/industry, /api/power, /api/timber, /api/food, /api/timeline, /api/conversations, /api/map.png, /api/vegetation.png, /api/patch.png, /api/elevation.bin, /api/cover.bin, /api/cell/<row>/<col>, /api/trees, /api/control, /api/health, /api/humans, /api/humans/<agent-id>, /api/activity and /api/creator/options."] }),
+                &serde_json::json!({ "errors": ["No such endpoint. The dashboard serves /api/status, /api/world, /api/world/operator, /api/world/<estate|vegetation|materials|clock>, /api/world/estate/layout, /api/world/humans, /api/world/humans/<agent-id>, /api/world/interventions, /api/world/fishery, /api/world/payroll, /api/world/commands/<id>, /api/properties, /api/economy, /api/industry, /api/power, /api/timber, /api/food, /api/timeline, /api/conversations, /api/map.png, /api/vegetation.png, /api/patch.png, /api/elevation.bin, /api/cover.bin, /api/cell/<row>/<col>, /api/trees, /api/control, /api/health, /api/humans, /api/humans/<agent-id>, /api/activity and /api/creator/options."] }),
             )
         });
 
@@ -1969,6 +1969,173 @@ pub fn routes_with_config(
         },
     );
 
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct EnableCoastalFisheryRequest {
+        resilience: mk_engine::regional::industry::fishery::Resilience,
+        carrying_capacity_t: f64,
+    }
+
+    let post_world_fishery = warp::path!("api" / "world" / "fishery")
+        .and(warp::post())
+        .and(warp::header::optional::<String>("authorization"))
+        .and(warp::body::content_length_limit(MAX_CREATE_BODY))
+        .and(warp::body::bytes())
+        .and(with(world.clone()))
+        .and(with(auth.clone()))
+        .map(
+            |authorization: Option<String>,
+             body: bytes::Bytes,
+             world: Option<SimHandle>,
+             auth: ControlAuth| {
+                if !auth.permits(authorization.as_deref()) {
+                    return may_not_write(&auth, "enable coastal fishery");
+                }
+                let Some(world) = world else {
+                    return json(
+                        StatusCode::CONFLICT,
+                        &serde_json::json!({ "errors": ["No island is running. Start the server with --scenario."] }),
+                    );
+                };
+                let req: EnableCoastalFisheryRequest = match serde_json::from_slice(&body) {
+                    Ok(req) => req,
+                    Err(err) => {
+                        return json(
+                            StatusCode::BAD_REQUEST,
+                            &serde_json::json!({ "errors": [format!(
+                                "That request body is not the JSON this endpoint expects: {err}."
+                            )] }),
+                        );
+                    }
+                };
+                if !req.carrying_capacity_t.is_finite() || req.carrying_capacity_t <= 0.0 {
+                    return json(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        &serde_json::json!({ "errors": ["carrying_capacity_t must be a finite positive number."] }),
+                    );
+                }
+                match world.send(IslandCommand::EnableCoastalFishery {
+                    resilience: req.resilience,
+                    carrying_capacity_t: req.carrying_capacity_t,
+                }) {
+                    Some(id) => json(
+                        StatusCode::ACCEPTED,
+                        &serde_json::json!({
+                            "command": id,
+                            "poll": format!("/api/world/commands/{id}"),
+                        }),
+                    ),
+                    None => json(
+                        StatusCode::CONFLICT,
+                        &serde_json::json!({ "errors": ["The island has stopped, so nothing more will be applied."] }),
+                    ),
+                }
+            },
+        );
+
+    let post_world_payroll = warp::path!("api" / "world" / "payroll")
+        .and(warp::post())
+        .and(warp::header::optional::<String>("authorization"))
+        .and(warp::body::content_length_limit(MAX_CREATE_BODY))
+        .and(warp::body::bytes())
+        .and(with(world.clone()))
+        .and(with(auth.clone()))
+        .map(
+            |authorization: Option<String>,
+             body: bytes::Bytes,
+             world: Option<SimHandle>,
+             auth: ControlAuth| {
+                if !auth.permits(authorization.as_deref()) {
+                    return may_not_write(&auth, "run enterprise payroll");
+                }
+                let Some(world) = world else {
+                    return json(
+                        StatusCode::CONFLICT,
+                        &serde_json::json!({ "errors": ["No island is running. Start the server with --scenario."] }),
+                    );
+                };
+                if !body.is_empty() {
+                    if let Err(err) =
+                        serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&body)
+                    {
+                        return json(
+                            StatusCode::BAD_REQUEST,
+                            &serde_json::json!({ "errors": [format!(
+                                "That request body is not the JSON object this endpoint expects: {err}."
+                            )] }),
+                        );
+                    }
+                }
+                match world.send(IslandCommand::RunEnterprisePayroll) {
+                    Some(id) => json(
+                        StatusCode::ACCEPTED,
+                        &serde_json::json!({
+                            "command": id,
+                            "poll": format!("/api/world/commands/{id}"),
+                        }),
+                    ),
+                    None => json(
+                        StatusCode::CONFLICT,
+                        &serde_json::json!({ "errors": ["The island has stopped, so nothing more will be applied."] }),
+                    ),
+                }
+            },
+        );
+
+    let get_world_operator = warp::path!("api" / "world" / "operator")
+        .and(read())
+        .and(warp::header::optional::<String>("authorization"))
+        .and(with(world.clone()))
+        .and(with(auth.clone()))
+        .map(
+            |authorization: Option<String>, world: Option<SimHandle>, auth: ControlAuth| {
+                if !auth.permits(authorization.as_deref()) {
+                    return may_not_write(&auth, "inspect operator state");
+                }
+                let Some(world) = world else {
+                    return json(
+                        StatusCode::OK,
+                        &serde_json::json!({
+                            "running": false,
+                            "writes_mode": auth.mode(),
+                            "writes": auth.describe(),
+                            "paused": false,
+                            "speed": null,
+                            "steps_owed": 0,
+                            "can_snapshot": false,
+                            "has_computer_bridge": false,
+                            "embodiments": [],
+                            "deceased_ids": [],
+                        }),
+                    );
+                };
+                let pacing = world.pacing();
+                let current = world.projection();
+                let deceased_ids: Vec<&str> = current
+                    .people
+                    .iter()
+                    .filter(|person| !person.alive)
+                    .map(|person| person.agent_id.as_str())
+                    .collect();
+                json(
+                    StatusCode::OK,
+                    &serde_json::json!({
+                        "running": current.running,
+                        "tick": current.clock.tick,
+                        "paused": pacing.paused,
+                        "speed": pacing.speed.describe(),
+                        "steps_owed": pacing.steps_owed,
+                        "can_snapshot": world.can_snapshot(),
+                        "has_computer_bridge": world.has_computer_bridge(),
+                        "writes_mode": auth.mode(),
+                        "writes": auth.describe(),
+                        "embodiments": &*current.embodiments,
+                        "deceased_ids": deceased_ids,
+                    }),
+                )
+            },
+        );
+
     let provenance_ctrl_secret = match &auth {
         ControlAuth::BearerToken(t) => Some(t.clone()),
         _ => None,
@@ -2066,6 +2233,9 @@ pub fn routes_with_config(
         .or(post_world_social)
         .or(post_world_reconcile)
         .or(post_world_estates_settle)
+        .or(post_world_fishery)
+        .or(post_world_payroll)
+        .or(get_world_operator)
         .or(get_world_provenance)
         .or(get_world_human)
         .or(get_world_humans)

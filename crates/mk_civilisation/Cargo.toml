@@ -16,3 +16,6 @@ tokio.workspace = true
 tempfile = "3"
 mk_island_api = { path = "../mk_island_api" }
 mk_core = { path = "../mk_core" }
+
+[lints]
+workspace = true

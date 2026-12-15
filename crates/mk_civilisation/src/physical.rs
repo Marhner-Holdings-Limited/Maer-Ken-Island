@@ -267,14 +267,14 @@ impl World {
             .physical
             .agents
             .get_mut(from)
-            .unwrap()
+            .ok_or(Error::Unknown)?
             .inventory
             .amount_mut(resource) -= amount;
         *self
             .physical
             .agents
             .get_mut(to)
-            .unwrap()
+            .ok_or(Error::Unknown)?
             .inventory
             .amount_mut(resource) = new;
         Ok(())
@@ -503,10 +503,10 @@ impl World {
             .physical
             .agents
             .get_mut(buyer)
-            .expect("checked buyer")
+            .ok_or(Error::Unknown)?
             .inventory
             .amount_mut(o.resource) = amount;
-        let offer = self.physical.offers.get_mut(id).expect("checked offer");
+        let offer = self.physical.offers.get_mut(id).ok_or(Error::Unknown)?;
         offer.status = OfferStatus::Sold;
         offer.buyer = Some(buyer.into());
         Ok(())

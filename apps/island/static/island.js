@@ -24,6 +24,7 @@ import {
   postJson,
   reportOffline,
   storedToken,
+  syncViewerNavigation,
 } from "/static/app.js";
 import { cellEnvironmentDetails, createCellSelectionGate } from "/static/cell-details.mjs";
 import { formatIndustryInspectors } from "/static/lineage-tree.mjs";
@@ -1289,6 +1290,7 @@ async function load() {
     // The footer is decoration; a failure here must not stop the page.
   }
   const readOnlyPublic = isReadOnlyPublicViewer(serverStatus, location.search);
+  syncViewerNavigation(readOnlyPublic);
   if (viewerModeBannerEl) viewerModeBannerEl.hidden = !readOnlyPublic;
   try {
     const world = await getJson("/api/world");

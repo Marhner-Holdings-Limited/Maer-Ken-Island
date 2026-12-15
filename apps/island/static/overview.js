@@ -17,6 +17,7 @@ import {
   postJson,
   reportOffline,
   storedToken,
+  syncViewerNavigation,
 } from "/static/app.js";
 
 const statsEl = document.getElementById("stats");
@@ -67,6 +68,7 @@ function writesWords(status) {
 
 function showStats(status) {
   readOnlyPublic = isReadOnlyPublicViewer(status, location.search);
+  syncViewerNavigation(readOnlyPublic);
   if (viewerModeBannerEl) viewerModeBannerEl.hidden = !readOnlyPublic;
   if (worldControls) worldControls.hidden = readOnlyPublic || !worldPanel || worldPanel.hidden;
   const [median, ageNote] = medianWords(status);

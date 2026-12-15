@@ -199,18 +199,26 @@ mod tests {
                 memory.choose(&senses(b), false, 1).unwrap().command()
             );
             for (item, outcome) in [(helps, [0, 60, 0, 0]), (hurts, [0, 200, 0, 80])] {
-                let trial = memory.choose(&senses(item), true, 0).unwrap();
+                let trial = memory.choose(&senses(item), true, 1).unwrap();
                 assert_eq!(trial.command(), MotorCommand::Ingest);
                 memory.observe(trial, outcome);
             }
-            assert_eq!(
-                memory.choose(&senses(helps), false, 1).unwrap().command(),
-                MotorCommand::Ingest
-            );
-            assert_eq!(
-                memory.choose(&senses(hurts), false, 0).unwrap().command(),
-                MotorCommand::Release
-            );
+            for draw in [0, 1] {
+                assert_eq!(
+                    memory
+                        .choose(&senses(helps), false, draw)
+                        .unwrap()
+                        .command(),
+                    MotorCommand::Ingest
+                );
+                assert_eq!(
+                    memory
+                        .choose(&senses(hurts), false, draw)
+                        .unwrap()
+                        .command(),
+                    MotorCommand::Release
+                );
+            }
             let saved = serde_json::to_string(&memory).unwrap();
             assert_eq!(
                 serde_json::from_str::<AffordanceMemory>(&saved).unwrap(),

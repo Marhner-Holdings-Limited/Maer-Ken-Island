@@ -3,6 +3,7 @@
 #   docker build -f deploy/Dockerfile -t island .
 #   docker run --rm -p 8080:8080 \
 #     -e ISLAND_CONTROL_TOKEN=... -e ISLAND_READ_TOKEN=... \
+#     -e ISLAND_BEHIND_TLS_PROXY=1 \
 #     -v island-data:/var/lib/island island
 #
 # The backend only. `island-ui` draws a window and does not belong in a
@@ -48,9 +49,9 @@ WORKDIR /var/lib/island
 VOLUME /var/lib/island
 EXPOSE 8080
 
-# No token is baked in. Without ISLAND_CONTROL_TOKEN the backend refuses
-# every write on this non-loopback bind, which is the right default for an
-# image somebody might run without reading anything.
+# No token is baked in. Non-loopback binds fail closed unless
+# ISLAND_CONTROL_TOKEN, ISLAND_READ_TOKEN, and ISLAND_BEHIND_TLS_PROXY=1
+# are all configured.
 ENV ISLAND_BIND=0.0.0.0:8080
 
 # A container that cannot answer is a container that should be replaced.

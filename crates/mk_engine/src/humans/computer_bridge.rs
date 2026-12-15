@@ -116,7 +116,6 @@ pub trait ComputerBridge: Send + Sync {
         subject: &str,
         body: &str,
     ) -> Result<EmailResult, BridgeError>;
-    #[allow(dead_code)]
     fn get_computer_state(&self, agent_id: &str) -> Result<ComputerState, BridgeError>;
 }
 

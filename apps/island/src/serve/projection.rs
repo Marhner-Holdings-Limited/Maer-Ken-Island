@@ -147,6 +147,11 @@ pub struct IslandProjection {
     /// The town and its actual payroll-bearing businesses. Served separately.
     #[serde(skip)]
     pub town: Arc<TownView>,
+    /// Operator-only external embodiment bindings, served exclusively on
+    /// `ControlAuth`-gated `/api/world/operator`. Never serialized into
+    /// `/api/world` or `/api/public/world`.
+    #[serde(skip)]
+    pub embodiments: Arc<Vec<OperatorEmbodimentView>>,
     /// The canonical state digest, and the tick it was taken at.
     ///
     /// Two islands showing the same digest at the same tick are the same
@@ -633,6 +638,7 @@ impl IslandProjection {
             timber: Arc::new(timber(life)),
             food: Arc::new(food(life)),
             town: Arc::new(town(life)),
+            embodiments: Arc::new(embodiments(life)),
             // Current only if it was taken at this tick *and* nothing has
             // changed the island since: a command applies without moving
             // the clock, so the tick alone cannot tell (`run_island` clears
@@ -1064,6 +1070,53 @@ fn land(life: &IslandLife) -> Land {
             .count(),
         cell_size_m: life.domain.cell_size_m(Medium),
     }
+}
+
+/// Operator-only view of one external AI embodiment binding.
+///
+/// Never serialized into `/api/world` or `/api/public/world`; returned only
+/// by `GET /api/world/operator` behind [`ControlAuth`](super::auth::ControlAuth).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OperatorEmbodimentView {
+    pub account_id: String,
+    pub inhabitant_id: String,
+    pub provider_kind: String,
+    pub state: String,
+    pub state_tick: Option<u64>,
+    pub fallback_policy: String,
+    pub admitted_tick: u64,
+    pub last_executed_tick: Option<u64>,
+    pub has_pending_intention: bool,
+    pub guardian_parent_ids: Vec<String>,
+}
+
+fn embodiments(life: &IslandLife) -> Vec<OperatorEmbodimentView> {
+    use mk_engine::regional::embodiment::EmbodimentState;
+    life.embodiments
+        .by_account
+        .values()
+        .map(|binding| {
+            let (state, state_tick) = match binding.state {
+                EmbodimentState::ActiveConnected => ("ActiveConnected", None),
+                EmbodimentState::ActiveDisconnected => ("ActiveDisconnected", None),
+                EmbodimentState::Revoked { revoked_at_tick } => ("Revoked", Some(revoked_at_tick)),
+                EmbodimentState::Deceased { died_at_tick } => ("Deceased", Some(died_at_tick)),
+                EmbodimentState::Removed { removed_at_tick } => ("Removed", Some(removed_at_tick)),
+            };
+            OperatorEmbodimentView {
+                account_id: binding.account_id.clone(),
+                inhabitant_id: binding.inhabitant_id.clone(),
+                provider_kind: binding.provider_kind.clone(),
+                state: state.to_string(),
+                state_tick,
+                fallback_policy: format!("{:?}", binding.fallback_policy),
+                admitted_tick: binding.admitted_tick,
+                last_executed_tick: binding.last_executed_tick,
+                has_pending_intention: binding.pending_intention.is_some(),
+                guardian_parent_ids: binding.guardian_parent_ids.clone(),
+            }
+        })
+        .collect()
 }
 
 /// The estate's power plant, fuel, loads and vehicles, for the power page.
@@ -1533,8 +1586,11 @@ pub fn cover_bin(life: &IslandLife) -> Vec<u8> {
 pub fn gzipped(bytes: &[u8]) -> Vec<u8> {
     use std::io::Write;
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    // Writing to a `Vec` cannot fail, and `finish` only propagates what
-    // the write did, so this is infallible in fact as well as in practice.
-    let _ = encoder.write_all(bytes);
-    encoder.finish().unwrap_or_default()
+    match encoder.write_all(bytes).and_then(|()| encoder.finish()) {
+        Ok(compressed) => compressed,
+        Err(err) => {
+            eprintln!("warning: gzip encoding failed unexpectedly: {err}");
+            Vec::new()
+        }
+    }
 }

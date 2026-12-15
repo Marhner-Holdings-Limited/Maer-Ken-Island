@@ -41,13 +41,15 @@ impl VegetationSystem {
             return;
         }
         for (row, col, biome) in biomes.indexed_iter() {
-            let kind = plant_kind(biome);
-            if kind.is_none() || (row * 31 + col * 17) % 11 != 0 {
+            let Some(kind) = plant_kind(biome) else {
+                continue;
+            };
+            if (row * 31 + col * 17) % 11 != 0 {
                 continue;
             }
             self.plants.push(PlantBeing {
                 id: self.next_id,
-                kind: kind.unwrap(),
+                kind,
                 biome: *biome,
                 position: GridPosition::new(row as i32, col as i32),
                 maturity: 0.5,

@@ -27,9 +27,12 @@ When binding `island serve` to a non-loopback address (such as `ISLAND_BIND=0.0.
 
 ## Public spectator, provenance & hybrid `/api/world/*` endpoints
 
-- **Public spectator view & caching:** `GET /public` serves the read-only spectator HTML view (`id="viewer-mode-banner"`, `Cache-Control: no-cache`). `GET /api/public/world` returns a read-only projection (`running`, `clock`, `land`, `estate`, `stocks`, `people`, `records_at_tick`, `read_only: true`) with `Cache-Control: public, max-age=1, stale-while-revalidate=5`.
+- **Public spectator view & caching:** `GET /spectate` and `GET /public` serve the read-only public spectator UI (`id="spectate-map"`, `id="viewer-mode-banner"`, `Cache-Control: no-cache`, zero mutation controls). `GET /api/public/world` returns a read-only projection (`running`, `clock`, `land`, `estate`, `stocks`, `people`, `records_at_tick`, `read_only: true`) with `Cache-Control: public, max-age=1, stale-while-revalidate=5`.
+- **God's UI & operator observatory:** `GET /god` serves the owner/operator observatory console (`id="god-intervene-form"`). `GET /api/world/operator` is gated by `ControlAuth` (returns `401` for missing or read-only tokens) and exposes pacing state, snapshot/bridge capabilities, external embodiment bindings, and deceased estate IDs.
 - **Scrubbed causal provenance:** `GET /api/world/provenance` returns `{ entries, tick, secret_free: true }` (`404` if no island is running), scrubbing `ISLAND_CONTROL_TOKEN` and `ISLAND_READ_TOKEN` from timeline entries via `mk_engine::regional::provenance::scrub_secrets`.
 - **Hybrid `/api/world/*` command routes:** All mutating hybrid endpoints require control-token authorization, queue a deterministic `IslandCommand` onto the simulation thread, and return `202 Accepted` with `{ command, poll: "/api/world/commands/{id}", audit }` (or `409 Conflict` if the island has stopped):
+  - `POST /api/world/fishery` — enable coastal Schaefer fishery (`EnableCoastalFishery`)
+  - `POST /api/world/payroll` — run enterprise payroll (`RunEnterprisePayroll`)
   - `POST /api/world/embodiments/admit` — admit external account (`AdmitExternalAccount`)
   - `POST /api/world/embodiments/lifecycle` — update embodiment lifecycle (`ExternalAccountLifecycle`)
   - `POST /api/world/embodiments/intentions` — submit external embodiment intention (`ExternalIntention`)

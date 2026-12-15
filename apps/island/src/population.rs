@@ -229,7 +229,7 @@ impl IslandHumanPopulation {
             };
             write_atomically(
                 &record_path,
-                &serde_json::to_vec_pretty(&record).expect("serializable"),
+                &serde_json::to_vec_pretty(&record).map_err(std::io::Error::other)?,
             )?;
             record
         };
@@ -273,7 +273,9 @@ impl IslandHumanPopulation {
         by: &str,
     ) -> Result<CreatedHuman, CreateHumanError> {
         request.validate().map_err(CreateHumanError::Invalid)?;
-        let sex = request.sex().expect("validated");
+        let sex = request
+            .sex()
+            .ok_or_else(|| CreateHumanError::Invalid(vec!["biological sex is required".into()]))?;
         let agent_id = agent_id_for_name(&self.system.registry, &request.name);
         let human = build_authored_human(
             &self.rng,
@@ -329,7 +331,7 @@ impl IslandHumanPopulation {
         };
         write_atomically(
             &dir.join("population.json"),
-            &serde_json::to_vec_pretty(&record).expect("serializable"),
+            &serde_json::to_vec_pretty(&record).map_err(std::io::Error::other)?,
         )
     }
 
@@ -405,7 +407,7 @@ fn append_line(path: &Path, record: &CreationRecord) -> std::io::Result<()> {
         .create(true)
         .append(true)
         .open(path)?;
-    let mut line = serde_json::to_vec(record).expect("serializable");
+    let mut line = serde_json::to_vec(record).map_err(std::io::Error::other)?;
     line.push(b'\n');
     file.write_all(&line)?;
     file.sync_all()

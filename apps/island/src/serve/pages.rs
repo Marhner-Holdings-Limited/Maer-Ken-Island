@@ -8,6 +8,8 @@ const OVERVIEW: &str = include_str!("../../static/index.html");
 const PEOPLE: &str = include_str!("../../static/people.html");
 const ISLAND: &str = include_str!("../../static/island.html");
 const CREATOR: &str = include_str!("../../static/creator.html");
+const GOD: &str = include_str!("../../static/god.html");
+const SPECTATE: &str = include_str!("../../static/spectate.html");
 const NOT_FOUND: &str = include_str!("../../static/not-found.html");
 
 const HTML: &str = "text/html; charset=utf-8";
@@ -16,8 +18,9 @@ const CSS: &str = "text/css; charset=utf-8";
 
 /// The files under `/static/`. Keeping them in one table means a new asset is
 /// one line here rather than a new route.
-pub const ASSETS: [(&str, &str, &str); 9] = [
+pub const ASSETS: [(&str, &str, &str); 15] = [
     ("style.css", include_str!("../../static/style.css"), CSS),
+    ("portal.css", include_str!("../../static/portal.css"), CSS),
     ("app.js", include_str!("../../static/app.js"), JS),
     ("overview.js", include_str!("../../static/overview.js"), JS),
     ("people.js", include_str!("../../static/people.js"), JS),
@@ -38,6 +41,23 @@ pub const ASSETS: [(&str, &str, &str); 9] = [
         JS,
     ),
     ("creator.js", include_str!("../../static/creator.js"), JS),
+    (
+        "world-map.mjs",
+        include_str!("../../static/world-map.mjs"),
+        JS,
+    ),
+    (
+        "god-controls.mjs",
+        include_str!("../../static/god-controls.mjs"),
+        JS,
+    ),
+    ("god.js", include_str!("../../static/god.js"), JS),
+    (
+        "spectator-view.mjs",
+        include_str!("../../static/spectator-view.mjs"),
+        JS,
+    ),
+    ("spectate.js", include_str!("../../static/spectate.js"), JS),
 ];
 
 /// Pages change whenever the binary does, so they are revalidated every time;
@@ -97,7 +117,9 @@ pub fn routes_for(
     let overview = warp::path::end().and(read()).map(|| page(OVERVIEW));
     let people = warp::path!("people").and(read()).map(|| page(PEOPLE));
     let island = warp::path!("island").and(read()).map(|| page(ISLAND));
-    let public_viewer = warp::path!("public").and(read()).map(|| page(ISLAND));
+    let god = warp::path!("god").and(read()).map(|| page(GOD));
+    let spectate = warp::path!("spectate").and(read()).map(|| page(SPECTATE));
+    let public_viewer = warp::path!("public").and(read()).map(|| page(SPECTATE));
     let creator = warp::path!("creator").and(read()).map(|| page(CREATOR));
     // Generated, so it is not in the `ASSETS` table, and never cached:
     // it is the one file whose contents depend on how this server was
@@ -138,6 +160,8 @@ pub fn routes_for(
     overview
         .or(people)
         .or(island)
+        .or(god)
+        .or(spectate)
         .or(public_viewer)
         .or(creator)
         .or(config)
@@ -157,9 +181,29 @@ mod tests {
             ("/", "text/html", "id=\"activity\""),
             ("/people", "text/html", "id=\"roster\""),
             ("/island", "text/html", "id=\"inspectors-panel\""),
+            ("/god", "text/html", "id=\"god-intervene-form\""),
+            ("/spectate", "text/html", "id=\"spectate-map\""),
             ("/public", "text/html", "id=\"viewer-mode-banner\""),
             ("/creator", "text/html", "id=\"creator\""),
             ("/static/app.js", "text/javascript", "export"),
+            ("/static/portal.css", "text/css", "portal-stage"),
+            ("/static/world-map.mjs", "text/javascript", "createWorldMap"),
+            (
+                "/static/god-controls.mjs",
+                "text/javascript",
+                "buildInterventionPayload",
+            ),
+            ("/static/god.js", "text/javascript", "/api/world/operator"),
+            (
+                "/static/spectator-view.mjs",
+                "text/javascript",
+                "dayPhaseInfo",
+            ),
+            (
+                "/static/spectate.js",
+                "text/javascript",
+                "/api/public/world",
+            ),
             (
                 "/static/island.js",
                 "text/javascript",
@@ -255,6 +299,9 @@ mod tests {
         for (name, html) in [
             ("index.html", OVERVIEW),
             ("people.html", PEOPLE),
+            ("island.html", ISLAND),
+            ("god.html", GOD),
+            ("spectate.html", SPECTATE),
             ("creator.html", CREATOR),
             ("not-found.html", NOT_FOUND),
         ] {
@@ -291,10 +338,13 @@ mod tests {
 pub fn export(to: &std::path::Path, backend: Backend) -> std::io::Result<usize> {
     use std::fs;
 
-    let pages: [(&str, &str); 4] = [
+    let pages: [(&str, &str); 7] = [
         ("index", OVERVIEW),
         ("people", PEOPLE),
         ("island", ISLAND),
+        ("god", GOD),
+        ("spectate", SPECTATE),
+        ("public", SPECTATE),
         ("creator", CREATOR),
     ];
 
@@ -335,26 +385,34 @@ mod export_tests {
     fn an_exported_dashboard_is_complete_and_knows_its_island() {
         let dir = tempfile::tempdir().unwrap();
         let written = export(dir.path(), Some("https://island.example".to_string())).unwrap();
-        // Four pages, three of them written twice so `/people` resolves
+        // Seven pages, six of them written twice so `/people` etc. resolve
         // whether the host wants a file or a directory, the not-found
         // page, every asset, and the generated config.
         assert_eq!(
             written,
-            4 + 3 + 1 + ASSETS.len() + 1,
+            7 + 6 + 1 + ASSETS.len() + 1,
             "wrote {written} files"
         );
 
         // Every file a page asks for has to be there, at the path it asks
         // for it by. A missing one is a dashboard that loads and does
         // nothing, which is the failure this export exists to avoid.
-        for page in ["index.html", "people.html", "island.html", "creator.html"] {
+        for page in [
+            "index.html",
+            "people.html",
+            "island.html",
+            "god.html",
+            "spectate.html",
+            "public.html",
+            "creator.html",
+        ] {
             let html = std::fs::read_to_string(dir.path().join(page)).unwrap();
             assert!(html.starts_with("<!doctype html>"), "{page}");
             for asset in ["/static/style.css", "/static/config.js"] {
                 assert!(html.contains(asset), "{page} does not load {asset}");
             }
         }
-        for name in ["people", "island", "creator"] {
+        for name in ["people", "island", "god", "spectate", "public", "creator"] {
             assert!(
                 dir.path().join(name).join("index.html").is_file(),
                 "a host that maps /{name} to a directory would 404"

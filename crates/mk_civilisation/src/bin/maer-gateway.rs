@@ -86,7 +86,11 @@ impl GatewayRateLimiter {
     fn check_at(&self, key: &str, now_ms: u64) -> Result<(), u64> {
         let mut map = self.buckets.lock().unwrap_or_else(|p| p.into_inner());
         if !map.contains_key(key) && map.len() >= 4096 {
-            if let Some(oldest) = map.keys().next().cloned() {
+            if let Some(oldest) = map
+                .iter()
+                .min_by_key(|(_, (_, last_ms))| *last_ms)
+                .map(|(k, _)| k.clone())
+            {
                 map.remove(&oldest);
             }
         }
@@ -428,20 +432,13 @@ async fn run() -> Result<(), String> {
                         Err(e) => error(e),
                     }
                 });
-            let viewer = warp::path::end().and(warp::get()).map(|| {
-                warp::reply::with_header(
-                    warp::reply::html(include_str!("../../static/world.html")),
-                    "Content-Security-Policy",
-                    "default-src 'self'; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
-                )
-            });
-            let viewer_script = warp::path!("world.mjs").and(warp::get()).map(|| {
-                warp::reply::with_header(
-                    include_str!("../../static/world.mjs"),
-                    "Content-Type",
-                    "text/javascript; charset=utf-8",
-                )
-            });
+            let viewer = warp::path::end().and(warp::get()).map(viewer_html_response);
+            let viewer_css = warp::path!("world.css")
+                .and(warp::get())
+                .map(viewer_css_response);
+            let viewer_script = warp::path!("world.mjs")
+                .and(warp::get())
+                .map(viewer_script_response);
             let limiter = GatewayRateLimiter::from_env();
             let v1_routes = map
                 .or(map_cell)
@@ -478,9 +475,20 @@ async fn run() -> Result<(), String> {
                         Err(err)
                     }
                 });
-            warp::serve(health.or(rate_limited_v1).or(viewer).or(viewer_script))
-                .run(([127, 0, 0, 1], port))
-                .await;
+            let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
+                .await
+                .map_err(|e| format!("failed to bind 127.0.0.1:{port}: {e}"))?;
+            warp::serve(
+                health
+                    .or(rate_limited_v1)
+                    .or(viewer)
+                    .or(viewer_css)
+                    .or(viewer_script),
+            )
+            .incoming(listener)
+            .graceful(shutdown_requested())
+            .run()
+            .await;
         }
         _ => return Err("invalid operation".into()),
     }
@@ -578,6 +586,138 @@ mod tests {
         assert!(buckets.contains_key("127.0.0.1"));
         assert!(buckets.contains_key("10.0.0.2"));
         assert!(buckets.contains_key("unknown-peer"));
+    }
+
+    #[test]
+    fn gateway_rate_limiter_evicts_stalest_timestamp_not_lexicographically_first() {
+        let limiter = GatewayRateLimiter::new(2, 60);
+        assert_eq!(limiter.check_at("aaa-newer", 500), Ok(()));
+        assert_eq!(limiter.check_at("zzz-oldest", 100), Ok(()));
+        for i in 0..4094 {
+            assert_eq!(
+                limiter.check_at(&format!("peer-{i:04}"), 200 + i as u64),
+                Ok(())
+            );
+        }
+        assert_eq!(limiter.check_at("trigger-eviction", 5000), Ok(()));
+        let buckets = limiter.buckets.lock().unwrap();
+        assert!(!buckets.contains_key("zzz-oldest"));
+        assert!(buckets.contains_key("aaa-newer"));
+    }
+
+    #[test]
+    fn viewer_responses_enforce_strict_csp_and_security_headers() {
+        let html = viewer_html_response();
+        assert_eq!(html.status(), StatusCode::OK);
+        let csp = html
+            .headers()
+            .get("Content-Security-Policy")
+            .and_then(|v| v.to_str().ok())
+            .unwrap();
+        assert!(
+            !csp.contains("unsafe-inline"),
+            "CSP must not allow unsafe-inline: {csp}"
+        );
+        assert_eq!(
+            html.headers()
+                .get("X-Content-Type-Options")
+                .and_then(|v| v.to_str().ok()),
+            Some("nosniff")
+        );
+        assert_eq!(
+            html.headers()
+                .get("X-Frame-Options")
+                .and_then(|v| v.to_str().ok()),
+            Some("DENY")
+        );
+
+        let css = viewer_css_response();
+        assert_eq!(css.status(), StatusCode::OK);
+        assert_eq!(
+            css.headers()
+                .get("Content-Type")
+                .and_then(|v| v.to_str().ok()),
+            Some("text/css; charset=utf-8")
+        );
+        assert_eq!(
+            css.headers()
+                .get("X-Content-Type-Options")
+                .and_then(|v| v.to_str().ok()),
+            Some("nosniff")
+        );
+
+        let js = viewer_script_response();
+        assert_eq!(js.status(), StatusCode::OK);
+        assert_eq!(
+            js.headers()
+                .get("X-Content-Type-Options")
+                .and_then(|v| v.to_str().ok()),
+            Some("nosniff")
+        );
+    }
+}
+
+fn viewer_static_response(content_type: &'static str, body: &'static str) -> warp::reply::Response {
+    warp::http::Response::builder()
+        .status(StatusCode::OK)
+        .header("Content-Type", content_type)
+        .header(
+            "Content-Security-Policy",
+            "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        )
+        .header("X-Content-Type-Options", "nosniff")
+        .header("X-Frame-Options", "DENY")
+        .header("Referrer-Policy", "no-referrer")
+        .header(
+            "Permissions-Policy",
+            "geolocation=(), camera=(), microphone=()",
+        )
+        .header("Cache-Control", "no-store")
+        .body(Bytes::from_static(body.as_bytes()))
+        .expect("validated static viewer response headers")
+        .into_response()
+}
+
+fn viewer_html_response() -> warp::reply::Response {
+    viewer_static_response(
+        "text/html; charset=utf-8",
+        include_str!("../../static/world.html"),
+    )
+}
+
+fn viewer_css_response() -> warp::reply::Response {
+    viewer_static_response(
+        "text/css; charset=utf-8",
+        include_str!("../../static/world.css"),
+    )
+}
+
+fn viewer_script_response() -> warp::reply::Response {
+    viewer_static_response(
+        "text/javascript; charset=utf-8",
+        include_str!("../../static/world.mjs"),
+    )
+}
+
+async fn shutdown_requested() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = term.recv() => {}
+                }
+            }
+            Err(_) => {
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
     }
 }
 

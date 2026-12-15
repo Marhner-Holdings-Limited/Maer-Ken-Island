@@ -9,7 +9,7 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use island::serve::auth::{
     validate_public_bind_auth, ModerationAction, ModerationError, PublicBindAuthError, ReadAuth,
@@ -1220,6 +1220,185 @@ async fn hybrid_world_http_routes_enforce_auth_and_queue_canonical_commands() {
     )
     .await;
     assert_eq!(settle_outcome["state"], "intervened", "{settle_outcome}");
+
+    handle.stop_and_wait();
+}
+
+#[tokio::test]
+async fn god_operator_endpoints_are_control_gated_and_public_spectator_never_leaks_accounts() {
+    let life = small_test_island();
+    let space = life
+        .placed
+        .layout
+        .spaces_outside_house()
+        .next()
+        .expect("outside space")
+        .id
+        .0;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (population, _) =
+        island::population::IslandHumanPopulation::open(dir.path(), [19u8; 32]).expect("open pop");
+    let pop = Arc::new(Mutex::new(population));
+    let handle = island::serve::sim::spawn(life, island::serve::sim::SimSpeed::Times(600));
+
+    let ctrl_secret = "god-ctrl-token-secret";
+    let read_secret = "public-read-token-secret";
+    let mut cfg = island::serve::server::ServeConfig::local(
+        island::serve::auth::ControlAuth::BearerToken(ctrl_secret.to_string()),
+    );
+    cfg.reads = ReadAuth::BearerToken(read_secret.to_string());
+    let filter = island::serve::server::routes_with_config(pop, Some(handle.clone()), cfg);
+
+    let ctrl_header = format!("Bearer {ctrl_secret}");
+    let read_header = format!("Bearer {read_secret}");
+
+    // 1. /spectate and /god pages are served as HTML with expected markers.
+    for (path, marker) in [
+        ("/spectate", "id=\"spectate-map\""),
+        ("/public", "id=\"viewer-mode-banner\""),
+        ("/god", "id=\"god-intervene-form\""),
+    ] {
+        let resp = warp::test::request()
+            .method("GET")
+            .path(path)
+            .reply(&filter)
+            .await;
+        assert_eq!(resp.status(), StatusCode::OK, "{path}");
+        let html = String::from_utf8_lossy(resp.body());
+        assert!(html.contains(marker), "{path} missing {marker}");
+    }
+
+    // 2. /api/world/operator rejects missing and read-only tokens (401), accepts control token (200).
+    let no_auth_op = warp::test::request()
+        .method("GET")
+        .path("/api/world/operator")
+        .reply(&filter)
+        .await;
+    assert_eq!(no_auth_op.status(), StatusCode::UNAUTHORIZED);
+
+    let read_only_op = warp::test::request()
+        .method("GET")
+        .path("/api/world/operator")
+        .header("authorization", read_header.as_str())
+        .reply(&filter)
+        .await;
+    assert_eq!(read_only_op.status(), StatusCode::UNAUTHORIZED);
+
+    // 3. Admit an external account and verify it appears in /api/world/operator,
+    //    while /api/public/world and /api/world never contain account_id.
+    let admit_body = serde_json::json!({
+        "account_id": "acct_god_console_canary",
+        "provider_kind": "external.llm-v1",
+        "fallback_policy": "SafeSurvival",
+        "minor_parent_placement": null,
+        "human": {
+            "name": "OperatorTestCitizen",
+            "biological_sex": "Female",
+            "birth_timestamp": "1998-04-01T00:00:00Z",
+            "age_years": 25.0,
+            "height_cm": 168.0,
+            "build": "Average",
+            "hair_color": "Black",
+            "eye_color": "Brown",
+            "skin_tone": "Medium",
+            "location": { "EstateSpace": space },
+            "birthplace_here": true,
+            "birth_latitude": -41.3,
+            "birth_longitude": 174.8
+        }
+    });
+    let admit_outcome = queue_and_poll_world_command(
+        &filter,
+        "/api/world/embodiments/admit",
+        ctrl_header.as_str(),
+        &admit_body,
+    )
+    .await;
+    assert_eq!(admit_outcome["state"], "created", "{admit_outcome}");
+
+    let op_resp = warp::test::request()
+        .method("GET")
+        .path("/api/world/operator")
+        .header("authorization", ctrl_header.as_str())
+        .reply(&filter)
+        .await;
+    assert_eq!(op_resp.status(), StatusCode::OK);
+    let op_json: serde_json::Value = serde_json::from_slice(op_resp.body()).expect("operator JSON");
+    assert_eq!(op_json["writes_mode"], "token");
+    assert_eq!(
+        op_json["embodiments"][0]["account_id"],
+        "acct_god_console_canary"
+    );
+
+    for public_path in ["/api/public/world", "/api/world"] {
+        let resp = warp::test::request()
+            .method("GET")
+            .path(public_path)
+            .header("authorization", read_header.as_str())
+            .reply(&filter)
+            .await;
+        assert_eq!(resp.status(), StatusCode::OK, "{public_path}");
+        let text = String::from_utf8_lossy(resp.body());
+        assert!(
+            !text.contains("acct_god_console_canary"),
+            "{public_path} leaked external account_id: {text}"
+        );
+    }
+
+    // 4. /api/world/fishery and /api/world/payroll reject read-only tokens and succeed for operator.
+    let fishery_unauth = post_world_json(
+        &filter,
+        "/api/world/fishery",
+        Some(read_header.as_str()),
+        &serde_json::json!({ "resilience": "Medium", "carrying_capacity_t": 4000.0 }),
+    )
+    .await;
+    assert_eq!(fishery_unauth.0, StatusCode::UNAUTHORIZED);
+
+    let fishery_invalid = post_world_json(
+        &filter,
+        "/api/world/fishery",
+        Some(ctrl_header.as_str()),
+        &serde_json::json!({ "resilience": "Medium", "carrying_capacity_t": -50.0 }),
+    )
+    .await;
+    assert_eq!(fishery_invalid.0, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let fishery_unknown_field = post_world_json(
+        &filter,
+        "/api/world/fishery",
+        Some(ctrl_header.as_str()),
+        &serde_json::json!({ "resilience": "Medium", "carrying_capacity_t": 4000.0, "extra": 1 }),
+    )
+    .await;
+    assert_eq!(fishery_unknown_field.0, StatusCode::BAD_REQUEST);
+
+    let fishery_outcome = queue_and_poll_world_command(
+        &filter,
+        "/api/world/fishery",
+        ctrl_header.as_str(),
+        &serde_json::json!({ "resilience": "Medium", "carrying_capacity_t": 4000.0 }),
+    )
+    .await;
+    assert_eq!(fishery_outcome["state"], "intervened", "{fishery_outcome}");
+
+    let payroll_unauth = post_world_json(
+        &filter,
+        "/api/world/payroll",
+        Some(read_header.as_str()),
+        &serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(payroll_unauth.0, StatusCode::UNAUTHORIZED);
+
+    let payroll_outcome = queue_and_poll_world_command(
+        &filter,
+        "/api/world/payroll",
+        ctrl_header.as_str(),
+        &serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(payroll_outcome["state"], "intervened", "{payroll_outcome}");
 
     handle.stop_and_wait();
 }

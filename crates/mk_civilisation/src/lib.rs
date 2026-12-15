@@ -289,8 +289,9 @@ impl World {
         let reward = job.reward;
         let balance = self.balance(&worker).ok_or(Error::Unknown)?;
         let balance = balance.checked_add(reward).ok_or(Error::Invalid)?;
+        let job = self.jobs.get_mut(id).ok_or(Error::Unknown)?;
+        job.settled = true;
         self.wallets.insert(worker.clone(), balance);
-        self.jobs.get_mut(id).expect("existing job").settled = true;
         self.journal.push(Entry {
             debit: Account::Escrow(id.into()),
             credit: Account::Citizen(worker),

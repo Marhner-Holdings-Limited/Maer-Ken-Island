@@ -1,0 +1,500 @@
+/* Shared styling layer for God's UI (/god) and Public Spectator UI (/spectate, /public).
+   Loaded after /static/style.css; strict CSP compliant (no external resources). */
+
+:root {
+  --god-accent: #c97a16;
+  --god-accent-soft: #fdf1dc;
+  --god-ink: #5d3604;
+  --god-border: #e5c38a;
+  --phase-dawn-bg: #fcead6;
+  --phase-dawn-ink: #7a3e08;
+  --phase-day-bg: #e1f1e7;
+  --phase-day-ink: #1b593a;
+  --phase-dusk-bg: #f4e2f7;
+  --phase-dusk-ink: #5c246b;
+  --phase-night-bg: #dde5f2;
+  --phase-night-ink: #1c3154;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --god-accent: #f0ab4b;
+    --god-accent-soft: #312412;
+    --god-ink: #ffd699;
+    --god-border: #6a4c1e;
+    --phase-dawn-bg: #3b2714;
+    --phase-dawn-ink: #f6c28b;
+    --phase-day-bg: #182e22;
+    --phase-day-ink: #8cd8ac;
+    --phase-dusk-bg: #311d38;
+    --phase-dusk-ink: #dfb4ed;
+    --phase-night-bg: #172236;
+    --phase-night-ink: #a8c4f0;
+  }
+}
+
+/* Wider workspace for observatory & spectator layouts */
+body.ui-portal .site-header .inner,
+body.ui-portal main,
+body.ui-portal .site-footer .inner {
+  max-width: 1380px;
+}
+
+.portal-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.16rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-sunk);
+  color: var(--ink-soft);
+}
+.ui-god .portal-kicker {
+  background: var(--god-accent-soft);
+  border-color: var(--god-border);
+  color: var(--god-ink);
+}
+
+/* --- Authority & Time Bar ------------------------------------------- */
+
+.authority-bar,
+.reality-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.85rem 1.1rem;
+  margin-bottom: 1rem;
+  box-shadow: var(--shadow);
+}
+
+.ui-god .authority-bar {
+  border-color: var(--god-border);
+}
+
+.authority-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.92rem;
+}
+
+.authority-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.authority-form input {
+  width: 240px;
+  padding: 0.35rem 0.55rem;
+}
+
+.reality-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 1rem;
+}
+
+.reality-clock {
+  font-family: var(--serif);
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.reality-meta {
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.reality-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.reality-actions button,
+.chip-btn {
+  font-size: 0.85rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: var(--radius-sm);
+}
+
+.reality-actions button.is-active,
+.chip-btn[aria-pressed="true"],
+.tab-btn[aria-selected="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.ui-god .reality-actions button.is-active,
+.ui-god .tab-btn[aria-selected="true"] {
+  background: var(--god-accent-soft);
+  border-color: var(--god-border);
+  color: var(--god-ink);
+}
+
+/* --- Status & Phase Pills ------------------------------------------- */
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.14rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 650;
+  border: 1px solid var(--line);
+  background: var(--bg-sunk);
+  color: var(--ink-soft);
+}
+.pill.is-live { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.pill.is-paused { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-ink); }
+.pill.is-danger { background: var(--err-bg); border-color: var(--err); color: var(--err); }
+.pill.is-dawn { background: var(--phase-dawn-bg); color: var(--phase-dawn-ink); border-color: transparent; }
+.pill.is-day { background: var(--phase-day-bg); color: var(--phase-day-ink); border-color: transparent; }
+.pill.is-dusk { background: var(--phase-dusk-bg); color: var(--phase-dusk-ink); border-color: transparent; }
+.pill.is-night { background: var(--phase-night-bg); color: var(--phase-night-ink); border-color: transparent; }
+
+/* --- 2-Column Stage Layout ------------------------------------------ */
+
+.portal-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
+  gap: 1.15rem;
+  align-items: start;
+  margin-bottom: 1.25rem;
+}
+
+@media (max-width: 1020px) {
+  .portal-stage {
+    grid-template-columns: 1fr;
+  }
+}
+
+.portal-stage .panel {
+  margin-bottom: 0;
+}
+
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1rem;
+  margin: 0.6rem 0 0;
+  font-size: 0.84rem;
+  color: var(--ink-soft);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  display: inline-block;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+}
+.legend-dot.is-native { background: #ffd34d; }
+.legend-dot.is-external { background: #4f93ff; }
+.legend-dot.is-structure { background: #e8663c; }
+.legend-dot.is-town { background: #25bdb3; transform: rotate(45deg); border-radius: 1px; }
+.legend-dot.is-estate { background: #ffffff; border-radius: 2px; }
+
+.cell-strip {
+  margin-top: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: var(--panel-raised);
+  border: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+.cell-strip p { margin: 0.2rem 0; }
+
+/* --- Tabs ----------------------------------------------------------- */
+
+.tab-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scroll-snap-type: inline proximity;
+  gap: 0.4rem;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.65rem;
+  margin-bottom: 0.95rem;
+}
+
+.tab-btn {
+  flex: none;
+  scroll-snap-align: start;
+  position: relative;
+  background: var(--panel-raised);
+  color: var(--ink-soft);
+  border: 1px solid var(--line);
+  padding: 0.38rem 0.85rem;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.tab-btn[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0.5rem -0.65rem;
+  border-block-end: 3px solid currentColor;
+}
+
+.tab-panel {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.tab-panel-body {
+  padding-top: 0.1rem;
+}
+
+/* --- Command Deck & Forms ------------------------------------------- */
+
+.compact-form {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.compact-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.65rem;
+}
+
+.compact-form label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.check-row {
+  display: flex !important;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 500 !important;
+}
+
+.check-row input[type="checkbox"] {
+  width: auto;
+}
+
+.danger-box {
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--err);
+  background: var(--err-bg);
+  color: var(--err);
+  font-size: 0.86rem;
+}
+
+.subpanel {
+  border-top: 1px solid var(--line);
+  margin-top: 1rem;
+  padding-top: 0.95rem;
+}
+
+.target-chip {
+  display: inline-block;
+  padding: 0.22rem 0.6rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunk);
+  border: 1px solid var(--line);
+  font-size: 0.83rem;
+  color: var(--ink);
+}
+
+/* --- Spectator Watchlist & Cards ------------------------------------ */
+
+.watchlist-controls {
+  display: grid;
+  gap: 0.55rem;
+  margin-bottom: 0.7rem;
+}
+
+.filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.watchlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+  max-height: 290px;
+  overflow-y: auto;
+}
+
+.watchlist button {
+  width: 100%;
+  text-align: left;
+  background: var(--panel-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.65rem;
+  color: var(--ink);
+  cursor: pointer;
+  display: grid;
+  gap: 0.15rem;
+}
+.watchlist button[aria-selected="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.watchlist-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 650;
+}
+
+.watchlist-meta {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.profile-card {
+  margin-top: 0.9rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line);
+}
+
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.55rem 0;
+}
+
+.detail-sections {
+  display: grid;
+  gap: 0.55rem;
+  margin-top: 0.65rem;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.detail-sections details {
+  background: var(--panel-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 0.45rem 0.65rem;
+}
+
+.detail-sections summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+/* --- Tables & Chronicle --------------------------------------------- */
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.chronicle-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.chronicle-item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.4rem 0.8rem;
+  padding: 0.5rem 0.7rem;
+  background: var(--panel-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: 0.9rem;
+}
+
+.chronicle-tick {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.vitals-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  margin-bottom: 1rem;
+}
+
+.vitals-grid .stat {
+  margin: 0;
+}
+
+/* --- Native Modal Confirmation Dialog ------------------------------- */
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(11, 16, 22, 0.55);
+}
+
+dialog[open].god-confirm-dialog {
+  max-width: 440px;
+  width: calc(100vw - 2rem);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--ink);
+  padding: 1.25rem 1.35rem;
+  box-shadow: var(--shadow);
+}
+
+.god-confirm-dialog h1 {
+  font-size: 1.2rem;
+  margin: 0 0 0.5rem;
+}
+
+.god-confirm-dialog p {
+  margin: 0 0 1rem;
+  color: var(--ink-soft);
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.55rem;
+}

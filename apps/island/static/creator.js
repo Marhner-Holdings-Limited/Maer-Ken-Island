@@ -15,6 +15,7 @@ import {
   rememberToken,
   reportOffline,
   storedToken,
+  syncViewerNavigation,
 } from "/static/app.js";
 
 const form = document.getElementById("creator");
@@ -250,6 +251,7 @@ async function setup() {
     writesEl.classList.toggle("is-error", status.writes_mode === "disabled");
     tokenFieldset.hidden = status.writes_mode !== "token";
     const readOnlyPublic = isReadOnlyPublicViewer(status, location.search);
+    syncViewerNavigation(readOnlyPublic);
     if (viewerModeBannerEl) viewerModeBannerEl.hidden = !readOnlyPublic;
     if (readOnlyPublic) {
       lockForm("Creating people is off in read-only public viewer mode.");

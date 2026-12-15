@@ -14,6 +14,7 @@ import {
   isReadOnlyPublicViewer,
   message,
   reportOffline,
+  syncViewerNavigation,
 } from "/static/app.js";
 import { createLivePersonInspector, createLatestRequest, createLiveRosterPoller, reconcileLiveRoster, loadPeopleRoster, preparePeopleRoster, personRecordPath, personRecordExport, validateConversationFeed, createConversationClockGuard } from "/static/people-selection.mjs";
 import { providerBadgeInfo, extractPersonLineage, buildLineageTree } from "/static/lineage-tree.mjs";
@@ -37,8 +38,11 @@ async function syncPublicViewerBanner() {
   let serverStatus = null;
   try {
     serverStatus = await getJson("/api/status");
-  } catch (_) {}
+  } catch (error) {
+    console.warn("Could not read /api/status for viewer banner:", error);
+  }
   const readOnlyPublic = isReadOnlyPublicViewer(serverStatus, location.search);
+  syncViewerNavigation(readOnlyPublic);
   if (viewerModeBannerEl) viewerModeBannerEl.hidden = !readOnlyPublic;
 }
 void syncPublicViewerBanner();

@@ -29,41 +29,53 @@ pub fn is_event_database_initialized() -> bool {
 /// Convenience function to log human birth
 pub fn log_human_born(tick: u64, human_id: &str, biological_sex: &str, generation: u32) {
     if let Some(db) = get_event_database() {
-        let _ = db.log_human_born(tick, human_id, biological_sex, generation);
+        if let Err(err) = db.log_human_born(tick, human_id, biological_sex, generation) {
+            tracing::warn!(tick, human_id, error = %err, "failed to log human birth event");
+        }
     }
 }
 
 /// Convenience function to log human death
 pub fn log_human_died(tick: u64, human_id: &str, age_years: u32, cause: Option<&str>) {
     if let Some(db) = get_event_database() {
-        let _ = db.log_human_died(tick, human_id, age_years, cause);
+        if let Err(err) = db.log_human_died(tick, human_id, age_years, cause) {
+            tracing::warn!(tick, human_id, error = %err, "failed to log human death event");
+        }
     }
 }
 
 /// Convenience function to log human reproduction
 pub fn log_human_reproduced(tick: u64, child_id: &str, parent_id_1: &str, parent_id_2: &str) {
     if let Some(db) = get_event_database() {
-        let _ = db.log_human_reproduced(tick, child_id, parent_id_1, parent_id_2);
+        if let Err(err) = db.log_human_reproduced(tick, child_id, parent_id_1, parent_id_2) {
+            tracing::warn!(tick, child_id, error = %err, "failed to log human reproduction event");
+        }
     }
 }
 
 /// Convenience function to log species creation
 pub fn log_species_created(tick: u64, species_id: u64, species_name: &str) {
     if let Some(db) = get_event_database() {
-        let _ = db.log_species_created(tick, species_id, species_name);
+        if let Err(err) = db.log_species_created(tick, species_id, species_name) {
+            tracing::warn!(tick, species_id, error = %err, "failed to log species creation event");
+        }
     }
 }
 
 /// Convenience function to log species extinction
 pub fn log_species_extinct(tick: u64, species_id: u64, species_name: &str, population: u64) {
     if let Some(db) = get_event_database() {
-        let _ = db.log_species_extinct(tick, species_id, species_name, population);
+        if let Err(err) = db.log_species_extinct(tick, species_id, species_name, population) {
+            tracing::warn!(tick, species_id, error = %err, "failed to log species extinction event");
+        }
     }
 }
 
 /// Convenience function to log species mutation
 pub fn log_species_mutated(tick: u64, species_id: u64, mutation_type: &str) {
     if let Some(db) = get_event_database() {
-        let _ = db.log_species_mutated(tick, species_id, mutation_type);
+        if let Err(err) = db.log_species_mutated(tick, species_id, mutation_type) {
+            tracing::warn!(tick, species_id, error = %err, "failed to log species mutation event");
+        }
     }
 }

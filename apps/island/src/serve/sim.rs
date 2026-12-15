@@ -428,7 +428,9 @@ impl SimHandle {
         let mut outcomes = self.locked_outcomes();
         outcomes.insert(id, outcome);
         while outcomes.len() > OUTCOMES_KEPT {
-            let oldest = *outcomes.keys().next().expect("not empty");
+            let Some(&oldest) = outcomes.keys().next() else {
+                break;
+            };
             outcomes.remove(&oldest);
         }
     }
@@ -1237,7 +1239,9 @@ fn record(outcomes: &Mutex<BTreeMap<u64, Outcome>>, id: u64, outcome: Outcome) {
     };
     outcomes.insert(id, outcome);
     while outcomes.len() > OUTCOMES_KEPT {
-        let oldest = *outcomes.keys().next().expect("not empty");
+        let Some(&oldest) = outcomes.keys().next() else {
+            break;
+        };
         outcomes.remove(&oldest);
     }
 }

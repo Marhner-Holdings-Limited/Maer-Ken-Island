@@ -8,3 +8,6 @@ description = "The wire schema the island backend speaks and every frontend read
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+[lints]
+workspace = true
