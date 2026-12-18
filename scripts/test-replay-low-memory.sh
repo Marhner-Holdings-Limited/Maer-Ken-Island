@@ -35,7 +35,7 @@ fi
 # Capture the actual exit status while preserving set -e semantics.
 # A timeout is an infrastructure failure, never replay verification.
 status=0
-timeout --signal=TERM --kill-after=15s "$test_timeout" cargo test --offline --locked -p mk_engine --lib replay -- --test-threads=1 || status=$?
+timeout --signal=TERM --kill-after=15s "$test_timeout" cargo test --offline --locked -p mk_engine --test island_replay -- --test-threads=1 || status=$?
 if (( status == 137 )); then
   printf 'Replay verification INCOMPLETE: Cargo or timeout was killed (exit 137). No replay/hash claim is valid.\n' >&2
 elif (( status == 124 )); then

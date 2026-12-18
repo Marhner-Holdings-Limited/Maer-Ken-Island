@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/cargo" <<'CARGO'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$*" == 'test --offline --locked -p mk_engine --lib replay -- --test-threads=1' ]]
+[[ "$*" == 'test --offline --locked -p mk_engine --test island_replay -- --test-threads=1' ]]
 [[ "$CARGO_BUILD_JOBS" == 1 && "$CARGO_INCREMENTAL" == 0 && "$CARGO_NET_OFFLINE" == true ]]
 [[ "${CARGO_PROFILE_DEV_DEBUG:-}" == "" ]]
 printf 'cargo contract passed\n'
@@ -42,7 +42,7 @@ done
 cat > "$tmp/cargo" <<'BOUNDARY_CARGO'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$*" == 'test --offline --locked -p mk_engine --lib replay -- --test-threads=1' ]]
+[[ "$*" == 'test --offline --locked -p mk_engine --test island_replay -- --test-threads=1' ]]
 printf 'boundary accepted\n'
 BOUNDARY_CARGO
 chmod +x "$tmp/cargo"
