@@ -54,8 +54,8 @@ missing=""
 for tool in Xvfb convert; do
     command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
 done
-[ -e /usr/share/vulkan/icd.d/lvp_icd.x86_64.json ] || [ -e /usr/share/vulkan/icd.d/lvp_icd.json ] \
-    || missing="$missing lavapipe(mesa-vulkan-drivers)"
+. "$(dirname "$0")/check-lavapipe.sh"
+has_lavapipe || missing="$missing lavapipe(mesa-vulkan-drivers)"
 
 if [ "${1:-}" = "--check-tools" ]; then
     if [ -n "$missing" ]; then
@@ -79,6 +79,7 @@ data=$(mktemp -d)
 cleanup() {
     [ -n "${APP:-}" ] && kill "$APP" 2>/dev/null || true
     [ -n "${XVFB:-}" ] && kill "$XVFB" 2>/dev/null || true
+    wait
     rm -rf "$data"
 }
 trap cleanup EXIT INT TERM
@@ -87,6 +88,8 @@ Xvfb "$DISPLAY_NUM" -screen 0 1600x1000x24 >"$data/xvfb.log" 2>&1 &
 XVFB=$!
 sleep 2
 
+# The estate assertion reads the INFO model count even on quiet runners.
+RUST_LOG=info \
 DISPLAY="$DISPLAY_NUM" "$UI" \
     --scenario "$root/fixtures/island/default_scenario.json" \
     --data-dir "$data/people" \

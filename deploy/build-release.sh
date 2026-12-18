@@ -44,6 +44,8 @@ echo "==> the scenario, its canon and the reference packs"
 # shipped copy with ISLAND_REFERENCE_DIR.
 mkdir -p "$dist/share/island/fixtures"
 cp -r fixtures/island fixtures/reference "$dist/share/island/fixtures/"
+# The service account can differ from the owner of the release checkout.
+chmod -R a+rX "$dist/share/island"
 
 echo "==> the dashboard, as files"
 # The island's address goes in a generated config.js rather than in the

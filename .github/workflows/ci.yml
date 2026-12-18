@@ -75,7 +75,8 @@ jobs:
     name: desktop application
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The cold release build alone took 51 minutes on a shared four-core runner.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned toolchain
@@ -356,14 +357,15 @@ jobs:
     name: slow tests (nightly)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # The industry replay and release build together exceeded two hours locally.
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned toolchain
         run: rustup show
       - uses: Swatinem/rust-cache@v2
       - name: Slow tests
-        run: cargo test --workspace --release -- --ignored slow_
+        run: cargo test --locked --workspace --release --no-fail-fast -- --ignored slow_
 
   # Behaviour-changing simulation PRs must prove the week and year reference packs.
   # The nightly job remains the full slow tier; this path-scoped gate prevents a

@@ -2,10 +2,10 @@
 #
 #   deploy/build-release.sh
 #   install -m 0755 dist/bin/island /usr/local/bin/
-#   cp -r dist/share/island /usr/local/share/
+#   cp -a dist/share/island /usr/local/share/
 #   useradd --system --home /var/lib/island island
 #   install -m 0644 deploy/island.service /etc/systemd/system/
-#   install -m 0600 deploy/island.env     /etc/island/island.env   # and fill it in
+#   install -D -m 0600 deploy/island.env     /etc/island/island.env   # and fill it in
 #   systemctl daemon-reload && systemctl enable --now island
 #
 # One process, one island, one simulation thread. Several frontends read

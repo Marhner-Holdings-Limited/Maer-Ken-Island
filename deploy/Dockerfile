@@ -1,7 +1,7 @@
 # The island's backend in a container.
 #
 #   docker build -f deploy/Dockerfile -t island .
-#   docker run --rm -p 8080:8080 \
+#   docker run --rm --stop-timeout 300 -p 127.0.0.1:8080:8080 \
 #     -e ISLAND_CONTROL_TOKEN=... -e ISLAND_READ_TOKEN=... \
 #     -e ISLAND_BEHIND_TLS_PROXY=1 \
 #     -v island-data:/var/lib/island island
@@ -24,7 +24,8 @@ COPY fixtures fixtures
 # in Bevy, and takes nine minutes to build for a window this image will
 # never open. Naming the package builds only what the backend needs, and
 # leaves the source tree the one the tests run against.
-RUN cargo build --release -p island --locked
+# Optional BuildKit trust bundle for networks with a private CA.
+RUN --mount=type=secret,id=ca,target=/etc/ssl/certs/ca-certificates.crt cargo build --release -p island --locked
 
 FROM debian:bookworm-20261005-slim
 # curl is for the healthcheck below and nothing else. A healthcheck that
@@ -43,6 +44,8 @@ COPY fixtures/island /usr/local/share/island/fixtures/island
 COPY fixtures/reference /usr/local/share/island/fixtures/reference
 ENV ISLAND_REFERENCE_DIR=/usr/local/share/island/fixtures/reference
 COPY docs/island/DEPLOYMENT.md /usr/share/doc/island/DEPLOYMENT.md
+# Source checkouts can have owner-only permissions. Keep inputs root-owned.
+RUN chmod -R a+rX /usr/local/share/island /usr/share/doc/island
 
 USER island
 WORKDIR /var/lib/island
@@ -66,4 +69,6 @@ ENTRYPOINT ["/bin/sh", "-c", "exec island serve \
   --scenario /usr/local/share/island/fixtures/island/default_scenario.json \
   --bind \"$ISLAND_BIND\" \
   --data-dir /var/lib/island/people \
-  --snapshot-dir /var/lib/island/snapshots"]
+  --snapshot-dir /var/lib/island/snapshots \
+  --autosave 30 --resume \
+  --log /var/lib/island/commands.jsonl"]
