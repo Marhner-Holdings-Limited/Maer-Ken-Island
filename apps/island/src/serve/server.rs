@@ -120,6 +120,7 @@ where
                         StatusCode::ACCEPTED,
                         &serde_json::json!({
                             "command": id,
+                            "queue": world.queue_id.to_string(),
                             "poll": format!("/api/world/commands/{id}"),
                         }),
                     ),
@@ -1660,6 +1661,7 @@ pub fn routes_with_config(
             json(StatusCode::OK, &body.unwrap_or_default())
         });
 
+    let queue = world.as_ref().map_or(0, |handle| handle.queue_id);
     let get_command = warp::path!("api" / "world" / "commands" / u64)
         .and(read())
         .and(with(world.clone()))
@@ -1680,7 +1682,8 @@ pub fn routes_with_config(
                     )] }),
                 ),
             },
-        });
+        })
+        .with(warp::reply::with::header("x-island-queue", queue.to_string()));
 
     // Anything under /api that matched no route is a client error worth
     // returning as JSON, so a script never has to parse an HTML page to find
@@ -2129,6 +2132,7 @@ pub fn routes_with_config(
                         "has_computer_bridge": world.has_computer_bridge(),
                         "writes_mode": auth.mode(),
                         "writes": auth.describe(),
+                        "scenario_digest": world.scenario_digest,
                         "embodiments": &*current.embodiments,
                         "deceased_ids": deceased_ids,
                     }),

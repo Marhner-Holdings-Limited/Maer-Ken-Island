@@ -2914,6 +2914,7 @@ dependencies = [
  "mk_island",
  "mk_island_api",
  "mk_island_client",
+ "rand 0.8.8",
  "rayon",
  "serde",
  "serde_json",
@@ -3239,6 +3240,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "ureq",
  "warp",
 ]
 

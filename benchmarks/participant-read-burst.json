@@ -1,0 +1,26 @@
+{
+  "paths": {
+    "rest": {
+      "completed": 60,
+      "p50_ms": 3.302,
+      "p95_ms": 7.679,
+      "max_ms": 15.969
+    },
+    "mcp": {
+      "completed": 60,
+      "p50_ms": 4.78,
+      "p95_ms": 10.031,
+      "max_ms": 14.684
+    },
+    "spectator": {
+      "completed": 60,
+      "p50_ms": 3.043,
+      "p95_ms": 7.354,
+      "max_ms": 13.024
+    }
+  },
+  "elapsed_seconds": 15.001,
+  "completed_per_second": 11.999,
+  "observed_tick_delta": 140,
+  "island_peak_kib": 543460
+}

@@ -532,12 +532,34 @@ pub struct AdmitExternalAccountRequest {
     pub human: IslandCreateHuman,
 }
 
+/// Participant transitions share the same bounded command history as work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LifecycleAction {
+    Disconnect,
+    Reconnect,
+    Revoke,
+}
+
 /// Lifecycle transition for an already-admitted external account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExternalAccountLifecycleCommand {
-    Disconnect { account_id: String },
-    Reconnect { account_id: String },
-    Revoke { account_id: String },
+    Disconnect {
+        account_id: String,
+    },
+    Reconnect {
+        account_id: String,
+    },
+    Revoke {
+        account_id: String,
+    },
+    // Append after the original variants to preserve historical replay encoding.
+    Participant {
+        account_id: String,
+        inhabitant_id: String,
+        admitted_tick: u64,
+        command_id: String,
+        action: LifecycleAction,
+    },
 }
 
 /// Structured intention submitted by an active connected external account.
@@ -898,10 +920,22 @@ impl IslandLife {
         &mut self,
         cmd: ExternalAccountLifecycleCommand,
     ) -> Result<EmbodimentLifecycleOutcome, EmbodimentError> {
-        let account_id = match &cmd {
-            ExternalAccountLifecycleCommand::Disconnect { account_id }
-            | ExternalAccountLifecycleCommand::Reconnect { account_id }
-            | ExternalAccountLifecycleCommand::Revoke { account_id } => account_id.clone(),
+        use ExternalAccountLifecycleCommand as Command;
+        let (account_id, action, participant) = match cmd {
+            Command::Disconnect { account_id } => (account_id, LifecycleAction::Disconnect, None),
+            Command::Reconnect { account_id } => (account_id, LifecycleAction::Reconnect, None),
+            Command::Revoke { account_id } => (account_id, LifecycleAction::Revoke, None),
+            Command::Participant {
+                account_id,
+                inhabitant_id,
+                admitted_tick,
+                command_id,
+                action,
+            } => (
+                account_id,
+                action,
+                Some((inhabitant_id, admitted_tick, command_id)),
+            ),
         };
         if !valid_identifier(&account_id, MAX_IDENTIFIER_LEN) {
             return Err(EmbodimentError::InvalidField(
@@ -915,8 +949,29 @@ impl IslandLife {
             .get_mut(&account_id)
             .ok_or_else(|| EmbodimentError::UnknownAccount(account_id.clone()))?;
 
-        match cmd {
-            ExternalAccountLifecycleCommand::Disconnect { .. } => match binding.state {
+        if let Some((actor, tick, id)) = &participant {
+            if binding.inhabitant_id != *actor || binding.admitted_tick != *tick {
+                return Err(EmbodimentError::InvalidField(
+                    "stale participant admission".into(),
+                ));
+            }
+            if !valid_identifier(id, MAX_IDENTIFIER_LEN) {
+                return Err(EmbodimentError::InvalidField(
+                    "invalid lifecycle command_id".into(),
+                ));
+            }
+            if binding.recent_command_ids.contains(id) {
+                return Err(EmbodimentError::DuplicateCommandId {
+                    account_id,
+                    command_id: id.clone(),
+                });
+            }
+            if matches!(binding.state, EmbodimentState::Revoked { .. }) {
+                return Err(EmbodimentError::AccountRevoked(account_id));
+            }
+        }
+        match action {
+            LifecycleAction::Disconnect => match binding.state {
                 EmbodimentState::ActiveConnected | EmbodimentState::ActiveDisconnected => {
                     binding.state = EmbodimentState::ActiveDisconnected;
                     binding.pending_intention = None;
@@ -930,7 +985,7 @@ impl IslandLife {
                     ));
                 }
             },
-            ExternalAccountLifecycleCommand::Reconnect { .. } => match binding.state {
+            LifecycleAction::Reconnect => match binding.state {
                 EmbodimentState::ActiveConnected | EmbodimentState::ActiveDisconnected => {
                     let alive = self
                         .humans
@@ -953,7 +1008,7 @@ impl IslandLife {
                     ));
                 }
             },
-            ExternalAccountLifecycleCommand::Revoke { .. } => match binding.state {
+            LifecycleAction::Revoke => match binding.state {
                 EmbodimentState::ActiveConnected
                 | EmbodimentState::ActiveDisconnected
                 | EmbodimentState::Revoked { .. } => {
@@ -972,11 +1027,16 @@ impl IslandLife {
             },
         }
 
-        Ok(EmbodimentLifecycleOutcome {
+        let outcome = EmbodimentLifecycleOutcome {
             account_id,
             inhabitant_id: binding.inhabitant_id.clone(),
             state: binding.state,
-        })
+        };
+        if let Some((_, _, id)) = participant {
+            self.embodiments
+                .record_external_command_id(&outcome.account_id, id);
+        }
+        Ok(outcome)
     }
 
     pub fn submit_external_intention(

@@ -328,6 +328,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build dist/
         run: deploy/build-release.sh
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exercise two participants against the regional backend and MCP
+        run: |
+          cargo build --locked -p mk_civilisation
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r sdk/python/requirements-mcp.txt
+          .venv/bin/python scripts/test-participant-island.py
       - name: It starts and serves an island from the installed copy
         run: |
           set -eu

@@ -1,5 +1,54 @@
 # Handoff
 
+## Feature roadmap work from b66fe5f
+
+Objective: address [the audited roadmap](docs/ROADMAP_AUDIT.md) in the existing work
+checkout. The baseline audit is preserved with remediation notes.
+Implemented the first participant integration slice in mk_civilisation and the
+Python SDK/MCP client. Operator procedure and limitations are in
+[REGIONAL_PARTICIPANTS.md](docs/agent-world/REGIONAL_PARTICIPANTS.md).
+The initial HTTP test failed with 404. Now 56 gateway package tests, 25 Python
+tests, focused Clippy, formatting, repository contracts and the live two-client
+integration test passed locally. The installed-backend CI job now runs that test.
+
+Added queue-scoped receipts to the island and gateway. A missing SDK method
+initially failed the live test. The new SDK and MCP checks now pass against
+the rebuilt release backend, including cross-account denial. The island package
+passed 129 tests with three slow timing tests ignored. See the
+[concurrent read benchmark](benchmarks/README.md) for the 180-read burst
+and shared peer throttling limit.
+
+Gateway revocation now reaches the regional scheduler. The offline drill
+first reproduced active control after gateway restart. After the fix, both
+offline self-service revocation followed by restart and live operator revocation
+passed with both inhabitants alive. The 56 gateway tests, focused Clippy,
+formatting and repository checks passed again.
+
+A delayed MCP disconnect previously undid a later reconnect. Participant
+lifecycle commands now check the admission and share the engine's bounded
+1,024-ID window. The rebuilt release island passed the wrong-scenario,
+gateway restore, duplicate ID and changed-action tests. All seven embodiment
+tests passed, including snapshot retry denial and deterministic replay.
+Clippy passed for all targets in mk_engine, island and mk_civilisation.
+Use the replay scenario digest from the operator endpoint for any new
+gateway database. See the migration warning in the participant guide.
+
+The optional island replay flag `--provenance-json` observes applied results
+during bounded replay. A missing harvest actor was reproduced and the new
+export passed mixed-work attribution and digest checks. The release CLI
+also passed the two-client drill, secret redaction and over-budget rejection.
+Focused action, recovery and embodiment tests passed (17 tests). The broad
+suite began before this export was added. Its 1,615 tests passed with
+34 ignored. The island documentation build failed on a stale engine library.
+After rebuilding both packages, both documentation targets compiled and
+all 11 portal and replay budget tests passed. The full suite was not repeated
+on the final export changes.
+
+Remaining work includes coordinated
+backup across both processes, mixed long-run
+measurements, resource-to-building evidence, capacity, accessibility, and the other
+open criteria in the audit. Do not expose the gateway publicly.
+
 ## Production readiness validation on work (baseline 4020107)
 
 Started clean and matched origin/main. No external deployment. The installed

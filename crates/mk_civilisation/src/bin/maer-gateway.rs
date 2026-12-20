@@ -1,5 +1,7 @@
 //! Loopback-only closed-alpha HTTP gateway. Admission and revocation are local
 //! operator commands, never public API operations.
+#[path = "gateway/participant.rs"]
+mod participant;
 use mk_civilisation::{AgentAction, Error, Position, Store, StoreError};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -178,7 +180,7 @@ async fn main() {
 async fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().collect();
     if args.len() < 5 {
-        return Err("usage: maer-gateway DB TREASURY STARTER serve PORT | provision OWNER AGENT | rotate AGENT | revoke AGENT | reconcile RECONCILIATION_ID [SCENARIO_DIGEST] | reconciliation-status".into());
+        return Err("usage: maer-gateway DB TREASURY STARTER serve PORT | issue-participant ACCOUNT INHABITANT | bind-existing ACCOUNT INHABITANT | provision OWNER AGENT | rotate AGENT | revoke AGENT | reconcile RECONCILIATION_ID [SCENARIO_DIGEST] | reconciliation-status".into());
     }
     let treasury = args[2].parse().map_err(|_| "invalid treasury")?;
     let starter = args[3].parse().map_err(|_| "invalid starter")?;
@@ -187,6 +189,22 @@ async fn run() -> Result<(), String> {
         return Err("world has no canonical terrain binding; run maer-terrain-overlay with the trusted island export before serving".into());
     }
     match (args[4].as_str(), args.len()) {
+        ("bind-existing", 7) => {
+            let mut binding = participant::live_binding(&args[5], &args[6])
+                .map_err(|_| "cannot verify live regional binding")?;
+            binding.starter_grant_issued = true;
+            store
+                .bind_embodiment(&binding)
+                .map_err(|e| format!("{e:?}"))?;
+        }
+        ("issue-participant", 7) => {
+            let binding = participant::live_binding(&args[5], &args[6])
+                .map_err(|_| "cannot verify live regional binding")?;
+            let token = store
+                .issue_participant(&binding)
+                .map_err(|e| format!("{e:?}"))?;
+            println!("{token}");
+        }
         ("provision", 7) => {
             let token = store
                 .provision(&args[5], &args[6])
@@ -266,6 +284,8 @@ async fn run() -> Result<(), String> {
                         .expect("validated terrain response headers")
                 });
             let state = Arc::new(Mutex::new(store));
+            let revocations = state.clone();
+            let participant = participant::routes(state.clone());
             let db = warp::any().map(move || state.clone());
             let map_cell = warp::path!("v1" / "map" / "cell")
                 .and(warp::get())
@@ -286,11 +306,18 @@ async fn run() -> Result<(), String> {
                 .and(warp::path::end())
                 .and(warp::get())
                 .map(|| respond(StatusCode::OK, json!({"status":"ok","mode":"closed-alpha"})));
+            let regional = env::var_os("MAER_ISLAND_PORT").is_some();
             let me = warp::path!("v1" / "me")
                 .and(warp::get())
                 .and(auth)
                 .and(db.clone())
-                .map(|header: Option<String>, db: Arc<Mutex<Store>>| {
+                .map(move |header: Option<String>, db: Arc<Mutex<Store>>| {
+                    if regional {
+                        return match bearer(&header).and_then(|token| db.lock().map_err(|_| StoreError::Corrupt)?.participant_binding(token)) {
+                            Ok(binding) => respond(StatusCode::OK, json!({"agent":binding.account_id,"inhabitant_id":binding.inhabitant_id})),
+                            Err(e) => error(e),
+                        };
+                    }
                     let result = (|| {
                         let token = bearer(&header)?;
                         let mut store = db.lock().map_err(|_| StoreError::Corrupt)?;
@@ -363,7 +390,10 @@ async fn run() -> Result<(), String> {
                 .and(warp::body::json::<Request>())
                 .and(db.clone())
                 .map(
-                    |header: Option<String>, request: Request, db: Arc<Mutex<Store>>| {
+                    move |header: Option<String>, request: Request, db: Arc<Mutex<Store>>| {
+                        if regional {
+                            return error(StoreError::Domain(Error::Forbidden));
+                        }
                         let result = (|| {
                             let token = bearer(&header)?;
                             let mut store = db.lock().map_err(|_| StoreError::Corrupt)?;
@@ -446,6 +476,7 @@ async fn run() -> Result<(), String> {
                 .or(me_revoke)
                 .or(me_audit)
                 .or(me)
+                .or(participant)
                 .or(actions)
                 .or(operator_reconcile)
                 .or(operator_reconciliation_status);
@@ -478,6 +509,7 @@ async fn run() -> Result<(), String> {
             let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
                 .await
                 .map_err(|e| format!("failed to bind 127.0.0.1:{port}: {e}"))?;
+            participant::monitor_revocations(revocations);
             warp::serve(
                 health
                     .or(rate_limited_v1)

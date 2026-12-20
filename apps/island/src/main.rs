@@ -20,7 +20,7 @@ island serve   --frontend-only --backend <url> [--bind 0.0.0.0:3000]
 island export  --to <dir> [--backend <url>]
 island run     (--scenario <path> | --snapshot <path>) [--steps <n>] [--dt <seconds>]
                [--save <path>] [--save-root <dir>]
-island replay  --scenario <path> --log <path> [--until <tick>] [--tick-budget <n>]
+island replay  --scenario <path> --log <path> [--until <tick>] [--tick-budget <n>] [--provenance-json]
 island inspect --snapshot <path> [--scenario <path>]
 island survey-resources (--scenario <path> | --snapshot <path>) --to <new-json-file>
 
@@ -90,6 +90,7 @@ replay   a recorded run, printing the digest it reaches. It should be the
          digest the original run printed.
   --scenario PATH  the scenario the log was recorded against
   --log PATH       the log to replay
+  --provenance-json  write verified command history as JSON to stdout
   --until TICK     stop at this tick (default: the log's last command)
   --tick-budget N  maximum replay ticks (default 700000); explicitly increase
                    for longer histories
@@ -218,6 +219,7 @@ fn headless_replay(args: &[String]) {
             "--tick-budget",
             mk_engine::regional::replay::MAX_REPLAY_TICKS,
         ),
+        args.iter().any(|arg| arg == "--provenance-json"),
     ));
 }
 

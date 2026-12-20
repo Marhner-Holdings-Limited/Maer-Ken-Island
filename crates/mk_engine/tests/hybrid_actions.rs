@@ -1080,6 +1080,29 @@ fn mixed_provider_timed_actions_replay_snapshot_and_native_digest_invariance() {
     }
     assert_eq!(live.state_digest(), restored.state_digest());
 
+    let (verified, audit) = mk_engine::regional::provenance::replay_with_provenance(
+        canon(),
+        scenario(),
+        live.replay_log(),
+        live.tick,
+        &["acct-replay"],
+    )
+    .unwrap();
+    assert_eq!(verified.state_digest(), live.state_digest());
+    assert_eq!(audit.len(), live.replay_log().entries().len());
+    let actor = &live
+        .embodiments
+        .binding_by_account("acct-replay")
+        .unwrap()
+        .inhabitant_id;
+    let harvest = audit
+        .iter()
+        .find(|entry| entry.command_id.as_deref() == Some("cmd-ext-harvest"))
+        .unwrap();
+    assert_eq!(harvest.inhabitant_id.as_ref(), Some(actor));
+    assert!(harvest.outcome.contains("duration"));
+    let bytes = mk_engine::regional::provenance::serialize_provenance_bounded(&audit).unwrap();
+    assert!(!String::from_utf8(bytes).unwrap().contains("acct-replay"));
     let replayed = replay_island(canon(), scenario(), live.replay_log(), live.tick)
         .expect("replay mixed timed actions");
     assert_eq!(replayed.state_digest(), live.state_digest());

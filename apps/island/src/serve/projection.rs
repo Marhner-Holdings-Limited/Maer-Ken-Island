@@ -269,6 +269,11 @@ fn describe(command: &mk_engine::regional::commands::IslandCommand) -> String {
         IslandCommand::ExternalAccountLifecycle(cmd) => {
             use mk_engine::regional::embodiment::ExternalAccountLifecycleCommand;
             match cmd {
+                ExternalAccountLifecycleCommand::Participant {
+                    account_id, action, ..
+                } => {
+                    format!("participant {account_id} lifecycle action {action:?}")
+                }
                 ExternalAccountLifecycleCommand::Disconnect { account_id } => {
                     format!("disconnected external account {account_id}")
                 }

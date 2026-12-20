@@ -36,3 +36,35 @@ measurement before trusting a single figure. Peak memory is the stable column.
 | `island_snapshot.md` | snapshot size and time (see the compression note in `island_population.md`) |
 | `phase2_physical.md` | the island physics alone |
 | `humans_population.md` | the human runtime alone |
+
+## Concurrent participant and spectator reads
+
+On Linux, use the SDK environment from the installed-backend CI job and run
+
+```bash
+cargo build --locked --release -p island --bin island
+cargo build --locked -p mk_civilisation
+python scripts/test-participant-island.py --benchmark
+```
+
+The optional benchmark runs after the credential restore drill. It starts an MCP
+stdio client for Bob, uses Alice's rotated credential for REST and reads the
+public island view with a separate spectator credential. Each path schedules
+60 reads at 250 ms intervals over 15 seconds. Latencies include transport and
+decoding. The report uses nearest-rank percentiles, checks each identity and
+spectator redaction, requires advancing simulation time and aborts on any failed
+read. Peak memory is the island process high-water mark since startup. Use
+`island_bench` for tick timing and snapshot size.
+
+This measures a short loopback burst. The gateway defaults to 120 requests
+per IP with two tokens replenished per second across both participant clients.
+In a preliminary run, adding the account isolation drill immediately after the
+burst triggered a shared-IP 429 on Bob's command. The final procedure measures
+the burst on the restored gateway after testing per-account throttling on the
+original gateway. Do not extrapolate to sustained traffic, command throughput,
+TLS latency or maximum population.
+
+[Recorded local run](participant-read-burst.json) on the four-CPU cloud
+workspace with a release island, debug gateway and default scenario at 600x.
+The test completed 180 reads in 15.001 seconds as the spectator clock advanced
+140 ticks. Other Rust tests were building concurrently.

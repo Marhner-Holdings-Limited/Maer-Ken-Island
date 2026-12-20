@@ -186,3 +186,21 @@ fn gateway_http_rate_limits_rotating_invalid_bearer_tokens_by_ip() {
     assert_eq!(http_request(port, "GET", "/v1/me", Some(&token)).0, 429);
     assert_eq!(http_request(port, "GET", "/health", None).0, 200);
 }
+
+#[test]
+fn participant_routes_require_a_live_bound_credential() {
+    let (_dir, token, port, _guard) = spawn_gateway(None);
+    for path in [
+        "/v1/society",
+        "/v1/timed-actions",
+        "/v1/social",
+        "/v1/embodiment/lifecycle",
+    ] {
+        assert_eq!(http_request(port, "POST", path, None).0, 401, "{path}");
+        assert_eq!(
+            http_request(port, "POST", path, Some(&token)).0,
+            403,
+            "{path}"
+        );
+    }
+}
