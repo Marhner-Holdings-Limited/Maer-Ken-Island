@@ -15,8 +15,11 @@ a coordinated restore, or the full product gate. Baseline counts below are histo
 The release island and debug gateway also passed signed outcome polling through
 REST and MCP. Another participant could not use the same receipt. VALD-02 now
 has a [three-client burst measurement](../benchmarks/participant-read-burst.json)
-with [method and limits](../benchmarks/README.md). Sustained capacity and
-concurrent command traffic remain open.
+with [method and limits](../benchmarks/README.md). The [mixed traffic run](../benchmarks/participant-mixed-traffic.json)
+completed 270 reads and 30 applied transfers in 178 seconds on loopback.
+The three read paths each stayed under 9 ms at p95. Transfer latency includes
+the half-second receipt poll. Capacity at higher population or concurrency,
+with TLS, or on the intended host remains unverified.
 
 PORT-02 and PORT-06 now have a real outage drill. With the island link down,
 self-service revocation denied the token immediately. Restarting the gateway
@@ -46,6 +49,36 @@ scenario digest on the control-only operator route. The release integration
 test rejected issuance with a different digest and verified the field was
 absent from the public projection. This check cannot distinguish separate
 worlds started from the same scenario.
+
+The three-generation validation passed on commit `43a6690` in a
+release-profile run and now runs in the standard engine test suite. It checks mixed parentage, native offspring, harvest,
+inheritance, ledger conservation and snapshot restore. It accelerates pregnancy,
+adulthood and mortality, so natural population and resource trends remain open.
+
+The two-client drill stops participant intake and saves the island before
+copying both the snapshot and the credential database. It confirmed
+both account-to-inhabitant bindings, rotated credential validity, rejection of
+old credentials and duplicate lifecycle IDs, and subsequent revocation. A
+30-second shutdown timeout killed the first save before it finished. The passing
+run used a 180-second limit. The planned backup covers the two primary stores
+and uses the existing human record directory.
+
+The release drill also killed both processes after credential revocation, then
+resumed the previous island snapshot against the newer credential database.
+Both tokens remained invalid and the gateway reconciled both restored island
+bindings to Revoked. Recovery of world changes after the checkpoint remains
+open.
+
+The spectator watchlist now uses native buttons and preserves the focused
+inhabitant across refreshes. A local Chromium run confirmed that the skip link
+moves focus to the main landmark and that Space selects a resident after
+refresh. The web suite passed all 92 tests. Screen reader and full WCAG
+verification remain open.
+
+The economy, town and hybrid industry suites passed on this checkout.
+The two year-length ledger fixtures cover conservation and distributions,
+and the town fixture covers staffing and housing. The annual run through
+the full simulation with all these systems active remains open.
 
 ## Baseline findings
 

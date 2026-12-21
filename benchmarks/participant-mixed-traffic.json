@@ -1,0 +1,36 @@
+{
+  "paths": {
+    "rest_read": {
+      "completed": 90,
+      "p50_ms": 2.295,
+      "p95_ms": 4.904,
+      "max_ms": 8.137
+    },
+    "mcp_read": {
+      "completed": 90,
+      "p50_ms": 3.43,
+      "p95_ms": 8.129,
+      "max_ms": 20.177
+    },
+    "spectator_read": {
+      "completed": 90,
+      "p50_ms": 1.857,
+      "p95_ms": 3.302,
+      "max_ms": 17.788
+    },
+    "rest_transfer": {
+      "completed": 15,
+      "p50_ms": 506.919,
+      "p95_ms": 511.482,
+      "max_ms": 511.482
+    },
+    "mcp_transfer": {
+      "completed": 15,
+      "p50_ms": 508.706,
+      "p95_ms": 514.366,
+      "max_ms": 514.366
+    }
+  },
+  "elapsed_seconds": 178.006,
+  "observed_tick_delta": 354
+}

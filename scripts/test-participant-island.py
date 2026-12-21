@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import socket
 import sqlite3
 import struct
@@ -33,9 +34,11 @@ def free_port():
 
 
 def stop(process):
+    if process.poll() is not None:
+        return
     process.terminate()
     try:
-        process.wait(timeout=30)
+        process.wait(timeout=180)
     except subprocess.TimeoutExpired:
         process.kill()
         process.wait()
@@ -50,7 +53,7 @@ def serve(stack, args, port, **env):
             raise RuntimeError(f"{args[0]} exited during startup")
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=1):
-                return f"http://127.0.0.1:{port}", process.pid
+                return f"http://127.0.0.1:{port}", process
         except OSError:
             time.sleep(.25)
     raise TimeoutError("server startup")
@@ -128,16 +131,104 @@ async def measure(api, alice, bob_file, bob_id, spectator, island_pid):
                 observed_tick_delta=ticks[-1]-ticks[0], island_peak_kib=peak)
 
 
+async def measure_mixed(api, alice, bob_file, ids, spectator, operator):
+    """Run reads and paired canonical transfers under the default peer budget."""
+    params = StdioServerParameters(
+        command=sys.executable, args=["-B", str(ROOT / "sdk/python/maer_mcp.py")],
+        env={"MAER_GATEWAY_ORIGIN": api, "MAER_TOKEN_FILE": str(bob_file),
+             "MAER_CLOSED_ALPHA": "1"},
+    )
+    ticks = []
+    payments = [asyncio.Event() for _ in range(15)]
+
+    async def scheduled(count, interval, call, prerequisites=None):
+        delays = []
+        for i in range(count):
+            await asyncio.sleep(max(0, start + i * interval - time.monotonic()))
+            if prerequisites is not None:
+                await prerequisites[i].wait()
+            before = time.monotonic()
+            await call(i)
+            delays.append((time.monotonic() - before) * 1000)
+        delays.sort()
+        return {"completed": count, "p50_ms": round(delays[(count - 1) // 2], 3),
+                "p95_ms": round(delays[(95 * count + 99) // 100 - 1], 3),
+                "max_ms": round(delays[-1], 3)}
+
+    async with asyncio.timeout(210), stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as client:
+            await client.initialize()
+
+            async def mcp(tool, fields):
+                reply = await client.call_tool(tool, fields)
+                assert not reply.is_error, f"MCP {tool} failed"
+                return reply.structured_content
+
+            async def alice_read(_):
+                assert (await asyncio.to_thread(alice.me))["inhabitant_id"] == ids["alice"]
+
+            async def bob_read(_):
+                assert (await mcp("maer_me", {}))["inhabitant_id"] == ids["bob"]
+
+            async def public_read(_):
+                projection = await asyncio.to_thread(spectator.public_world)
+                assert projection["read_only"] and "account_id" not in json.dumps(projection)
+                ticks.append(projection["clock"]["tick"])
+
+            async def applied(receipt, check):
+                for _ in range(4):
+                    await asyncio.sleep(.5)
+                    state = (await check())["state"]
+                    if state != "queued":
+                        if state != "intervened":
+                            outcome = await asyncio.to_thread(
+                                operator.command_outcome, receipt["command"])
+                            raise AssertionError(f"{receipt['command_id']}: {outcome}")
+
+                        return
+                raise TimeoutError("mixed traffic command did not apply")
+
+            async def rest_transfer(i):
+                receipt = await asyncio.to_thread(
+                    alice.society_action, f"load-pay-{i}", "transfer_money",
+                    to_inhabitant_id=ids["bob"], cents=1, memo="capacity drill")
+                await applied(receipt, lambda: asyncio.to_thread(
+                    alice.participant_outcome, receipt["command"], receipt["receipt"]))
+                payments[i].set()
+
+            async def mcp_transfer(i):
+                receipt = await mcp("maer_society_action", {
+                    "command_id": f"load-return-{i}", "action": "transfer_money",
+                    "fields": {"to_inhabitant_id": ids["alice"], "cents": 1,
+                               "memo": "capacity drill"},
+                })
+                await applied(receipt, lambda: mcp("maer_outcome", {
+                    "command": receipt["command"], "receipt": receipt["receipt"]}))
+
+            start = time.monotonic()
+            names = ("rest_read", "mcp_read", "spectator_read", "rest_transfer", "mcp_transfer")
+            results = await asyncio.gather(
+                scheduled(90, 2, alice_read), scheduled(90, 2, bob_read),
+                scheduled(90, 2, public_read), scheduled(15, 12, rest_transfer),
+                scheduled(15, 12, mcp_transfer, payments),
+            )
+            elapsed = time.monotonic() - start
+    assert ticks == sorted(ticks) and ticks[-1] > ticks[0]
+    return {"paths": dict(zip(names, results)), "elapsed_seconds": round(elapsed, 3),
+            "observed_tick_delta": ticks[-1] - ticks[0]}
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         root = Path(tmp)
         control = secrets.token_hex(32)
         read_token = secrets.token_hex(32)
         port = free_port()
-        origin, pid = serve(stack, [ROOT / "target/release/island", "serve", "--scenario",
+        world = stack.enter_context(ExitStack())
+        origin, island_process = serve(world, [ROOT / "target/release/island", "serve", "--scenario",
             SCENARIO, "--speed", "600", "--bind", f"127.0.0.1:{port}",
             "--data-dir", root / "people", "--snapshot-dir", root / "snapshots",
-            "--log", root / "events"], port, ISLAND_CONTROL_TOKEN=control,
+            "--log", root / "events", "--autosave", "60"], port, ISLAND_CONTROL_TOKEN=control,
             ISLAND_READ_TOKEN=read_token)
         operator = IslandWorldClient(origin, control)
         request = Request(origin + "/api/elevation.bin", headers={"Authorization": "Bearer " + control})
@@ -265,12 +356,27 @@ def main():
             raise AssertionError("account burst was never limited")
         applied(bob, bob.embodiment_lifecycle("still-active", "disconnect"))
 
-        # Copy a consistent database while the gateway remains live. Take
-        # the first gateway offline before enabling the restored one.
+        # Stop intake and finish the island checkpoint, then copy both stores
+        # while neither original service can write.
+        participants.close()
+        world.close()
+        snapshot = root / "snapshots/latest.mks"
+        assert snapshot.is_file(), "island shutdown did not save a checkpoint"
+        restored_snapshots = root / "restored-snapshots"
+        restored_snapshots.mkdir()
+        shutil.copyfile(snapshot, restored_snapshots / snapshot.name)
         backup = root / "restored.sqlite"
         with closing(sqlite3.connect(db[0])) as source, closing(sqlite3.connect(backup)) as dest:
             source.backup(dest)
-        participants.close()
+        speed = "120" if sys.argv[1:] == ["--benchmark-mixed"] else "600"
+        origin, island_process = serve(stack, [ROOT / "target/release/island", "serve", "--scenario",
+            SCENARIO, "--resume", "--speed", speed, "--bind", f"127.0.0.1:{port}",
+            "--data-dir", root / "people", "--snapshot-dir", restored_snapshots,
+            "--log", root / "events-restored", "--autosave", "60"], port,
+            ISLAND_CONTROL_TOKEN=control, ISLAND_READ_TOKEN=read_token)
+        operator = IslandWorldClient(origin, control)
+        recovered = operator._request("/api/world/operator")
+        assert {b["account_id"]: b["inhabitant_id"] for b in recovered["embodiments"]} == ids
         restore_port = free_port()
         recovery = stack.enter_context(ExitStack())
         restored, _ = serve(recovery, [gateway[0], backup, *db[1:], "serve", str(restore_port)],
@@ -296,8 +402,13 @@ def main():
                     if b["account_id"] == "bob")["state"] == "ActiveConnected"
         if sys.argv[1:] == ["--benchmark"]:
             report = asyncio.run(measure(restored, Client(restored, rotated), token_file, ids["bob"],
-                                         IslandWorldClient(origin, read_token), pid))
+                                         IslandWorldClient(origin, read_token), island_process.pid))
             print(json.dumps(report, indent=2), flush=True)
+        if sys.argv[1:] == ["--benchmark-mixed"]:
+            report = asyncio.run(measure_mixed(
+                restored, Client(restored, rotated), token_file, ids,
+                IslandWorldClient(origin, read_token), operator))
+            print("Mixed traffic results " + json.dumps(report), flush=True)
         # Simulate a broken gateway-to-island link without stopping the world.
         recovery.close()
         with ExitStack() as offline, socket.socket() as unreachable:
@@ -314,7 +425,7 @@ def main():
             else:
                 raise AssertionError("offline revocation failed")
         restart_port = free_port()
-        restarted, _ = serve(stack, [gateway[0], backup, *db[1:], "serve", str(restart_port)],
+        restarted, gateway_process = serve(stack, [gateway[0], backup, *db[1:], "serve", str(restart_port)],
                              restart_port, **config)
         restored_bob = Client(restarted, tokens["bob"])
         try:
@@ -356,6 +467,38 @@ def main():
             assert not bindings[name]["has_pending_intention"]
             assert [p["alive"] for p in people if p["agent_id"] == actor] == [True]
         print("Self-service and operator revocation passed, both inhabitants alive")
+
+        # Kill both running services and restore the earlier island checkpoint
+        # against the newer, durable revoked-credential database.
+        for process in (gateway_process, island_process):
+            process.kill()
+        for process in (gateway_process, island_process):
+            process.wait(timeout=30)
+        origin, _ = serve(stack, [ROOT / "target/release/island", "serve", "--scenario",
+            SCENARIO, "--resume", "--speed", "600", "--bind", f"127.0.0.1:{port}",
+            "--data-dir", root / "people", "--snapshot-dir", restored_snapshots], port,
+            ISLAND_CONTROL_TOKEN=control, ISLAND_READ_TOKEN=read_token)
+        operator = IslandWorldClient(origin, control)
+        crash_port = free_port()
+        crash_api, _ = serve(stack, [gateway[0], backup, *db[1:], "serve", str(crash_port)],
+                             crash_port, **config)
+        for token in (rotated, tokens["bob"]):
+            try:
+                Client(crash_api, token).me()
+            except GatewayError as err:
+                assert err.status == 401
+            else:
+                raise AssertionError("revoked credential survived crash restore")
+        for _ in range(60):
+            projection = operator._request("/api/world/operator")
+            states = {b["account_id"]: b for b in projection["embodiments"]}
+            if all(states[name]["state"] == "Revoked" for name in ids):
+                assert all(states[name]["inhabitant_id"] == actor for name, actor in ids.items())
+                break
+            time.sleep(.5)
+        else:
+            raise AssertionError("crash restore revived island control")
+        print("Abrupt restart restored revoked control state")
         replay = [ROOT / "target/release/island", "replay", "--scenario", SCENARIO,
                   "--log", root / "events", "--provenance-json"]
         over_budget = subprocess.run([*replay, "--until", "2", "--tick-budget", "1"],

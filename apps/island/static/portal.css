@@ -365,7 +365,7 @@ body.ui-portal .site-footer .inner {
   display: grid;
   gap: 0.15rem;
 }
-.watchlist button[aria-selected="true"] {
+.watchlist button[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--accent-soft);
 }

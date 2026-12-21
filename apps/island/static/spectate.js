@@ -183,6 +183,9 @@ mapFollowBtn.addEventListener("click", () => {
 
 function renderWatchlist() {
   if (!currentWorld?.people) return;
+  const active = document.activeElement;
+  const focusedId = watchlistEl.contains(active) ? active.dataset.inhabitantId : undefined;
+  let replacement;
   const filtered = filterPublicPeople(currentWorld.people, {
     query: searchEl.value,
     provider: providerFilter,
@@ -190,15 +193,17 @@ function renderWatchlist() {
   });
   if (!filtered.length) {
     watchlistEl.replaceChildren(el("li", "No matching inhabitants.", { class: "hint" }));
+    if (focusedId !== undefined) searchEl.focus();
     return;
   }
   const items = filtered.map((person) => {
     const badge = providerBadgeInfo(person);
     const btn = el("button", null, {
       type: "button",
-      role: "option",
-      "aria-selected": String(person.agent_id === selectedAgentId),
+      "aria-pressed": String(person.agent_id === selectedAgentId),
     });
+    btn.dataset.inhabitantId = person.agent_id;
+    if (person.agent_id === focusedId) replacement = btn;
     const top = el("span", null, { class: "watchlist-top" });
     top.append(
       el("span", person.agent_id),
@@ -217,6 +222,7 @@ function renderWatchlist() {
     return li;
   });
   watchlistEl.replaceChildren(...items);
+  if (focusedId !== undefined) (replacement ?? searchEl).focus({ preventScroll: true });
 }
 
 function renderPublicProfile(person, detail) {

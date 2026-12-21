@@ -68,3 +68,23 @@ TLS latency or maximum population.
 workspace with a release island, debug gateway and default scenario at 600x.
 The test completed 180 reads in 15.001 seconds as the spectator clock advanced
 140 ticks. Other Rust tests were building concurrently.
+
+## Sustained mixed traffic
+
+Use the same build and SDK setup, then run the drill with `--benchmark-mixed`.
+For roughly three minutes, it schedules a read every two seconds on each of
+REST, MCP and the spectator view while the simulation runs at 120×. Each
+twelve-second round sends a one-cent REST transfer and then returns it through
+MCP after the first transfer settles. The client checks each transfer's
+canonical outcome. Transfer latency includes polling at half-second intervals.
+The run uses default gateway peer limits and fails on rejected requests,
+unapplied transfers or a stalled spectator clock.
+
+The measurement describes this workload on loopback with two participants.
+It leaves maximum throughput, larger populations and TLS latency unmeasured.
+
+The [recorded run](participant-mixed-traffic.json) completed 270 reads and
+30 applied transfers in 178.006 seconds. The release island and debug gateway
+ran together on the four-CPU workspace. Read p95 ranged from 3.302 ms for the
+spectator projection to 8.129 ms for MCP. Transfer p95 was below 515 ms
+on both paths, including the receipt polling interval.

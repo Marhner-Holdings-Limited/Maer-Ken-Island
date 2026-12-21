@@ -101,7 +101,7 @@ test("spectate.html and spectate.js contain zero mutation controls, operator lin
 
   assert.match(html, /<a class="skip-link" href="#main">/);
   assert.match(html, /<nav class="site-nav" aria-label="Main">/);
-  assert.match(html, /<main id="main">/);
+  assert.match(html, /<main id="main" tabindex="-1">/);
   assert.match(html, /id="viewer-mode-banner"[^>]*role="status"/);
   assert.doesNotMatch(html, /\sstyle=/i);
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)/i);

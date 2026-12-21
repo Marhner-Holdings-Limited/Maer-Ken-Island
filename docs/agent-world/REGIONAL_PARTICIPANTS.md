@@ -59,6 +59,21 @@ rechecks terminal revocations even after successful delivery. Restoring an
 older credential database can lose revocations or revive a rotated token.
 Keep participant traffic closed until credential history has been reconciled.
 
+## Back up after a planned shutdown
+
+Stop the gateway to close participant intake and stop sending operator commands.
+Gracefully stop the island and confirm it finished writing `latest.mks`. With
+both services stopped, copy the snapshot, the matching scenario and canon, the
+command log, any human records and their storage key, and the gateway database.
+Use SQLite's backup API for the database so the copy includes committed changes
+that may still be in the write-ahead log. Keep the backup private.
+
+Restore to separate paths and check the island's account bindings before
+starting the gateway. Check recent credential rotations and revocations before
+reopening participant access. During rollback to an older island snapshot,
+keep the newer gateway database where possible, so current credential
+revocations can be applied to restored bindings.
+
 ## Verify an offline session
 
 Preserve the matching scenario, canon and command log. On an operator machine

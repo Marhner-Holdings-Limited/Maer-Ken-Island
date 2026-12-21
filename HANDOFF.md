@@ -44,10 +44,25 @@ After rebuilding both packages, both documentation targets compiled and
 all 11 portal and replay budget tests passed. The full suite was not repeated
 on the final export changes.
 
-Remaining work includes coordinated
-backup across both processes, mixed long-run
-measurements, resource-to-building evidence, capacity, accessibility, and the other
-open criteria in the audit. Do not expose the gateway publicly.
+The accelerated three-generation case now runs with the standard engine tests.
+Both lifecycle cases passed, as did the separate industry, town and disaster
+recovery tests. Natural population and integrated annual trends remain open.
+
+The participant drill uses a planned shutdown to copy the island snapshot and
+gateway database, then restores both copies. A second recovery kills both
+processes and checks that durable credential revocations apply again after
+island rollback. Human records use the original path during the drill.
+Recovery of later world commands and a separate restore of the human record
+store remain open.
+
+The spectator skip link and watchlist focus were checked in Chromium across a
+live refresh. The 92 web tests and ten portal security tests passed. Screen
+reader verification remains open.
+
+The three-minute mixed traffic trial completed 270 REST, MCP and spectator
+reads and 30 applied transfers at default gateway limits. The workload returns
+each payment only after it settles. Earlier simultaneous returns failed when
+the receiving account had a zero balance. Maximum capacity remains open.
 
 ## Production readiness validation on work (baseline 4020107)
 
