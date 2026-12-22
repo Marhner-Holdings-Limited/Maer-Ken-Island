@@ -24,8 +24,13 @@ use mk_engine::world_integration::WorldState;
 /// at 1.0175; correcting that invalid physical state intentionally changes the
 /// default world's deterministic hash chain. Exact-head CI measured the new
 /// ten-step hash below after all other fast tests passed.
+/// Re-pinned (2026-12-22) when the engine stopped using the system's maths
+/// library (`mk_core::portable_math`), owner-approved. With that module
+/// switched off, the same commit still gives the previous hash
+/// 66d0b56023d72ff7079eb74499820dbfd31a0f44ecbddbd69e493fa320e0bdfe;
+/// the new one is the same with glibc's FMA and AVX2 paths on and off.
 /// Future changes must still explain any divergence from the new baseline.
-const EXPECTED: &str = "66d0b56023d72ff7079eb74499820dbfd31a0f44ecbddbd69e493fa320e0bdfe";
+const EXPECTED: &str = "441cd55f93209395f44b91672d959d9ced30fd1baa05538052e13bb4d8914ece";
 
 #[test]
 fn ten_planetary_steps_hash_after_island_reconciliation() {

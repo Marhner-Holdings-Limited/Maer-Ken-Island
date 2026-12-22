@@ -27,6 +27,9 @@ It is the same with glibc's FMA and AVX2 paths on and off, which previously
 gave two values. All printed week figures are unchanged and the year-weather
 test passed. The week took 175 s against 147 s before, run side by side.
 
+The planetary ten-step hash moved for the same reason, from `66d0b560…` to
+`441cd55f…`. With the module switched off, the same commit gives the old hash.
+
 Digests, and full replays of logs recorded before this change, do not match
 earlier ones. Old saves load and carry on. Stop cleanly before upgrading, so
 no logged command is left to replay under the new maths. Deep-time caches are
@@ -321,10 +324,10 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`61ffaa6a559b5a8f503b7b6c707ca5f8cf634be9eebec64a1af6652706c2478a`) pins one simulated week. Any change to what the founders or their world do
+  (`62ecd2b8b67281c96dde5f1456c2692d93cfda195c681fbbaabb79229691c009`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
-- **The planetary topology pin** (`e4ece246…73e2`, `tests/topology_hash_baseline.rs`) must not move
+- **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move
   because of island work. Shared ocean and climate code is shared with the planet; that is why
   D25 needs an owner decision.
 - **Sources.** Never type a real-world value from memory. Fetch the source, transcribe it into the

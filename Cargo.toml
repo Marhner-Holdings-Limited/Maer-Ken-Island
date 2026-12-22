@@ -61,6 +61,10 @@ opt-level = 2
 [profile.dev.package.mk_core]
 opt-level = 2
 
+# Every `exp`, `sin` and `pow` the engine calls (`mk_core::portable_math`).
+[profile.dev.package.libm]
+opt-level = 2
+
 # And what the island tests spend their time in besides the engine:
 # serializing, hashing and compressing whole islands (serde, serde_json,
 # bincode, blake3, flate2) and drawing from keyed streams. At opt-level 0

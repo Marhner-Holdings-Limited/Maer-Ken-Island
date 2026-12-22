@@ -102,6 +102,6 @@ Every number the model uses that describes the real world lives in a cited pack,
 | Pin | Where | Current value |
 |---|---|---|
 | The founders' week | `crates/mk_engine/tests/island_life_acceptance.rs` `WEEK_DIGEST` | `62ecd2b8b67281c96dde5f1456c2692d93cfda195c681fbbaabb79229691c009` (verified by the release week reference-pack test on 4020107) |
-| The planetary topology | `crates/mk_engine/tests/topology_hash_baseline.rs` | `e4ece246…73e2` (moved only by starter-shed data: the R1b jerrycans) |
+| The planetary topology | `crates/mk_engine/tests/topology_hash_baseline.rs` | `441cd55f…14ece` (last moved 2026-12-22 by the engine's own maths functions; history in the test) |
 
 `WORKING_PRACTICES.md` says how and when to re-pin.
