@@ -164,9 +164,17 @@ maths functions.
 `/api/health` answers 200 with `"status": "degraded"` when the island runs but
 its last save or command log write failed (`"save"` or `"command_log"` is
 `"failing"`). Free the disk or fix the permissions **before** restarting: what
-was not written exists only in that process. The log is capped at 64 MiB and
-is rewritten whole for each batch of commands, so a long busy run ends here
-too. Nothing rotates it yet.
+was not written exists only in that process. The next command after that
+writes everything still missing.
+
+**How big the log gets.** Each accepted command adds one line, and nothing
+before it is rewritten. There is no size at which recording stops: the limits
+are the disk and the memory of the server, which also holds the history. Do not
+rotate or trim the file while the server runs; it would be written again whole.
+The dashboard's timeline shows the latest 1,000 commands and says how many there
+are. A log from before this format is read as it is and converted by the first
+new command. Older versions cannot read the new format, so keep a copy of the
+log with the save before upgrading.
 
 ## The web dashboard, somewhere else
 

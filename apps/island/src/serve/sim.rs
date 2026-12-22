@@ -20,6 +20,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
+use mk_engine::regional::command_journal::CommandJournal;
 use mk_engine::regional::commands::{Applied, CommandError, ControlCommand};
 use mk_engine::regional::create_human::{CreateHumanError, CreatedIslander};
 use mk_engine::regional::interventions::{IslandApplied, IslandDirective};
@@ -537,7 +538,7 @@ pub fn spawn(life: IslandLife, speed: SimSpeed) -> SimHandle {
 /// Start an island running, writing its replay log to `log` as commands
 /// land.
 ///
-/// Written on each command rather than at the end: a log that only existed
+/// Added to on each command rather than written at the end: a log that only existed
 /// in memory would be lost by the thing a log is for, which is a run that
 /// stopped unexpectedly.
 pub fn spawn_logging(life: IslandLife, speed: SimSpeed, log: Option<PathBuf>) -> SimHandle {
@@ -652,7 +653,7 @@ pub fn spawn_persisting(
                 views,
                 inbox,
                 outcomes,
-                log,
+                log: log.map(CommandJournal::new),
                 log_error,
                 save_error,
                 snapshots,
@@ -701,7 +702,7 @@ struct Loop {
     views: Views,
     inbox: Receiver<Queued>,
     outcomes: Arc<Mutex<BTreeMap<u64, Outcome>>>,
-    log: Option<PathBuf>,
+    log: Option<CommandJournal>,
     /// Shared with the handle, so a failed write reaches the dashboard
     /// rather than only stderr.
     log_error: Arc<Mutex<Option<String>>>,
@@ -806,18 +807,18 @@ fn run(mut it: Loop) {
         };
         let stepping = !pacing.paused || pacing.steps_owed > 0;
         if applied_anything {
-            if let Some(path) = &it.log {
+            if let Some(journal) = &mut it.log {
                 // A failure here loses the record, not the world: carry on,
                 // as the folders do — but say so somewhere a person will
                 // look. The island keeps running and the timeline keeps
                 // serving from memory, so without this the page shows
                 // commands that are not on disk and gives no sign.
-                let outcome = match it.life.replay_log().save(path) {
+                let outcome = match journal.write(it.life.replay_log()) {
                     Ok(()) => None,
                     Err(e) => {
                         let said = format!(
                             "the replay log could not be written to {}: {e}",
-                            path.display()
+                            journal.path().display()
                         );
                         eprintln!("{said}");
                         Some(said)
@@ -843,6 +844,7 @@ fn run(mut it: Loop) {
             it.views.economy = IslandProjection::economy_now(&it.life);
             it.views.economy_at_tick = it.life.tick;
             it.views.timeline = IslandProjection::timeline_now(&it.life);
+            it.views.timeline_total = it.life.replay_log().entries().len();
             // The cached digest describes the island before these
             // commands, at the same tick, so it is no longer the island's
             // now. Said rather than recomputed: a full state digest is
@@ -1480,6 +1482,26 @@ mod tests {
         std::fs::write(&log, "not a log").unwrap();
         let refused = crate::run::recover_log(&mut fresh, &log, 1).unwrap_err();
         assert!(refused.contains("move that file"), "{refused}");
+    }
+
+    /// The record keeps everything; the page is sent the newest of it.
+    #[test]
+    fn a_long_history_is_kept_whole_and_shown_in_part() {
+        use crate::serve::projection::{TIMELINE_SHOWN, TIMELINE_SHOWN_BYTES};
+        let mut life = island();
+        let more = 5;
+        for _ in 0..TIMELINE_SHOWN + more {
+            life.apply_command(payment()).unwrap();
+        }
+        let shown = IslandProjection::timeline_now(&life);
+        assert_eq!(shown.len(), TIMELINE_SHOWN);
+        assert_eq!(shown[0].sequence, more as u64, "the oldest are left out");
+        assert_eq!(
+            shown.last().unwrap().sequence,
+            (TIMELINE_SHOWN + more - 1) as u64
+        );
+        assert_eq!(Views::of(&life).timeline_total, TIMELINE_SHOWN + more);
+        assert!(shown.iter().map(|e| e.what.len()).sum::<usize>() <= TIMELINE_SHOWN_BYTES);
     }
 
     /// A save that fails must not look like a healthy server.

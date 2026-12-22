@@ -7,6 +7,7 @@ pub mod agent_construction;
 pub mod boundary;
 pub mod choice;
 pub mod climate;
+pub mod command_journal;
 pub mod commands;
 pub mod create_human;
 pub mod deep_time;

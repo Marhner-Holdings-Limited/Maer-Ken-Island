@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -23,6 +23,7 @@ use mk_core::canon::CanonLocked;
 use mk_island::IslandScenario;
 use serde::{Deserialize, Serialize};
 
+use super::command_journal::{JournalHeader, JOURNAL_VERSION};
 use super::commands::{Applied, CommandError, ControlCommand, IslandCommand};
 use super::life::{IslandLife, IslandLifeError};
 
@@ -30,8 +31,10 @@ use super::life::{IslandLife, IslandLifeError};
 /// than guessed at, for the same reason a snapshot is.
 pub const REPLAY_LOG_VERSION: u32 = 1;
 
-/// Replay files are bounded so an imported or corrupted log cannot consume
-/// unbounded memory or disk while it is loaded or saved.
+/// The largest single JSON value a log may hold: a whole log saved as one
+/// document, or one line of a command journal. An imported or corrupted file
+/// cannot make the reader take more than this in one go. A journal as a whole
+/// has no limit, because one that filled up would stop recording commands.
 pub const MAX_REPLAY_LOG_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Default replay horizon in human ticks. The canonical local orbital year
@@ -44,7 +47,7 @@ pub const MAX_REPLAY_TICKS: u64 = 700_000;
 ///
 /// The bounded suffix search handles concurrent saves in one process and fails
 /// closed if stale files occupy every candidate.
-fn create_replay_temp(path: &Path) -> std::io::Result<(PathBuf, File)> {
+pub(super) fn create_replay_temp(path: &Path) -> std::io::Result<(PathBuf, File)> {
     const MAX_ATTEMPTS: u32 = 32;
     let process_id = std::process::id();
 
@@ -67,6 +70,29 @@ fn create_replay_temp(path: &Path) -> std::io::Result<(PathBuf, File)> {
         std::io::ErrorKind::AlreadyExists,
         "could not allocate a unique replay temporary file",
     ))
+}
+
+/// Put a finished temporary file on the disk and then in `path`'s place.
+pub(super) fn publish_replay_temp(
+    temp: &Path,
+    file: &File,
+    path: &Path,
+) -> Result<(), IslandReplayError> {
+    if let Err(error) = file.sync_all().and_then(|()| std::fs::rename(temp, path)) {
+        std::fs::remove_file(temp).ok();
+        return Err(IslandReplayError::Io(path.display().to_string(), error));
+    }
+    // A power cut can undo a rename whose directory was never flushed.
+    // Not every filesystem allows this, and the log is whole either
+    // way, so as for a snapshot a refusal is not a failure.
+    let parent = match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    };
+    if let Ok(dir) = File::open(parent) {
+        dir.sync_all().ok();
+    }
+    Ok(())
 }
 
 struct LimitedWriter<'a, W> {
@@ -126,6 +152,9 @@ pub struct IslandReplayLog {
     /// Serde leaves the skipped index empty; the first append rebuilds it once.
     #[serde(skip)]
     sequence_index_ready: bool,
+    /// The journal this was read from stopped part way through a line.
+    #[serde(skip)]
+    ended_mid_write: bool,
 }
 
 /// A same-tick command sequence cannot advance beyond the largest stored value.
@@ -143,7 +172,7 @@ impl std::error::Error for ReplaySequenceExhausted {}
 
 /// Replay scenario digests are 32 bytes expressed as canonical lowercase hex.
 /// Refuse malformed metadata before publishing a file or accepting imported state.
-fn validate_scenario_digest(digest: &str) -> Result<(), IslandReplayError> {
+pub(super) fn validate_scenario_digest(digest: &str) -> Result<(), IslandReplayError> {
     if digest.len() == 64
         && digest
             .bytes()
@@ -175,6 +204,7 @@ impl IslandReplayLog {
             entries,
             sequence_max_by_tick: BTreeMap::new(),
             sequence_index_ready: false,
+            ended_mid_write: false,
         };
         log.rebuild_sequence_index();
         log
@@ -184,6 +214,13 @@ impl IslandReplayLog {
     /// the per-tick sequence index.
     pub fn entries(&self) -> &[IslandReplayEntry] {
         &self.entries
+    }
+
+    /// Whether the file this was loaded from ended part way through a
+    /// command, which was left out. A crash during a write does that, and
+    /// nobody had been told that command was accepted.
+    pub fn ended_mid_write(&self) -> bool {
+        self.ended_mid_write
     }
 
     fn rebuild_sequence_index(&mut self) {
@@ -238,7 +275,8 @@ impl IslandReplayLog {
         Ok(())
     }
 
-    /// Read a log from a regular file, refusing inputs larger than the offline budget.
+    /// Read a command journal, or a log saved as one document, from a regular
+    /// file. No single JSON value may exceed [`MAX_REPLAY_LOG_BYTES`].
     pub fn load(path: &Path) -> Result<Self, IslandReplayError> {
         // Reject symlinks before opening. On Unix O_NOFOLLOW below also closes
         // the replacement race between checking the path and opening it.
@@ -253,13 +291,6 @@ impl IslandReplayLog {
                 ),
             ));
         }
-        if metadata.len() > MAX_REPLAY_LOG_BYTES {
-            return Err(IslandReplayError::TooLarge {
-                path: path.display().to_string(),
-                limit_bytes: MAX_REPLAY_LOG_BYTES,
-            });
-        }
-
         let mut options = OpenOptions::new();
         options.read(true);
         #[cfg(unix)]
@@ -282,24 +313,61 @@ impl IslandReplayLog {
                 ),
             ));
         }
+        let mut reader = BufReader::new(file);
         let mut bytes = Vec::new();
-        file.take(MAX_REPLAY_LOG_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|e| IslandReplayError::Io(path.display().to_string(), e))?;
-        if bytes.len() as u64 > MAX_REPLAY_LOG_BYTES {
-            return Err(IslandReplayError::TooLarge {
-                path: path.display().to_string(),
-                limit_bytes: MAX_REPLAY_LOG_BYTES,
-            });
-        }
-
-        let mut log: Self = serde_json::from_slice(&bytes)
-            .map_err(|e| IslandReplayError::NotALog(path.display().to_string(), e.to_string()))?;
-        if log.version != REPLAY_LOG_VERSION {
-            return Err(IslandReplayError::Version(log.version));
-        }
+        read_bounded(&mut reader, path, &mut bytes, true)?;
+        let mut log = match serde_json::from_slice::<JournalHeader>(&bytes) {
+            Ok(header) => {
+                if header.journal != JOURNAL_VERSION {
+                    return Err(IslandReplayError::Version(header.journal));
+                }
+                Self::read_journal(reader, path, header.scenario_digest)?
+            }
+            Err(_) => {
+                read_bounded(&mut reader, path, &mut bytes, false)?;
+                let log: Self = serde_json::from_slice(&bytes).map_err(|e| {
+                    IslandReplayError::NotALog(path.display().to_string(), e.to_string())
+                })?;
+                if log.version != REPLAY_LOG_VERSION {
+                    return Err(IslandReplayError::Version(log.version));
+                }
+                log
+            }
+        };
         validate_scenario_digest(&log.scenario_digest)?;
         log.rebuild_sequence_index();
+        Ok(log)
+    }
+
+    /// The entries after a journal's header.
+    fn read_journal(
+        mut reader: impl BufRead,
+        path: &Path,
+        scenario_digest: String,
+    ) -> Result<Self, IslandReplayError> {
+        let mut log = Self::new(scenario_digest);
+        let mut bytes = Vec::new();
+        for number in 2_u64.. {
+            bytes.clear();
+            read_bounded(&mut reader, path, &mut bytes, true)?;
+            if bytes.is_empty() {
+                break;
+            }
+            match serde_json::from_slice(&bytes) {
+                Ok(entry) => log.entries.push(entry),
+                // Only the last line can lack its newline.
+                Err(_) if bytes.last() != Some(&b'\n') => {
+                    log.ended_mid_write = true;
+                    break;
+                }
+                Err(e) => {
+                    return Err(IslandReplayError::NotALog(
+                        path.display().to_string(),
+                        format!("line {number}: {e}"),
+                    ))
+                }
+            }
+        }
         Ok(log)
     }
 
@@ -338,28 +406,33 @@ impl IslandReplayLog {
             ));
         }
 
-        if let Err(error) = file.sync_all() {
-            drop(file);
-            std::fs::remove_file(&temp).ok();
-            return Err(IslandReplayError::Io(path.display().to_string(), error));
-        }
-        drop(file);
-        if let Err(error) = std::fs::rename(&temp, path) {
-            std::fs::remove_file(&temp).ok();
-            return Err(IslandReplayError::Io(path.display().to_string(), error));
-        }
-        // A power cut can undo a rename whose directory was never flushed.
-        // Not every filesystem allows this, and the log is whole either
-        // way, so as for a snapshot a refusal is not a failure.
-        let parent = match path.parent() {
-            Some(dir) if !dir.as_os_str().is_empty() => dir,
-            _ => Path::new("."),
-        };
-        if let Ok(dir) = File::open(parent) {
-            dir.sync_all().ok();
-        }
-        Ok(())
+        publish_replay_temp(&temp, &file, path)
     }
+}
+
+/// Add the next line, or everything left, to `bytes`, refusing to hold more
+/// than [`MAX_REPLAY_LOG_BYTES`].
+fn read_bounded(
+    reader: &mut impl BufRead,
+    path: &Path,
+    bytes: &mut Vec<u8>,
+    one_line: bool,
+) -> Result<(), IslandReplayError> {
+    let room = (MAX_REPLAY_LOG_BYTES + 1).saturating_sub(bytes.len() as u64);
+    let mut limited = reader.take(room);
+    if one_line {
+        limited.read_until(b'\n', bytes)
+    } else {
+        limited.read_to_end(bytes)
+    }
+    .map_err(|e| IslandReplayError::Io(path.display().to_string(), e))?;
+    if bytes.len() as u64 > MAX_REPLAY_LOG_BYTES {
+        return Err(IslandReplayError::TooLarge {
+            path: path.display().to_string(),
+            limit_bytes: MAX_REPLAY_LOG_BYTES,
+        });
+    }
+    Ok(())
 }
 
 /// Why a replay did not happen, or did not finish.

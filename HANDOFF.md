@@ -15,6 +15,23 @@ Verified: engine recovery, replay, snapshot and embodiment suites; the whole
 the live two-participant drill, which kills the island and gets three logged
 commands back.
 
+## Command log without a size limit — 2026-12-22
+
+The backend rewrote its whole command log for every batch and stopped
+recording at 64 MiB, after which a crash lost every newer command.
+`regional::command_journal` now adds one line for each command. The 64 MiB
+limit still applies to any single JSON value the reader accepts. Old logs load
+and are converted by the first new command. A line cut short by a crash is
+dropped and reported; damage elsewhere is refused by line number.
+
+`/api/timeline` and the provenance view send the latest 1,000 entries with a
+`total`, because clients refuse replies past 16 MiB.
+
+Evidence: `island_command_journal` (8 tests, one past 64 MiB), the live kill
+drill with a half-written line, and a manual run on a full 128 KiB filesystem:
+all accepted commands stayed readable and it caught up once space was freed.
+The server still holds the whole history in memory.
+
 ## Portable maths — 2026-12-22
 
 Owner-approved. The engine's results depended on the system maths library, so

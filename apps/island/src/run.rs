@@ -366,7 +366,16 @@ pub fn recover_log(
         return Ok(None);
     }
     IslandReplayLog::load(log)
-        .and_then(|recorded| life.recover_commands(&recorded, max_ticks))
+        .and_then(|recorded| {
+            if recorded.ended_mid_write() {
+                println!(
+                    "{} ends part way through a command: the last write was interrupted before \
+                     anybody was told it had been accepted, so it is left out.",
+                    log.display()
+                );
+            }
+            life.recover_commands(&recorded, max_ticks)
+        })
         .map(Some)
         .map_err(|e| {
             format!(

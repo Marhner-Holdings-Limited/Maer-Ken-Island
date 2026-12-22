@@ -236,7 +236,8 @@ impl IslandClient {
         self.json("/api/economy")
     }
 
-    /// Everything that has reached the island from outside, in order.
+    /// The latest of what has reached the island from outside, in order. A
+    /// long history is cut to its newest entries; the reply's `total` counts all.
     pub fn timeline(&self) -> Result<Vec<TimelineEntry>, ClientError> {
         self.field("/api/timeline", "entries")
     }

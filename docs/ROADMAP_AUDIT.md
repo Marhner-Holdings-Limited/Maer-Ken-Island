@@ -71,8 +71,8 @@ bindings to Revoked.
 Recovery of world changes after the checkpoint is now implemented: `--resume`
 with `--log` replays the commands logged since the save. The live drill kills
 the island and finds every logged command and both revocations back with no
-gateway running. Coordinated rollback of both stores, and the 64 MiB
-unrotated command log, remain open.
+gateway running. The command log no longer stops at 64 MiB: it is added to, one
+line for each command. Coordinated rollback of both stores remains open.
 
 The week acceptance digest was not portable: on one commit it was `ce484bbe…`
 on glibc 2.39, `d0940c28…` on GitHub's Ubuntu 26.04 image, and a third value

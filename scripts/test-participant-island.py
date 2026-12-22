@@ -477,6 +477,9 @@ def main():
         island_process.wait(timeout=30)
         gateway_process.kill()
         gateway_process.wait(timeout=30)
+        # As if the power had gone during the next write.
+        with (root / "events-restored").open("ab") as journal:
+            journal.write(b'{"tick":9,"sequ')
         origin, island_process = serve(stack, [ROOT / "target/release/island", "serve", "--scenario",
             SCENARIO, "--resume", "--speed", "600", "--bind", f"127.0.0.1:{port}",
             "--data-dir", root / "people", "--snapshot-dir", restored_snapshots,
