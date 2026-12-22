@@ -205,8 +205,19 @@ pub(crate) fn health_reply(
             body["island"] = "stopped: a step failed; the reason is in the server log".into();
             (StatusCode::SERVICE_UNAVAILABLE, body)
         }
-        Some(_) => {
+        Some(world) => {
             body["island"] = "running".into();
+            // Not a 503: restarting an island that cannot write is how to
+            // lose what it still has in memory. Which path and why is in
+            // the server log, because anybody may read this.
+            let log_failing = world.replay_log_error().is_some();
+            let save_failing = world.save_error().is_some();
+            let say = |failing: bool| if failing { "failing" } else { "ok" };
+            body["command_log"] = say(log_failing).into();
+            body["save"] = say(save_failing).into();
+            if log_failing || save_failing {
+                body["status"] = "degraded".into();
+            }
             (StatusCode::OK, body)
         }
         None => (StatusCode::OK, body),

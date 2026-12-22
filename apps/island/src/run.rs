@@ -351,6 +351,33 @@ pub fn resume_world(scenario: &Path, snapshot: &Path) -> Result<IslandLife, Stri
         .map_err(|e| format!("cannot read {}: {e}", snapshot.display()))
 }
 
+/// Apply the commands in `log` that `life` does not hold yet: the ones
+/// accepted after its save and before a crash. Returns how many there were,
+/// or `None` when there is no log to read.
+///
+/// The computer bridge must not be attached yet, or recovering would send
+/// somebody's email a second time.
+pub fn recover_log(
+    life: &mut IslandLife,
+    log: &Path,
+    max_ticks: u64,
+) -> Result<Option<usize>, String> {
+    if matches!(log.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+        return Ok(None);
+    }
+    IslandReplayLog::load(log)
+        .and_then(|recorded| life.recover_commands(&recorded, max_ticks))
+        .map(Some)
+        .map_err(|e| {
+            format!(
+                "the commands in {} could not be recovered: {e}. Nothing was changed. To carry \
+                 on from the last save without them, move that file somewhere safe and start \
+                 again.",
+                log.display()
+            )
+        })
+}
+
 /// Export observed stocks without stepping or changing the source simulation.
 pub fn survey_resources(
     scenario: Option<&Path>,

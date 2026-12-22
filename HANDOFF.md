@@ -1,5 +1,26 @@
 # Handoff
 
+## Crash recovery and digest portability — 2026-12-22
+
+`island serve --resume --log` used to load the last save and ignore the log;
+the next command then overwrote it, destroying everything accepted since the
+save. It now replays those commands before listening
+(`IslandLife::recover_commands`). A snapshot records which commands of its own
+tick it holds, because a paused island takes several at one tick. Older
+snapshots still load, and are refused only when that is ambiguous.
+`/api/health` reports `degraded` when a save or log write fails.
+
+Verified: engine recovery, replay, snapshot and embodiment suites; the whole
+`island` package; Clippy for `mk_engine`, `island` and `mk_civilisation`; and
+the live two-participant drill, which kills the island and gets three logged
+commands back.
+
+Open, needs an owner decision: the engine's results depend on the system maths
+library (see [the audit](docs/ROADMAP_AUDIT.md)). The two CI jobs that compare
+`WEEK_DIGEST` are held on Ubuntu 24.04, where the pin matches; the assertion
+is unchanged. Removing the dependency means a portable maths library, touching
+imported upstream code and requiring a new pin.
+
 ## Feature roadmap work from b66fe5f
 
 Objective: address [the audited roadmap](docs/ROADMAP_AUDIT.md) in the existing work

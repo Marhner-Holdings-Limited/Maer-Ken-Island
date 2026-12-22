@@ -129,21 +129,43 @@ scenario, and everything simulated since the last start is gone:
 | Flag | Does |
 |---|---|
 | `--autosave MIN` | Writes the island to `<snapshot-dir>/latest.mks` every `MIN` minutes of real time, and once more when the server stops on Ctrl-C or SIGTERM. Each save is written beside the file and renamed over it, so a crash mid-save keeps the previous one. |
-| `--resume` | Carries on from `<snapshot-dir>/latest.mks` when it exists, and starts from `--scenario` when it does not (the first start). |
+| `--resume` | Carries on from `<snapshot-dir>/latest.mks` when it exists, and starts from `--scenario` when it does not (the first start). With `--log`, commands logged after that save are applied again before the server starts listening. |
+| `--tick-budget N` | The most ticks `--resume` may replay to reach the last logged command (default 700,000). Beyond it the server refuses to start rather than replay without limit. |
 
 Both the unit and the container use `--autosave 30 --resume`. Mount a persistent
 volume at `/var/lib/island` and give Docker `--stop-timeout 300` so SIGTERM
 can finish the snapshot before Docker kills the process. Back up the whole
 volume after shutdown, including the human storage key and command log.
 Before upgrading, check the volume for an existing `snapshots/latest.mks`
-that will now be resumed automatically. A reboot or a
-`systemctl restart` loses at most the last half hour, and a clean
-`systemctl stop` loses nothing. A save takes about half a minute on the full
+that will now be resumed automatically. A clean `systemctl stop` or
+`restart` loses nothing. After a crash or a power cut the island goes back to
+its last save, then replays the commands logged since, at the ticks they were
+applied. No accepted command is lost while the log is being written; simulated
+time after the last logged command is, and runs again. A save takes about half a minute on the full
 island and the clock stops while it is written. When a step fails (an audit
 that does not close) the island stops and is **not** saved on the way out:
 the last good save is kept rather than overwritten with a broken island. `/api/health` then answers **503** (`"status": "island stopped"`) while the
 server itself still answers, so a monitor or load balancer sees the failure and
-a restart carries on from that save.
+a restart carries on from that save and its logged commands. If the same step
+fails again, one of those commands may be the cause: see below.
+
+**Starting from a save without its later commands.** A log beside an older
+save rolls the island *forward* again. To go back deliberately, stop the
+server, move the command log somewhere safe, and start it. Do the same if the
+server refuses to start because the log cannot be recovered; the message says
+why, and neither file has been changed.
+
+**Recover on the same system image.** The engine takes `exp`, `sin`, `pow` and
+others from the system's maths library, whose last digits differ between
+versions and processors. On another image a replay can drift from the original
+run, and a later command can then be refused.
+
+`/api/health` answers 200 with `"status": "degraded"` when the island runs but
+its last save or command log write failed (`"save"` or `"command_log"` is
+`"failing"`). Free the disk or fix the permissions **before** restarting: what
+was not written exists only in that process. The log is capped at 64 MiB and
+is rewritten whole for each batch of commands, so a long busy run ends here
+too. Nothing rotates it yet.
 
 ## The web dashboard, somewhere else
 

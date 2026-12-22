@@ -39,7 +39,8 @@ ExecStart=/usr/local/bin/island serve \
 # and exits; the next start carries on from that save (--resume). The
 # timeout is generous because a save takes half a minute to well over a
 # minute on the full island (74.6 s measured on a busy 4-core machine). Killing it mid-write cannot corrupt latest.mks (it is written
-# beside it and renamed), but it loses everything since the previous save.
+# beside it and renamed), and the next start replays the commands logged
+# since the previous save (--log).
 KillSignal=SIGTERM
 TimeoutStopSec=300
 Restart=on-failure

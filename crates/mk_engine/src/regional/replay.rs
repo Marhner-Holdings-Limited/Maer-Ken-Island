@@ -348,6 +348,16 @@ impl IslandReplayLog {
             std::fs::remove_file(&temp).ok();
             return Err(IslandReplayError::Io(path.display().to_string(), error));
         }
+        // A power cut can undo a rename whose directory was never flushed.
+        // Not every filesystem allows this, and the log is whole either
+        // way, so as for a snapshot a refusal is not a failure.
+        let parent = match path.parent() {
+            Some(dir) if !dir.as_os_str().is_empty() => dir,
+            _ => Path::new("."),
+        };
+        if let Ok(dir) = File::open(parent) {
+            dir.sync_all().ok();
+        }
         Ok(())
     }
 }
@@ -381,6 +391,11 @@ pub enum IslandReplayError {
     WrongScenario {
         log: String,
         scenario: String,
+    },
+    /// The log has commands at exactly the tick of an older save that does
+    /// not say which of them it holds. Applying them could do them twice.
+    AmbiguousSave {
+        tick: u64,
     },
     /// The island would not start, or would not step.
     Island(IslandLifeError),
@@ -422,6 +437,11 @@ impl std::fmt::Display for IslandReplayError {
             Self::WrongScenario { log, scenario } => write!(
                 f,
                 "that log was recorded against scenario {log}, and this is {scenario}"
+            ),
+            Self::AmbiguousSave { tick } => write!(
+                f,
+                "the save is from an older version and does not say which of the commands \
+                 logged at tick {tick} it already holds"
             ),
             Self::Island(e) => write!(f, "{e}"),
             Self::Refused {
@@ -474,14 +494,12 @@ pub fn replay_island_with_budget(
     )
 }
 
-pub(super) fn replay_observed(
-    canon: Arc<CanonLocked>,
-    scenario: IslandScenario,
+/// Check a log and put its commands up to `until_tick` in the order they
+/// were applied.
+fn ordered_entries(
     log: &IslandReplayLog,
     until_tick: u64,
-    max_replay_ticks: u64,
-    observe: &mut dyn FnMut(&IslandReplayEntry, &Applied),
-) -> Result<IslandLife, IslandReplayError> {
+) -> Result<Vec<&IslandReplayEntry>, IslandReplayError> {
     // File loading checks the format version, but public in-memory logs can be
     // constructed directly. Apply the same fail-fast contract before the
     // scenario is bootstrapped or any entry is interpreted.
@@ -509,6 +527,18 @@ pub(super) fn replay_observed(
             });
         }
     }
+    Ok(entries)
+}
+
+pub(super) fn replay_observed(
+    canon: Arc<CanonLocked>,
+    scenario: IslandScenario,
+    log: &IslandReplayLog,
+    until_tick: u64,
+    max_replay_ticks: u64,
+    observe: &mut dyn FnMut(&IslandReplayEntry, &Applied),
+) -> Result<IslandLife, IslandReplayError> {
+    let entries = ordered_entries(log, until_tick)?;
 
     // Validate replay metadata and command ordering before enforcing the
     // requested horizon, but never start an unbounded simulation.
@@ -530,19 +560,7 @@ pub(super) fn replay_observed(
 
     // The validated entries are now in deterministic (tick, sequence) order.
     let step = life.scenario.cadences.human_seconds;
-    for entry in entries {
-        while life.tick < entry.tick {
-            life.advance(step).map_err(IslandReplayError::Island)?;
-        }
-        let applied = life
-            .apply_command_with_sequence(entry.command.clone(), entry.sequence)
-            .map_err(|e| IslandReplayError::Refused {
-                tick: entry.tick,
-                sequence: entry.sequence,
-                why: e.to_string(),
-            })?;
-        observe(entry, &applied);
-    }
+    life.apply_recorded(&entries, observe)?;
     while life.tick < until_tick {
         life.advance(step).map_err(IslandReplayError::Island)?;
     }
@@ -550,6 +568,86 @@ pub(super) fn replay_observed(
 }
 
 impl IslandLife {
+    /// Bring a restored island up to the last command in `log`, and take the
+    /// log's history as its own.
+    ///
+    /// A save holds the state and the log holds the commands, so after a
+    /// crash the log is the longer of the two. Commands the save already
+    /// holds are kept as history and not applied again; later ones are
+    /// applied at the ticks they were recorded at, exactly as a replay from
+    /// the scenario would. Returns how many were applied.
+    ///
+    /// Call this on a freshly restored or bootstrapped island, before
+    /// anything else is asked of it. On an error the island may have been
+    /// partly advanced and must be discarded.
+    pub fn recover_commands(
+        &mut self,
+        log: &IslandReplayLog,
+        max_ticks: u64,
+    ) -> Result<usize, IslandReplayError> {
+        let entries = ordered_entries(log, u64::MAX)?;
+        let here = self.scenario_digest_hex();
+        if here != log.scenario_digest {
+            return Err(IslandReplayError::WrongScenario {
+                log: log.scenario_digest.clone(),
+                scenario: here,
+            });
+        }
+        let saved_at = self.tick;
+        if self.commands_unknown_at == Some(saved_at)
+            && entries.iter().any(|entry| entry.tick == saved_at)
+        {
+            return Err(IslandReplayError::AmbiguousSave { tick: saved_at });
+        }
+        let last = self.replay_sequence_by_tick.get(&saved_at).copied();
+        let held = entries.partition_point(|entry| {
+            entry.tick < saved_at
+                || (entry.tick == saved_at && last.is_some_and(|last| entry.sequence <= last))
+        });
+        let (held, missing) = entries.split_at(held);
+        if let Some(end) = missing.last() {
+            if end.tick - saved_at > max_ticks {
+                return Err(IslandReplayError::ReplayBudgetExceeded {
+                    tick: end.tick,
+                    max_ticks,
+                });
+            }
+        }
+
+        self.replay_log = IslandReplayLog::from_entries(
+            log.version,
+            here,
+            held.iter().map(|entry| (*entry).clone()).collect(),
+        );
+        // Nothing at this tick is in doubt any more.
+        self.commands_unknown_at = None;
+        self.apply_recorded(missing, &mut |_, _| {})?;
+        Ok(missing.len())
+    }
+
+    /// Advance through `entries`, applying each at the tick it was recorded.
+    fn apply_recorded(
+        &mut self,
+        entries: &[&IslandReplayEntry],
+        observe: &mut dyn FnMut(&IslandReplayEntry, &Applied),
+    ) -> Result<(), IslandReplayError> {
+        let step = self.scenario.cadences.human_seconds;
+        for entry in entries {
+            while self.tick < entry.tick {
+                self.advance(step).map_err(IslandReplayError::Island)?;
+            }
+            let applied = self
+                .apply_command_with_sequence(entry.command.clone(), entry.sequence)
+                .map_err(|e| IslandReplayError::Refused {
+                    tick: entry.tick,
+                    sequence: entry.sequence,
+                    why: e.to_string(),
+                })?;
+            observe(entry, &applied);
+        }
+        Ok(())
+    }
+
     /// Append a successfully applied command and advance the live per-tick sequence index.
     fn record_command(&mut self, sequence: u64, command: IslandCommand) {
         self.replay_log

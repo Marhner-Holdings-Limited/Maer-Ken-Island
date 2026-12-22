@@ -365,7 +365,10 @@ jobs:
   slow:
     name: slow tests (nightly)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    # WEEK_DIGEST was recorded on glibc 2.39. The engine calls the system maths
+    # library, and a newer image's gives other last digits: see
+    # docs/ROADMAP_AUDIT.md. Held here until the engine brings its own.
+    runs-on: ubuntu-24.04
     # The industry replay and release build together exceeded two hours locally.
     timeout-minutes: 240
     steps:
@@ -382,7 +385,10 @@ jobs:
   reference-acceptance:
     name: week/year reference-pack acceptance
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    # WEEK_DIGEST was recorded on glibc 2.39. The engine calls the system maths
+    # library, and a newer image's gives other last digits: see
+    # docs/ROADMAP_AUDIT.md. Held here until the engine brings its own.
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
       CARGO_BUILD_JOBS: "2"

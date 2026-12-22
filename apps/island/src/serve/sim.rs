@@ -205,6 +205,8 @@ pub struct SimHandle {
     /// server process is nowhere. A full disk is not hypothetical: it
     /// happened twice while this branch was being written.
     log_error: Arc<Mutex<Option<String>>>,
+    /// The same for the last save of the running island.
+    save_error: Arc<Mutex<Option<String>>>,
     /// The simulation thread, taken by [`SimHandle::stop_and_wait`] so a
     /// shutdown can wait for the step in hand and the last save.
     thread: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
@@ -369,6 +371,14 @@ impl SimHandle {
     /// last attempt succeeded, or that no log was asked for.
     pub fn replay_log_error(&self) -> Option<String> {
         match self.log_error.lock() {
+            Ok(it) => it.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    /// Why the last save of the running island failed, if it did.
+    pub fn save_error(&self) -> Option<String> {
+        match self.save_error.lock() {
             Ok(it) => it.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
         }
@@ -607,6 +617,7 @@ pub fn spawn_persisting(
         scenario_digest: life.scenario_digest_hex(),
         next_id: Arc::new(AtomicU64::new(1)),
         log_error: Arc::new(Mutex::new(None)),
+        save_error: Arc::new(Mutex::new(None)),
         thread: Arc::new(Mutex::new(None)),
         map_png,
         terrain,
@@ -623,6 +634,7 @@ pub fn spawn_persisting(
     let outcomes = Arc::clone(&handle.outcomes);
     let pacing = Arc::clone(&handle.pacing);
     let log_error = Arc::clone(&handle.log_error);
+    let save_error = Arc::clone(&handle.save_error);
     let vegetation_png = Arc::clone(&handle.vegetation_png);
     let patch_png = Arc::clone(&handle.patch_png);
     let cover_bin = Arc::clone(&handle.cover_bin);
@@ -642,6 +654,7 @@ pub fn spawn_persisting(
                 outcomes,
                 log,
                 log_error,
+                save_error,
                 snapshots,
                 vegetation_png,
                 patch_png,
@@ -692,6 +705,7 @@ struct Loop {
     /// Shared with the handle, so a failed write reaches the dashboard
     /// rather than only stderr.
     log_error: Arc<Mutex<Option<String>>>,
+    save_error: Arc<Mutex<Option<String>>>,
     /// Shared with the handle, and redrawn on the stems' cadence.
     vegetation_png: Arc<RwLock<Arc<Vec<u8>>>>,
     patch_png: Arc<RwLock<Arc<Vec<u8>>>>,
@@ -704,39 +718,34 @@ struct Loop {
     last_saved: Instant,
 }
 
-/// Write the island to `path` without ever leaving a partial file there:
-/// it is written beside it and renamed over it, so a crash mid-write keeps
-/// the previous save.
-pub fn save_atomically(life: &mut IslandLife, path: &std::path::Path) -> Result<(), String> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| format!("{} could not be made: {e}", dir.display()))?;
-    }
-    let partial = path.with_extension("partial");
-    mk_engine::io::island_snapshot::save_island_snapshot(life, &partial)
-        .map_err(|e| format!("{} was not written: {e}", partial.display()))?;
-    std::fs::rename(&partial, path).map_err(|e| {
-        format!(
-            "{} could not replace {}: {e}",
-            partial.display(),
-            path.display()
-        )
-    })
-}
-
-/// Save for [`Persist`], saying on the console what happened: an island
-/// that silently stopped saving is one that loses years on its next
-/// restart.
-fn persist_now(life: &mut IslandLife, persist: &Persist) {
+/// Save for [`Persist`], saying on the console and in `/api/health` what
+/// happened: an island that silently stopped saving is one that loses years
+/// on its next restart. The save replaces the previous one whole or not at
+/// all.
+fn persist_now(life: &mut IslandLife, persist: &Persist, save_error: &Mutex<Option<String>>) {
     let started = Instant::now();
-    match save_atomically(life, &persist.path) {
-        Ok(()) => println!(
-            "Saved the island at tick {} to {} ({:.1} s).",
-            life.tick,
-            persist.path.display(),
-            started.elapsed().as_secs_f64()
-        ),
-        Err(e) => eprintln!("the island could not be saved: {e}"),
+    let failure = match mk_engine::io::island_snapshot::save_island_snapshot(life, &persist.path) {
+        Ok(()) => {
+            println!(
+                "Saved the island at tick {} to {} ({:.1} s).",
+                life.tick,
+                persist.path.display(),
+                started.elapsed().as_secs_f64()
+            );
+            None
+        }
+        Err(e) => {
+            let said = format!(
+                "the island could not be saved to {}: {e}",
+                persist.path.display()
+            );
+            eprintln!("{said}");
+            Some(said)
+        }
+    };
+    match save_error.lock() {
+        Ok(mut slot) => *slot = failure,
+        Err(poisoned) => *poisoned.into_inner() = failure,
     }
 }
 
@@ -753,7 +762,7 @@ fn run(mut it: Loop) {
     while !it.stop.load(Ordering::Relaxed) {
         if let Some(persist) = &it.persist {
             if it.last_saved.elapsed() >= persist.every {
-                persist_now(&mut it.life, persist);
+                persist_now(&mut it.life, persist, &it.save_error);
                 it.last_saved = Instant::now();
             }
         }
@@ -1007,7 +1016,7 @@ fn run(mut it: Loop) {
     }
 
     if let (Some(persist), false) = (&it.persist, failed) {
-        persist_now(&mut it.life, persist);
+        persist_now(&mut it.life, persist, &it.save_error);
     }
 }
 
@@ -1385,8 +1394,9 @@ mod tests {
         wait_for_tick(&handle, 3);
         handle.stop_and_wait();
         assert!(path.is_file(), "stopping did not save the island");
-        assert!(
-            !path.with_extension("partial").exists(),
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            1,
             "a partial save was left behind"
         );
         let resumed =
@@ -1404,6 +1414,115 @@ mod tests {
             "the saved island is not the one a plain run reaches at tick {}",
             resumed.tick
         );
+    }
+
+    fn payment() -> IslandCommand {
+        use mk_engine::regional::society::{NativeSocietyCommand, SocietyAction};
+        IslandCommand::NativeSocietyAction(NativeSocietyCommand {
+            inhabitant_id: "Gem-D".to_string(),
+            action: SocietyAction::TransferMoney {
+                to_inhabitant_id: "Gem-K".to_string(),
+                cents: 100,
+                memo: "wages".to_string(),
+            },
+        })
+    }
+
+    /// What a killed server leaves behind is an old save and a newer log.
+    /// Starting again must bring back the commands between them, and the
+    /// next command must add to that log rather than replace it.
+    #[test]
+    fn a_killed_island_comes_back_with_the_commands_it_had_accepted() {
+        let dir = tempfile::tempdir().unwrap();
+        let save = dir.path().join("latest.mks");
+        let log = dir.path().join("commands.jsonl");
+        let scenario = repo("fixtures/island/default_scenario.json");
+        let done = |handle: &SimHandle| {
+            let id = handle.send(payment()).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(120);
+            while matches!(handle.outcome(id), Some(Outcome::Queued)) {
+                assert!(Instant::now() < deadline, "the command was never applied");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let outcome = handle.outcome(id);
+            assert!(
+                matches!(outcome, Some(Outcome::Intervened { .. })),
+                "{outcome:?}"
+            );
+        };
+
+        let mut life = island();
+        mk_engine::io::island_snapshot::save_island_snapshot(&mut life, &save).unwrap();
+        // No `Persist`, so stopping saves nothing: as good as a kill.
+        let handle = spawn_with(life, SimSpeed::AsFastAsPossible, Some(log.clone()), None);
+        wait_for_tick(&handle, 2);
+        done(&handle);
+        handle.stop_and_wait();
+
+        let mut resumed = crate::run::resume_world(&scenario, &save).unwrap();
+        assert!(resumed.replay_log().entries().is_empty());
+        assert_eq!(
+            crate::run::recover_log(&mut resumed, &log, 100_000),
+            Ok(Some(1))
+        );
+        assert!(resumed.tick >= 2);
+        let handle = spawn_with(resumed, SimSpeed::Times(1), Some(log.clone()), None);
+        done(&handle);
+        handle.stop_and_wait();
+        let kept = mk_engine::regional::replay::IslandReplayLog::load(&log).unwrap();
+        assert_eq!(kept.entries().len(), 2, "the earlier command was dropped");
+
+        let mut fresh = crate::run::resume_world(&scenario, &save).unwrap();
+        assert_eq!(
+            crate::run::recover_log(&mut fresh, &dir.path().join("absent"), 1),
+            Ok(None)
+        );
+        std::fs::write(&log, "not a log").unwrap();
+        let refused = crate::run::recover_log(&mut fresh, &log, 1).unwrap_err();
+        assert!(refused.contains("move that file"), "{refused}");
+    }
+
+    /// A save that fails must not look like a healthy server.
+    #[test]
+    fn health_says_when_the_island_cannot_be_saved_or_logged() {
+        use crate::serve::server::health_reply;
+        let dir = tempfile::tempdir().unwrap();
+        let (population, _) =
+            crate::population::IslandHumanPopulation::open(dir.path(), [3u8; 32]).unwrap();
+        // A file where a directory has to be: nothing can be written there.
+        let blocked = dir.path().join("blocked");
+        std::fs::write(&blocked, "").unwrap();
+        let handle = spawn_persisting(
+            island(),
+            SimSpeed::Times(1),
+            Some(blocked.join("log")),
+            None,
+            Some(Persist {
+                path: blocked.join("latest.mks"),
+                every: Duration::from_secs(3_600),
+            }),
+        );
+        let (_, body) = health_reply(&population, Some(&handle));
+        assert_eq!(body["status"], "ok");
+        handle.send(payment()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while handle.replay_log_error().is_none() {
+            assert!(
+                Instant::now() < deadline,
+                "the failed log was never noticed"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let (status, body) = health_reply(&population, Some(&handle));
+        assert_eq!(status, warp::http::StatusCode::OK, "restarting cannot help");
+        assert_eq!(body["status"], "degraded");
+        assert_eq!(body["command_log"], "failing");
+        assert_eq!(body["save"], "ok");
+        handle.stop_and_wait();
+        let (_, body) = health_reply(&population, Some(&handle));
+        assert_eq!(body["save"], "failing");
+        // Anyone may ask for health, so it names no paths.
+        assert!(!body.to_string().contains("blocked"));
     }
 
     #[test]

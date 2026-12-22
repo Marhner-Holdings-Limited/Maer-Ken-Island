@@ -66,8 +66,20 @@ and uses the existing human record directory.
 The release drill also killed both processes after credential revocation, then
 resumed the previous island snapshot against the newer credential database.
 Both tokens remained invalid and the gateway reconciled both restored island
-bindings to Revoked. Recovery of world changes after the checkpoint remains
-open.
+bindings to Revoked.
+
+Recovery of world changes after the checkpoint is now implemented: `--resume`
+with `--log` replays the commands logged since the save. The live drill kills
+the island and finds every logged command and both revocations back with no
+gateway running. Coordinated rollback of both stores, and the 64 MiB
+unrotated command log, remain open.
+
+The week acceptance digest is not portable. On the same commit it is the pinned
+`ce484bbe…` on glibc 2.39 and `d0940c28…` on GitHub's Ubuntu 26.04 image, with
+every physical assertion passing on both. Disabling FMA and AVX2 in glibc gives
+a third value; the thread count does not change it. The engine calls the
+system maths library, so "same seed, same digest" holds per system image, not
+between them. The deployed container (Debian 12) is another image again.
 
 The spectator watchlist now uses native buttons and preserves the focused
 inhabitant across refreshes. A local Chromium run confirmed that the skip link
