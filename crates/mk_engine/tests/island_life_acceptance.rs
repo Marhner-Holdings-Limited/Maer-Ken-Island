@@ -230,7 +230,14 @@ const DAY: u64 = 86_400;
 /// carbon 10.4/10.4 kg (1.74 L/day, asleep at home 39/54 h), temperate
 /// broadleaf forest NPP 471 g C/m2/yr (reference 400-900), and the
 /// independent year-weather reference-pack test passed (`62.78s`).
-const WEEK_DIGEST: &str = "ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5";
+///
+/// Re-pinned on 2026-12-22 (owner-approved) when the engine stopped using the
+/// system's maths library (`mk_core::portable_math`). The old pin `ce484bbe`
+/// held only on glibc 2.39 with FMA: Ubuntu 26.04 gave `d0940c28`. This one
+/// is the same with glibc's FMA and AVX2 paths on and off. Every figure this
+/// test prints is unchanged from the previous pin, and the independent
+/// year-weather reference-pack test passed (81.95 s).
+const WEEK_DIGEST: &str = "62ecd2b8b67281c96dde5f1456c2692d93cfda195c681fbbaabb79229691c009";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

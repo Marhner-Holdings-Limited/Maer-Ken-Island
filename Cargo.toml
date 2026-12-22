@@ -38,6 +38,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 hex = "0.4"
 libc = "0.2"
 png = "0.17"
+# The simulation's own maths functions (`mk_core::portable_math`). Pinned exactly:
+# another version may round differently, which changes every digest.
+libm = "=0.2.16"
 rayon = "1"
 
 [profile.release]

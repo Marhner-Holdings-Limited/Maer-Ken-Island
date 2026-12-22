@@ -155,10 +155,11 @@ server, move the command log somewhere safe, and start it. Do the same if the
 server refuses to start because the log cannot be recovered; the message says
 why, and neither file has been changed.
 
-**Recover on the same system image.** The engine takes `exp`, `sin`, `pow` and
-others from the system's maths library, whose last digits differ between
-versions and processors. On another image a replay can drift from the original
-run, and a later command can then be refused.
+**Stop cleanly before upgrading.** Logged commands are replayed by whichever
+version starts next. If that version computes anything differently the replay
+can drift, and a later command can then be refused. After a clean stop there is
+nothing to replay. The system image does not matter: the engine brings its own
+maths functions.
 
 `/api/health` answers 200 with `"status": "degraded"` when the island runs but
 its last save or command log write failed (`"save"` or `"command_log"` is

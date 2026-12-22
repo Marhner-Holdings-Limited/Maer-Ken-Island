@@ -10,6 +10,7 @@
 - **Release, Slow, Render, Benchmark & Audit Verification (2026-12-03, `48c1798` + `WEEK_DIGEST` re-pin):**
   - `--release` `slow_a_year_of_island_weather_matches_the_reference_packs`: **1/1 passed** (`62.78s`).
   - `--release` `slow_a_week_on_the_island_matches_the_reference_packs`: **1/1 passed** (`92.70s`), owner-approved re-pin to `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5` (`28,563` audits, `0` shortfalls, `108` economy events, `200,000` trees, `471 g C/m²/yr`).
+  - Re-pinned 2026-12-22 (owner-approved) to `62ecd2b8b67281c96dde5f1456c2692d93cfda195c681fbbaabb79229691c009`: the engine now carries its own maths functions, so the digest no longer depends on the system. Every figure the week prints is unchanged.
   - `--release` `slow_multigenerational_hybrid_validation`: **1/1 passed** (`2.46s`).
   - Bevy X11 smoke (Mesa lavapipe): `render-smoke.sh` island (`10,414` colours) & estate (`6,707` colours, `48` models) **PASS**; `interaction-smoke.sh` (drag `39.94%`, scroll `59.00%`, `e` `61.44%`, `i` `61.60%`, estate click `61.61%`) **PASS**.
   - Release `island_bench`: `benchmarks/2026-12-03-hybrid-release-baseline.json` (`83.14 tps`, `743.8 MB` `VmHWM`) & `benchmarks/2026-12-03-hybrid-populated-200.json` (`18.44 tps`, `776.8 MB` `VmHWM`).

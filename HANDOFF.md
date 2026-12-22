@@ -15,11 +15,22 @@ Verified: engine recovery, replay, snapshot and embodiment suites; the whole
 the live two-participant drill, which kills the island and gets three logged
 commands back.
 
-Open, needs an owner decision: the engine's results depend on the system maths
-library (see [the audit](docs/ROADMAP_AUDIT.md)). The two CI jobs that compare
-`WEEK_DIGEST` are held on Ubuntu 24.04, where the pin matches; the assertion
-is unchanged. Removing the dependency means a portable maths library, touching
-imported upstream code and requiring a new pin.
+## Portable maths — 2026-12-22
+
+Owner-approved. The engine's results depended on the system maths library, so
+one seed gave different weeks on different Linux images. `mk_core::portable_math`
+now supplies those functions at link time, from the `libm` crate pinned to an
+exact version. No call site or imported human code changed.
+
+The current WEEK_DIGEST is `62ecd2b8b67281c96dde5f1456c2692d93cfda195c681fbbaabb79229691c009`.
+It is the same with glibc's FMA and AVX2 paths on and off, which previously
+gave two values. All printed week figures are unchanged and the year-weather
+test passed. The week took 175 s against 147 s before, run side by side.
+
+Digests, and full replays of logs recorded before this change, do not match
+earlier ones. Old saves load and carry on. Stop cleanly before upgrading, so
+no logged command is left to replay under the new maths. Deep-time caches are
+rebuilt once.
 
 ## Feature roadmap work from b66fe5f
 
@@ -134,7 +145,7 @@ Headless workspace tests reported 2,041 passes, 34 ignored and one failure
 in week_digest_documentation. Updated docs/TESTING.md and the island state
 guide to match the verified pin without changing simulation code.
 The focused documentation test passed after the correction.
-The verified WEEK_DIGEST is `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5`.
+The WEEK_DIGEST verified then was `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5`.
 
 All 19 slow tests passed across targeted locked release runs. The industry
 test originally requested leftover seconds twice and expected a closed
