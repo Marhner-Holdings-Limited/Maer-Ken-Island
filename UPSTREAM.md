@@ -458,3 +458,4 @@ have no upstream counterpart.
 ## Hybrid Civilisation Phase 2 divergences (2026-12-03)
 
 1. `mk_engine::humans::{autonomy, mod, lifecycle}` — added `ADULT_CONSENT_AGE_YEARS = 18.0` (`EMBD-05` minor protection): `autonomy::age_substitute` substitutes `ActionKind::Intimacy` under `18.0` (while keeping `MATURE_ACTION_AGE_YEARS = 16.0` for `ActionKind::Harm`); `HumanSystem` `intimacy_requests` candidate selection, `apply_intimacy`, and `lifecycle::attempt_conception` all fail closed whenever either participant has `age_years < 18.0`.
+1. `services/computer-service/src/{app,index,routes/computer}.js` — hardened enterprise defaults: fail-closed non-loopback bind without `COMPUTER_SERVICE_TOKEN`, `PORT` validation, `SIGTERM`/`SIGINT` graceful shutdown, `X-Content-Type-Options`/`X-Frame-Options`/`Referrer-Policy`/`Cache-Control` headers, `x-powered-by` disabled, JSON parse/size error responses, and input length bounds (`query <= 512`, `subject <= 256`, `body <= 32768`).

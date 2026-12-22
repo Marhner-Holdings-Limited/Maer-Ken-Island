@@ -217,7 +217,20 @@ const DAY: u64 = 86_400;
 /// assertion was the old digest pin; this re-pin records the intentional
 /// canonical state change without changing a scientific constant or
 /// relaxing a physical acceptance bound.
-const WEEK_DIGEST: &str = "61ffaa6a559b5a8f503b7b6c707ca5f8cf634be9eebec64a1af6652706c2478a";
+///
+/// Re-pinned on 2026-12-03 (owner-approved) after the Nov 28 Phase 4b
+/// economy/town/human commits (`5509060` reformer/full-tank pause/founder
+/// capital/town payroll, `fbde695` fortnightly payroll/utility billing/town
+/// work, `207fbe9` `ActionKind::Work`/`Buy` in `autonomy.rs`); all hybrid
+/// civilisation additions (`1f77fa2..HEAD`) remain conditionally hashed and
+/// no-op on native-only islands. Audited on `48c1798` (`--release`): 28,563
+/// ledger audits (167 hourly water audits), 0 food shortfalls, 0 water
+/// shortfalls, 108 economy events, 200,000 estate-patch trees, Gem-D body
+/// carbon 13.0/13.0 kg (2.62 L/day, asleep at home 48/56 h), Gem-K body
+/// carbon 10.4/10.4 kg (1.74 L/day, asleep at home 39/54 h), temperate
+/// broadleaf forest NPP 471 g C/m2/yr (reference 400-900), and the
+/// independent year-weather reference-pack test passed (`62.78s`).
+const WEEK_DIGEST: &str = "ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createApp } from '../src/app.js';
+import { createApp, isLoopbackHost } from '../src/app.js';
 import { contacts, gmailCredentials } from '../src/config.js';
 import { buildRawMessage, encodeHeaderText, MessageFormatError } from '../src/GmailService.js';
 import { parseInstantAnswer } from '../src/WebSearchService.js';
@@ -139,4 +139,55 @@ test('upstream failures map to the status the bridge understands', () => {
   assert.equal(statusFor({ name: 'AbortError' }), 504);
   assert.equal(statusFor({ code: 'ECONNRESET' }), 503);
   assert.equal(statusFor({ response: { status: 500 } }), 503);
+});
+
+test('security headers, input bounds, malformed JSON, and loopback check', async () => {
+  assert.equal(isLoopbackHost('127.0.0.1'), true);
+  assert.equal(isLoopbackHost('localhost'), true);
+  assert.equal(isLoopbackHost('::1'), true);
+  assert.equal(isLoopbackHost('0.0.0.0'), false);
+
+  await withServer(
+    {
+      gmail: {
+        isConfigured: () => false,
+        sendEmail: async () => ({ id: 'never' }),
+        unreadInboxCount: async () => 0,
+      },
+      search: {
+        webSearch: async () => ({ results: [], satisfaction: 0 }),
+      },
+      env: {},
+    },
+    async (url) => {
+      const health = await fetch(`${url}/api/health`);
+      assert.equal(health.status, 200);
+      assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(health.headers.get('x-frame-options'), 'DENY');
+      assert.equal(health.headers.get('x-powered-by'), null);
+
+      const badJson = await fetch(`${url}/api/computer/Gem-D/search`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' },
+        body: '{not-json',
+      });
+      assert.equal(badJson.status, 400);
+      assert.deepEqual(await badJson.json(), { error: 'invalid JSON body' });
+
+      const longQuery = await fetch(`${url}/api/computer/Gem-D/search`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: 'x'.repeat(513) }),
+      });
+      assert.equal(longQuery.status, 400);
+
+      const longSubject = await fetch(`${url}/api/computer/Gem-D/email`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: 'dylan', subject: 's'.repeat(257), body: 'hi' }),
+      });
+      assert.equal(longSubject.status, 400);
+    },
+    { token: 'test-token' },
+  );
 });

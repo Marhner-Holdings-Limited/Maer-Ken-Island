@@ -80,6 +80,20 @@ def server_for(client: Client, *, enable_closed_alpha_tools: bool = False) -> MC
         )
 
     if enable_closed_alpha_tools:
+        @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+        async def maer_outcome(command: int, receipt: str) -> dict[str, Any]:
+            """Check a recent regional submission for this participant."""
+            return await _run_client_call(secret, client.participant_outcome, command, receipt)
+
+        @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
+        async def maer_society_action(
+            command_id: str, action: str, fields: dict[str, Any] | None = None
+        ) -> dict[str, Any]:
+            """Submit a regional trade, employment or property action for this participant."""
+            return await _run_client_call(
+                secret, client.society_action, command_id, action, **(fields or {})
+            )
+
 
         @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
         async def maer_timed_action(
@@ -172,7 +186,8 @@ def main() -> None:
         client = Client(os.environ["MAER_GATEWAY_ORIGIN"], token)
     except (KeyError, OSError, ValueError):
         raise SystemExit("Configure MAER_GATEWAY_ORIGIN and a readable MAER_TOKEN_FILE.") from None
-    server_for(client).run(transport="stdio")
+    server = server_for(client, enable_closed_alpha_tools=os.environ.get("MAER_CLOSED_ALPHA") == "1")
+    server.run(transport="stdio")
 
 
 if __name__ == "__main__":

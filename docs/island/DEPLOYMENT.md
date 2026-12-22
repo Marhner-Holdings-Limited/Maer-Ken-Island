@@ -131,7 +131,12 @@ scenario, and everything simulated since the last start is gone:
 | `--autosave MIN` | Writes the island to `<snapshot-dir>/latest.mks` every `MIN` minutes of real time, and once more when the server stops on Ctrl-C or SIGTERM. Each save is written beside the file and renamed over it, so a crash mid-save keeps the previous one. |
 | `--resume` | Carries on from `<snapshot-dir>/latest.mks` when it exists, and starts from `--scenario` when it does not (the first start). |
 
-The unit uses both (`--autosave 30 --resume`), so a reboot or a
+Both the unit and the container use `--autosave 30 --resume`. Mount a persistent
+volume at `/var/lib/island` and give Docker `--stop-timeout 300` so SIGTERM
+can finish the snapshot before Docker kills the process. Back up the whole
+volume after shutdown, including the human storage key and command log.
+Before upgrading, check the volume for an existing `snapshots/latest.mks`
+that will now be resumed automatically. A reboot or a
 `systemctl restart` loses at most the last half hour, and a clean
 `systemctl stop` loses nothing. A save takes about half a minute on the full
 island and the clock stops while it is written. When a step fails (an audit

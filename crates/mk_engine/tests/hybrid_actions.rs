@@ -892,6 +892,62 @@ fn slope_checked_knowledge_gated_timed_construction_and_provider_guards() {
     ))
     .expect("shelter starts");
     assert!((life.materials.stock_kg(Material::Wood) - (wood_before - 50.0)).abs() < 1e-9);
+
+    // A second inhabitant cannot start a concurrent build at the same cell.
+    // The first build has reserved its materials but has not placed the structure yet.
+    let wood_while_reserved = life.materials.stock_kg(Material::Wood);
+    life.apply_command(IslandCommand::AdmitExternalAccount(Box::new(
+        external_request(
+            "acct-builder-two",
+            "Kiri",
+            BiologicalSex::Female,
+            CreateLocation::IslandCell {
+                row: build_cell.0,
+                col: build_cell.1,
+            },
+        ),
+    )))
+    .expect("admit second builder at shared work site");
+    assert!(matches!(
+        life.apply_command(IslandCommand::ExternalTimedAction(
+            ExternalTimedActionCommand {
+                account_id: "acct-builder-two".to_string(),
+                command_id: "cmd-build-shelter-contested".to_string(),
+                request: TimedActionRequest::ConstructStructure {
+                    recipe: RecipeId::WoodenShelter,
+                    row: build_cell.0,
+                    col: build_cell.1,
+                    wood_kg: 50.0,
+                },
+            },
+        )),
+        Err(CommandError::TimedAction(
+            TimedActionError::BuildSiteReserved { .. }
+        ))
+    ));
+    assert!((life.materials.stock_kg(Material::Wood) - wood_while_reserved).abs() < 1e-9);
+
+    // The reservation is derived from the persisted active action, so restore
+    // must not reopen the site while the original build is still in progress.
+    life = IslandLife::restore(canon(), life.snapshot()).expect("restore active construction");
+    assert!(matches!(
+        life.apply_command(IslandCommand::ExternalTimedAction(
+            ExternalTimedActionCommand {
+                account_id: "acct-builder-two".to_string(),
+                command_id: "cmd-build-shelter-contested-after-restore".to_string(),
+                request: TimedActionRequest::ConstructStructure {
+                    recipe: RecipeId::WoodenShelter,
+                    row: build_cell.0,
+                    col: build_cell.1,
+                    wood_kg: 50.0,
+                },
+            },
+        )),
+        Err(CommandError::TimedAction(
+            TimedActionError::BuildSiteReserved { .. }
+        ))
+    ));
+    assert!((life.materials.stock_kg(Material::Wood) - wood_while_reserved).abs() < 1e-9);
     advance_until_idle(&mut life, &builder_id, 4000);
     assert_eq!(life.economy.structures.len(), 1);
     assert_eq!(life.economy.structures[0].recipe, RecipeId::WoodenShelter);
@@ -1024,6 +1080,29 @@ fn mixed_provider_timed_actions_replay_snapshot_and_native_digest_invariance() {
     }
     assert_eq!(live.state_digest(), restored.state_digest());
 
+    let (verified, audit) = mk_engine::regional::provenance::replay_with_provenance(
+        canon(),
+        scenario(),
+        live.replay_log(),
+        live.tick,
+        &["acct-replay"],
+    )
+    .unwrap();
+    assert_eq!(verified.state_digest(), live.state_digest());
+    assert_eq!(audit.len(), live.replay_log().entries().len());
+    let actor = &live
+        .embodiments
+        .binding_by_account("acct-replay")
+        .unwrap()
+        .inhabitant_id;
+    let harvest = audit
+        .iter()
+        .find(|entry| entry.command_id.as_deref() == Some("cmd-ext-harvest"))
+        .unwrap();
+    assert_eq!(harvest.inhabitant_id.as_ref(), Some(actor));
+    assert!(harvest.outcome.contains("duration"));
+    let bytes = mk_engine::regional::provenance::serialize_provenance_bounded(&audit).unwrap();
+    assert!(!String::from_utf8(bytes).unwrap().contains("acct-replay"));
     let replayed = replay_island(canon(), scenario(), live.replay_log(), live.tick)
         .expect("replay mixed timed actions");
     assert_eq!(replayed.state_digest(), live.state_digest());

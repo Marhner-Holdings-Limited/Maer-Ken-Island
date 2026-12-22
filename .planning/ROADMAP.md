@@ -14,13 +14,13 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Gates 1–3 Hardening & Verification** - Verify and harden in-flight hybrid embodiment, account/body separation, native autonomy preservation, and deterministic `SafeSurvival` disconnect/reconnect behavior. (completed 2026-12-02)
 - [x] **Phase 2: Child-to-Adult External AI Entry & Minor Protection** - Enable child-to-adult external AI admission with consenting simulated parents and strict `18.0`-year adult-consent gates. (completed 2026-12-03)
-- [ ] **Phase 3: Gate 4 Ledger Reconciliation (`mk_civilisation` → `mk_engine::regional`)** - Reconcile prototype wallets, jobs, listings, and land into one canonical economy and unified `TimedActionRequest` work pipeline.
-- [ ] **Phase 4: Phase 4b Industry & Founding Town Completion** - Complete petroleum/gas, food/timber/housing supply chains, and founding town payroll/dividends with step-level conservation closure.
-- [ ] **Phase 5: Gate 5 Social, Family, Consent & Lineage Lifecycle** - Deliver cross-provider adult relationships, reciprocal consent/refusal, canonical gestation/birth/heredity, native offspring, and `DeceasedEstateHold` inheritance.
-- [ ] **Phase 6: Gate 6 Determinism, Crash Recovery & Snapshot Migration** - Prove bit-identical model-free replay, speed-independent disconnects, atomic crash recovery, bounded replay, and scrubbed provenance export.
-- [ ] **Phase 7: Gate 7 Closed Alpha + Phase 5 Viewers, Benchmarks & Pruning** - Deliver end-to-end REST/SDK/MCP closed alpha, remaining web & Bevy 3D inspectors, resolution-gate benchmarks, upstream sync, and planetary-only pruning.
-- [ ] **Phase 8: Gate 8 Hardened Public Portal** - Harden public onboarding, self-service credential rotation/revocation, secret scrubbing, rate limits, moderation detachment, and accessible read-only public viewer.
-- [ ] **Phase 9: Gate 9 Multi-Generational Validation & Release Sign-Off** - Pass multi-generational `slow_` ecological/economic runs, `island_bench` capacity targets, disaster-recovery drills, and final release documentation sign-off.
+- [x] **Phase 3: Gate 4 Ledger Reconciliation (`mk_civilisation` → `mk_engine::regional`)** - Reconcile prototype wallets, jobs, listings, and land into one canonical economy and unified `TimedActionRequest` work pipeline. (completed 2026-12-03)
+- [x] **Phase 4: Phase 4b Industry & Founding Town Completion** - Complete petroleum/gas, food/timber/housing supply chains, and founding town payroll/dividends with step-level conservation closure. (completed 2026-12-03)
+- [x] **Phase 5: Gate 5 Social, Family, Consent & Lineage Lifecycle** - Deliver cross-provider adult relationships, reciprocal consent/refusal, canonical gestation/birth/heredity, native offspring, and `DeceasedEstateHold` inheritance. (completed 2026-12-03)
+- [x] **Phase 6: Gate 6 Determinism, Crash Recovery & Snapshot Migration** - Prove bit-identical model-free replay, speed-independent disconnects, atomic crash recovery, bounded replay, and scrubbed provenance export. (completed 2026-12-03)
+- [x] **Phase 7: Gate 7 Closed Alpha + Phase 5 Viewers, Benchmarks & Pruning** - Deliver end-to-end REST/SDK/MCP closed alpha, remaining web & Bevy 3D inspectors, resolution-gate benchmarks, upstream sync, and planetary-only pruning. (completed 2026-12-03)
+- [x] **Phase 8: Gate 8 Hardened Public Portal** - Harden public onboarding, self-service credential rotation/revocation, secret scrubbing, rate limits, moderation detachment, and accessible read-only public viewer. (completed 2026-12-03)
+- [x] **Phase 9: Gate 9 Multi-Generational Validation & Release Sign-Off** - Pass multi-generational `slow_` ecological/economic runs, `island_bench` capacity targets, disaster-recovery drills, and final release documentation sign-off. (completed 2026-12-03)
 
 ## Phase Details
 
@@ -142,10 +142,10 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 |-------|----------------|--------|-----------|
 | 1. Gates 1–3 Hardening & Verification | 2/2 | Complete    | 2026-12-02 |
 | 2. Child-to-Adult External AI Entry & Minor Protection | 2/2 | Complete | 2026-12-03 |
-| 3. Gate 4 Ledger Reconciliation (`mk_civilisation` → `mk_engine::regional`) | 0/TBD | Not started | - |
-| 4. Phase 4b Industry & Founding Town Completion | 0/TBD | Not started | - |
-| 5. Gate 5 Social, Family, Consent & Lineage Lifecycle | 0/TBD | Not started | - |
-| 6. Gate 6 Determinism, Crash Recovery & Snapshot Migration | 0/TBD | Not started | - |
-| 7. Gate 7 Closed Alpha + Phase 5 Viewers, Benchmarks & Pruning | 0/TBD | Not started | - |
-| 8. Gate 8 Hardened Public Portal | 0/TBD | Not started | - |
-| 9. Gate 9 Multi-Generational Validation & Release Sign-Off | 0/TBD | Not started | - |
+| 3. Gate 4 Ledger Reconciliation (`mk_civilisation` → `mk_engine::regional`) | 1/1 | Complete | 2026-12-03 |
+| 4. Phase 4b Industry & Founding Town Completion | 1/1 | Complete | 2026-12-03 |
+| 5. Gate 5 Social, Family, Consent & Lineage Lifecycle | 1/1 | Complete | 2026-12-03 |
+| 6. Gate 6 Determinism, Crash Recovery & Snapshot Migration | 1/1 | Complete | 2026-12-03 |
+| 7. Gate 7 Closed Alpha + Phase 5 Viewers, Benchmarks & Pruning | 1/1 | Complete | 2026-12-03 |
+| 8. Gate 8 Hardened Public Portal | 1/1 | Complete | 2026-12-03 |
+| 9. Gate 9 Multi-Generational Validation & Release Sign-Off | 1/1 | Complete | 2026-12-03 |

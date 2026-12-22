@@ -20,13 +20,14 @@ island serve   --frontend-only --backend <url> [--bind 0.0.0.0:3000]
 island export  --to <dir> [--backend <url>]
 island run     (--scenario <path> | --snapshot <path>) [--steps <n>] [--dt <seconds>]
                [--save <path>] [--save-root <dir>]
-island replay  --scenario <path> --log <path> [--until <tick>] [--tick-budget <n>]
+island replay  --scenario <path> --log <path> [--until <tick>] [--tick-budget <n>] [--provenance-json]
 island inspect --snapshot <path> [--scenario <path>]
 island survey-resources (--scenario <path> | --snapshot <path>) --to <new-json-file>
 
 serve    the dashboard: the overview at /, the roster at /people, the island
-         itself at /island and the Human Creator at /creator, with the JSON
-         behind them under /api.
+         itself at /island, God's UI at /god, the Public Spectator UI at
+         /spectate (and /public), and the Human Creator at /creator, with the
+         JSON behind them under /api.
   --data-dir DIR   where people are stored (default ./island-data)
   --seed HEX       64 hex characters; the same seed and the same creations
                    rebuild the same people (default all zeroes)
@@ -89,6 +90,7 @@ replay   a recorded run, printing the digest it reaches. It should be the
          digest the original run printed.
   --scenario PATH  the scenario the log was recorded against
   --log PATH       the log to replay
+  --provenance-json  write verified command history as JSON to stdout
   --until TICK     stop at this tick (default: the log's last command)
   --tick-budget N  maximum replay ticks (default 700000); explicitly increase
                    for longer histories
@@ -111,9 +113,9 @@ Two tokens, answering two questions. ISLAND_CONTROL_TOKEN decides who may
 change the island: set it and every write needs `Authorization: Bearer
 <token>`; without it only a loopback bind accepts writes at all.
 ISLAND_READ_TOKEN decides who may look. Reads are open without it, which is
-right on a loopback bind and a decision anywhere else -- a backend bound to
-0.0.0.0 with neither token is readable by anyone who can reach the port, and
-this says so on startup rather than leaving it to be discovered.
+right on a loopback bind and forbidden off-host -- non-loopback binds fail
+closed unless ISLAND_READ_TOKEN, ISLAND_CONTROL_TOKEN, and
+ISLAND_BEHIND_TLS_PROXY=1 are all set.
 
 Set ISLAND_ACCESS_LOG=off to silence the request log.";
 
@@ -217,6 +219,7 @@ fn headless_replay(args: &[String]) {
             "--tick-budget",
             mk_engine::regional::replay::MAX_REPLAY_TICKS,
         ),
+        args.iter().any(|arg| arg == "--provenance-json"),
     ));
 }
 
@@ -390,7 +393,10 @@ fn main() {
              whatever address people actually open) or a browser will refuse them."
         );
         println!("Press Ctrl-C to stop.");
-        let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
+        let runtime = tokio::runtime::Runtime::new().unwrap_or_else(|err| {
+            eprintln!("could not start async runtime: {err}");
+            std::process::exit(1);
+        });
         if let Err(err) = runtime.block_on(serve::server::run_frontend(
             bind,
             ServeConfig {
@@ -578,6 +584,8 @@ fn main() {
     // be sending them to a banner saying so.
     if world.is_some() {
         println!("  The island      http://{bind}/island");
+        println!("  God's UI        http://{bind}/god");
+        println!("  Public Spectator http://{bind}/spectate");
     }
     println!("  Create a human  http://{bind}/creator");
     println!(
@@ -607,15 +615,17 @@ fn main() {
     if !bind.ip().is_loopback() && !reads.needs_token() {
         println!();
         println!(
-            "  This backend is bound to {bind}, so anyone who can reach that port can read \
-             everything on this island: every person's full record included. Set \
-             {READ_TOKEN_ENV} before exposing it to a network you do not control."
+            "  This backend is bound to non-loopback {bind}. Off-host binds require \
+             {READ_TOKEN_ENV}, {TOKEN_ENV}, and ISLAND_BEHIND_TLS_PROXY=1."
         );
         println!();
     }
     println!("Press Ctrl-C to stop. Set ISLAND_ACCESS_LOG=off to silence the request log.");
 
-    let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
+    let runtime = tokio::runtime::Runtime::new().unwrap_or_else(|err| {
+        eprintln!("could not start async runtime: {err}");
+        std::process::exit(1);
+    });
     let world_to_stop = world.clone();
     let served = runtime.block_on(serve::server::run_with_config(
         Arc::new(Mutex::new(population)),

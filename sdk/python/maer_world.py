@@ -76,6 +76,12 @@ class Client:
             {"command_id": command_id, "action": {"action": action, **fields}},
         )
 
+    def participant_outcome(self, command: int, receipt: str) -> dict:
+        """Read a short-lived regional result using the receipt from submission."""
+        if type(command) is not int or command <= 0 or not isinstance(receipt, str) or not receipt:
+            raise ValueError("A command number and receipt are required")
+        return self._post_json("/v1/outcome", {"command": command, "receipt": receipt})
+
     def embodiment_lifecycle(
         self, command_id: str, action: str, /, *, account_id: str | None = None
     ) -> dict:
@@ -99,6 +105,23 @@ class Client:
             raise ValueError("Fields must not override the action name")
         return self._post_json(
             "/v1/timed-actions",
+            {"command_id": command_id, "action": {"action": action, **fields}},
+        )
+
+    def society_action(self, command_id: str, action: str, /, **fields) -> dict:
+        """Queue a regional economy, employment or property command."""
+        if not isinstance(command_id, str) or not command_id or action not in (
+            "transfer_money", "claim_land_parcel", "list_land_parcel",
+            "buy_land_parcel", "cancel_land_listing", "list_material_offer",
+            "accept_material_offer", "cancel_material_offer", "post_job_contract",
+            "claim_job_contract", "settle_job_contract", "cancel_job_contract",
+            "register_enterprise", "offer_employment", "accept_employment",
+        ):
+            raise ValueError("Invalid society command")
+        if {"action", "actor_id", "account_id", "inhabitant_id", "command_id"} & fields.keys():
+            raise ValueError("Reserved society command fields")
+        return self._post_json(
+            "/v1/society",
             {"command_id": command_id, "action": {"action": action, **fields}},
         )
 

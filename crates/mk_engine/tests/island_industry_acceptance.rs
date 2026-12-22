@@ -39,9 +39,12 @@ fn hex(d: [u8; 32]) -> String {
 /// ended has been closed.
 fn run_months(life: &mut IslandLife, seconds: u64) {
     let month_s = life.money.as_ref().expect("the books are open").month_s;
-    let end_s = life.sim_time_s + seconds;
-    while life.sim_time_s < end_s {
-        let step = month_s.min(end_s - life.sim_time_s);
+    // advance carries fractional ticks into the next call. Counting only
+    // completed ticks here would request those seconds a second time.
+    let mut remaining = seconds;
+    while remaining > 0 {
+        let step = month_s.min(remaining);
+        remaining -= step;
         life.advance(step)
             .unwrap_or_else(|e| panic!("at {} s: {e:?}", life.sim_time_s));
         let money = life.money.as_ref().unwrap();
@@ -79,7 +82,18 @@ fn slow_a_year_of_industry_and_money_closes_every_ledger_and_resumes_exactly() {
 
     run_months(&mut life, year_s - half_s);
     run_months(&mut resumed, year_s - half_s);
-    assert_eq!(life.sim_time_s, start_s + year_s);
+    // An orbital year need not end on a human tick. Verify the exact
+    // requested duration before completing the tick that closes month 12.
+    for world in [&mut life, &mut resumed] {
+        let remainder = world.scheduler.accumulators.remainder_s;
+        assert_eq!(world.sim_time_s + remainder, start_s + year_s);
+        let tick = world.scenario.cadences.human_seconds;
+        if remainder > 0 {
+            world.advance(tick - remainder).unwrap();
+        }
+        assert_eq!(world.sim_time_s, start_s + year_s.div_ceil(tick) * tick);
+        assert_eq!(world.scheduler.accumulators.remainder_s, 0);
+    }
     assert_eq!(
         hex(life.state_digest()),
         hex(resumed.state_digest()),
@@ -87,15 +101,16 @@ fn slow_a_year_of_industry_and_money_closes_every_ledger_and_resumes_exactly() {
     );
 
     // The year's audits all ran: one carbon audit an hour at the least, and
-    // the island's water every hour.
-    let hours = year_s / 3_600;
+    // the first hour opens the water window and each later hour closes one (D29).
+    let hours = (life.sim_time_s - start_s) / 3_600;
     assert!(
         life.audits_closed >= hours,
         "{} carbon audits in {hours} hours",
         life.audits_closed
     );
-    assert!(
-        life.water_audits_closed >= hours,
+    assert_eq!(
+        life.water_audits_closed,
+        hours - 1,
         "{} water audits in {hours} hours",
         life.water_audits_closed
     );
@@ -131,4 +146,17 @@ fn slow_a_year_of_industry_and_money_closes_every_ledger_and_resumes_exactly() {
         chain.fields.len(),
         hex(life.state_digest())
     );
+}
+
+#[test]
+fn advancing_a_partial_tick_preserves_the_requested_duration() {
+    let mut life = bootstrap_life();
+    let start = life.sim_time_s;
+    let tick = life.scenario.cadences.human_seconds;
+    run_months(&mut life, tick + 1);
+    assert_eq!(life.sim_time_s, start + tick);
+    assert_eq!(life.scheduler.accumulators.remainder_s, 1);
+    run_months(&mut life, tick - 1);
+    assert_eq!(life.sim_time_s, start + 2 * tick);
+    assert_eq!(life.scheduler.accumulators.remainder_s, 0);
 }

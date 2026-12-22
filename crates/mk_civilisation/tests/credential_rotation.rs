@@ -203,3 +203,87 @@ fn concurrent_connections_cannot_rotate_or_revoke_same_token_twice() {
         vec!["revoke".to_string()]
     );
 }
+
+#[test]
+fn regional_credentials_never_create_prototype_citizens_or_duplicate_grants() {
+    use mk_civilisation::PersistedEmbodimentBinding;
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("world.sqlite");
+    let mut store = Store::open(&db, 10000, 1000).unwrap();
+    let mut binding = PersistedEmbodimentBinding {
+        account_id: "alice".into(),
+        inhabitant_id: "body-a".into(),
+        scenario_digest: "a".repeat(64),
+        provider_kind: "external.llm-v1".into(),
+        lifecycle_state: "connected".into(),
+        admitted_tick: 15,
+        starter_grant_issued: false,
+    };
+    let token = store.issue_participant(&binding).unwrap();
+    assert!(store.issue_participant(&binding).is_err());
+    binding.account_id = "bob".into();
+    assert!(store.issue_participant(&binding).is_err());
+    binding.inhabitant_id = "body-b".into();
+    store.issue_participant(&binding).unwrap();
+    drop(store);
+    let mut restored = Store::open(&db, 10000, 1000).unwrap();
+    assert_eq!(
+        restored.participant_binding(&token).unwrap().inhabitant_id,
+        "body-a"
+    );
+    assert!(restored
+        .agent_execute(
+            &token,
+            "trade",
+            AgentAction::Transfer {
+                to: "bob".into(),
+                amount: 1
+            }
+        )
+        .is_err());
+    let fresh = restored.rotate_self_credential(&token).unwrap();
+    assert!(restored.participant_binding(&token).is_err());
+    assert_eq!(
+        restored.participant_binding(&fresh).unwrap().account_id,
+        "alice"
+    );
+    assert!(restored
+        .revoked_participants(&binding.scenario_digest)
+        .unwrap()
+        .is_empty());
+    restored.revoke_self_credential(&fresh).unwrap();
+    restored.revoke("bob").unwrap();
+    assert!(restored
+        .revoked_participants(&"b".repeat(64))
+        .unwrap()
+        .is_empty());
+    let revoked = restored
+        .revoked_participants(&binding.scenario_digest)
+        .unwrap();
+    assert_eq!(revoked.len(), 2);
+    assert_eq!(revoked[0].inhabitant_id, "body-a");
+    assert_eq!(revoked[1].inhabitant_id, "body-b");
+    assert!(restored.participant_binding(&fresh).is_err());
+}
+
+#[test]
+fn legacy_credentials_cannot_command_the_region_before_ledger_freeze() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path().join("world.sqlite"), 10_000, 1_000).unwrap();
+    let token = store.provision("owner", "alice").unwrap();
+    store
+        .bind_embodiment(&mk_civilisation::PersistedEmbodimentBinding {
+            account_id: "alice".into(),
+            inhabitant_id: "body-a".into(),
+            scenario_digest: "a".repeat(64),
+            provider_kind: "external.llm-v1".into(),
+            lifecycle_state: "connected".into(),
+            admitted_tick: 15,
+            starter_grant_issued: true,
+        })
+        .unwrap();
+    assert!(matches!(
+        store.participant_binding(&token),
+        Err(StoreError::Conflict)
+    ));
+}

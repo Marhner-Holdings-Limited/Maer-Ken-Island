@@ -44,8 +44,8 @@ export function createComputerRouter({ gmail = defaultGmail, search = defaultSea
   router.post('/:agentId/search', async (req, res) => {
     const { agentId } = req.params;
     const { query } = req.body ?? {};
-    if (typeof query !== 'string' || query.trim().length === 0) {
-      return res.status(400).json({ error: 'missing "query"' });
+    if (typeof query !== 'string' || query.trim().length === 0 || query.length > 512) {
+      return res.status(400).json({ error: 'missing or oversized "query"' });
     }
     try {
       const { results, satisfaction } = await search.webSearch(query);
@@ -61,6 +61,9 @@ export function createComputerRouter({ gmail = defaultGmail, search = defaultSea
     const { to, subject, body } = req.body ?? {};
     if (typeof to !== 'string' || typeof subject !== 'string' || typeof body !== 'string') {
       return res.status(400).json({ error: 'missing "to"/"subject"/"body"' });
+    }
+    if (subject.length > 256 || body.length > 32768) {
+      return res.status(400).json({ error: 'oversized "subject" or "body"' });
     }
     // Only configured contacts can be reached; an agent can never address an
     // arbitrary mailbox.

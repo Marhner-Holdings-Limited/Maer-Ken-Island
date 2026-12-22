@@ -85,6 +85,23 @@ impl JointId {
         JointId::RightAnkle,
     ];
 
+    pub const fn index(self) -> usize {
+        match self {
+            JointId::LeftShoulder => 0,
+            JointId::LeftElbow => 1,
+            JointId::LeftWrist => 2,
+            JointId::RightShoulder => 3,
+            JointId::RightElbow => 4,
+            JointId::RightWrist => 5,
+            JointId::LeftHip => 6,
+            JointId::LeftKnee => 7,
+            JointId::LeftAnkle => 8,
+            JointId::RightHip => 9,
+            JointId::RightKnee => 10,
+            JointId::RightAnkle => 11,
+        }
+    }
+
     /// Distal joints (wrist/ankle) are more sensitive to fatigue-driven
     /// micro-stress than proximal joints (shoulder/hip) — a real
     /// biomechanical relationship (smaller joints, less muscular support).
@@ -300,7 +317,7 @@ impl ProprioceptionSnapshot {
     }
 
     pub fn joint(&self, id: JointId) -> JointCondition {
-        self.joints[JointId::ALL.iter().position(|j| *j == id).unwrap()]
+        self.joints[id.index()]
     }
 
     fn defaults() -> Self {
@@ -453,5 +470,12 @@ mod tests {
         assert!((knee.flexibility - 0.3).abs() < 1e-6);
         assert!((knee.stress - 0.6).abs() < 1e-6);
         assert!(snapshot.overall_flexibility < 0.9);
+    }
+
+    #[test]
+    fn joint_id_index_matches_all_array_order() {
+        for (i, joint) in JointId::ALL.iter().enumerate() {
+            assert_eq!(joint.index(), i);
+        }
     }
 }

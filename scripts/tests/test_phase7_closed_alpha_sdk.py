@@ -178,7 +178,7 @@ class Phase7ClosedAlphaSdkTests(unittest.TestCase):
             tool_names = {t.name for t in alpha_mcp._tool_manager.list_tools()}
             self.assertEqual(
                 tool_names,
-                {"maer_me", "maer_action", "maer_timed_action", "maer_social_action", "maer_lifecycle"},
+                {"maer_me", "maer_action", "maer_timed_action", "maer_social_action", "maer_lifecycle", "maer_society_action", "maer_outcome"},
             )
 
             tools_by_name = {t.name: t for t in alpha_mcp._tool_manager.list_tools()}

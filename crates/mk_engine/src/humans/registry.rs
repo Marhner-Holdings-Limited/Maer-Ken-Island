@@ -162,12 +162,11 @@ impl HumanRegistry {
     /// Set storage backend
     pub fn set_storage(&mut self, storage: HumanStorage) -> Result<(), HumanStorageError> {
         storage.init()?;
-        self.storage = Some(storage);
+        let storage = self.storage.insert(storage);
         // Reconcile snapshot-loaded humans with the persistent store. A
         // resumed snapshot already contains the authoritative state, so an
         // existing profile must be updated rather than created a second time.
         for human in &self.humans {
-            let storage = self.storage.as_ref().unwrap();
             if storage.human_exists(human.agent_id()) {
                 storage.update_human(human)?;
             } else {

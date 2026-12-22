@@ -1118,6 +1118,33 @@ impl Store {
         &mut self,
         binding: &PersistedEmbodimentBinding,
     ) -> Result<(), StoreError> {
+        self.persist_binding(binding, None)
+    }
+
+    /// Issue access to a body already admitted by the regional simulation.
+    /// This does not run the prototype Admit command or create a wallet.
+    pub fn issue_participant(
+        &mut self,
+        binding: &PersistedEmbodimentBinding,
+    ) -> Result<String, StoreError> {
+        if binding.starter_grant_issued
+            || !matches!(
+                binding.lifecycle_state.as_str(),
+                "connected" | "disconnected"
+            )
+        {
+            return Err(StoreError::Domain(Error::Invalid));
+        }
+        let (token, hash) = new_credential()?;
+        self.persist_binding(binding, Some(&hash))?;
+        Ok(token)
+    }
+
+    fn persist_binding(
+        &mut self,
+        binding: &PersistedEmbodimentBinding,
+        credential: Option<&str>,
+    ) -> Result<(), StoreError> {
         if !valid(&binding.account_id)
             || !valid(&binding.inhabitant_id)
             || !valid_hex_digest(&binding.scenario_digest)
@@ -1137,6 +1164,15 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(hash) = credential {
+            if tx.execute(
+                "INSERT OR IGNORE INTO agent_credentials(agent,token_hash) VALUES(?1,?2)",
+                params![binding.account_id, hash],
+            )? != 1
+            {
+                return Err(StoreError::Conflict);
+            }
+        }
         let revoked: Option<i64> = tx
             .query_row(
                 "SELECT revoked FROM agent_credentials WHERE agent=?1",
@@ -1229,6 +1265,22 @@ impl Store {
         Ok(())
     }
 
+    /// Resolve a participant from a current credential, never a client-supplied ID.
+    pub fn participant_binding(
+        &self,
+        token: &str,
+    ) -> Result<PersistedEmbodimentBinding, StoreError> {
+        let account = authenticate(&self.db, token)?;
+        let binding = self
+            .embodiment_for_account(&account)?
+            .filter(|b| matches!(b.lifecycle_state.as_str(), "connected" | "disconnected"))
+            .ok_or(StoreError::Domain(Error::Forbidden))?;
+        if binding.starter_grant_issued && !self.is_reconciled()? {
+            return Err(StoreError::Conflict);
+        }
+        Ok(binding)
+    }
+
     pub fn embodiment_for_account(
         &self,
         account_id: &str,
@@ -1256,10 +1308,29 @@ impl Store {
     }
 
     pub fn list_embodiments(&self) -> Result<Vec<PersistedEmbodimentBinding>, StoreError> {
+        self.binding_rows(None)
+    }
+
+    /// Durable revocations survive gateway restarts and island rollbacks.
+    pub fn revoked_participants(
+        &self,
+        scenario: &str,
+    ) -> Result<Vec<PersistedEmbodimentBinding>, StoreError> {
+        self.binding_rows(Some(scenario))
+    }
+
+    fn binding_rows(
+        &self,
+        revoked_scenario: Option<&str>,
+    ) -> Result<Vec<PersistedEmbodimentBinding>, StoreError> {
         let mut stmt = self.db.prepare(
-            "SELECT account_id,inhabitant_id,scenario_digest,provider_kind,lifecycle_state,admitted_tick,starter_grant_issued FROM embodiment_bindings ORDER BY account_id",
+            "SELECT account_id,inhabitant_id,scenario_digest,provider_kind,lifecycle_state,admitted_tick,starter_grant_issued
+             FROM embodiment_bindings
+             WHERE ?1 IS NULL OR (scenario_digest=?1 AND lifecycle_state='revoked'
+               AND EXISTS (SELECT 1 FROM agent_credentials WHERE agent=account_id AND revoked=1))
+             ORDER BY account_id",
         )?;
-        let rows = stmt.query_map([], |r| {
+        let rows = stmt.query_map([revoked_scenario], |r| {
             let tick: i64 = r.get(5)?;
             let grant: i64 = r.get(6)?;
             Ok(PersistedEmbodimentBinding {

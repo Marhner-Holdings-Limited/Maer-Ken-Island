@@ -65,10 +65,11 @@ fn main() {
         [] => usage(),
         [cmd] if cmd == "founders" => {
             let population = open(&flags);
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&population.summaries()).unwrap()
-            );
+            let json = serde_json::to_string_pretty(&population.summaries()).unwrap_or_else(|e| {
+                eprintln!("failed to serialize population summaries: {e}");
+                std::process::exit(1);
+            });
+            println!("{json}");
         }
         [cmd, name, sex, birth, lat, lon] if cmd == "create" => {
             let birth_instant: DateTime<Utc> = birth.parse().unwrap_or_else(|_| usage());
@@ -98,7 +99,11 @@ fn main() {
                     if let Some(err) = &created.storage_error {
                         eprintln!("warning: {err}");
                     }
-                    println!("{}", serde_json::to_string_pretty(&created).unwrap());
+                    let json = serde_json::to_string_pretty(&created).unwrap_or_else(|e| {
+                        eprintln!("failed to serialize created human: {e}");
+                        std::process::exit(1);
+                    });
+                    println!("{json}");
                 }
                 Err(CreateHumanError::Invalid(errors)) => {
                     for error in errors {

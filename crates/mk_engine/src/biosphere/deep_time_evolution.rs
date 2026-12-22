@@ -855,7 +855,7 @@ impl DeepTimeEvolution {
                 .push(speciation_time);
         }
         for (species_id, mut times) in times_by_species {
-            times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            times.sort_by(f64::total_cmp);
             for pair in times.windows(2) {
                 if pair[1] - pair[0] < MINIMUM_SPECIATION_TIMESCALE_YEARS {
                     return Err(format!("Species {} speciated too recently", species_id));
@@ -1528,5 +1528,14 @@ mod population_growth_tests {
         evolution.apply_population_growth(&mut species, 0.0);
 
         assert_eq!(species[0].population_size, 100_000);
+    }
+
+    #[test]
+    fn speciation_history_handles_nan_timestamp_without_panicking() {
+        let mut evolution = DeepTimeEvolution::new();
+        evolution.current_time_years = 10_000_000.0;
+        evolution.last_speciation_times.push((1, f64::NAN));
+        evolution.last_speciation_times.push((1, 1000.0));
+        assert!(evolution.validate_append_only_history().is_err());
     }
 }

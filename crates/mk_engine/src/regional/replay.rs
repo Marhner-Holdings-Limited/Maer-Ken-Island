@@ -464,6 +464,24 @@ pub fn replay_island_with_budget(
     until_tick: u64,
     max_replay_ticks: u64,
 ) -> Result<IslandLife, IslandReplayError> {
+    replay_observed(
+        canon,
+        scenario,
+        log,
+        until_tick,
+        max_replay_ticks,
+        &mut |_, _| {},
+    )
+}
+
+pub(super) fn replay_observed(
+    canon: Arc<CanonLocked>,
+    scenario: IslandScenario,
+    log: &IslandReplayLog,
+    until_tick: u64,
+    max_replay_ticks: u64,
+    observe: &mut dyn FnMut(&IslandReplayEntry, &Applied),
+) -> Result<IslandLife, IslandReplayError> {
     // File loading checks the format version, but public in-memory logs can be
     // constructed directly. Apply the same fail-fast contract before the
     // scenario is bootstrapped or any entry is interpreted.
@@ -516,12 +534,14 @@ pub fn replay_island_with_budget(
         while life.tick < entry.tick {
             life.advance(step).map_err(IslandReplayError::Island)?;
         }
-        life.apply_command_with_sequence(entry.command.clone(), entry.sequence)
+        let applied = life
+            .apply_command_with_sequence(entry.command.clone(), entry.sequence)
             .map_err(|e| IslandReplayError::Refused {
                 tick: entry.tick,
                 sequence: entry.sequence,
                 why: e.to_string(),
             })?;
+        observe(entry, &applied);
     }
     while life.tick < until_tick {
         life.advance(step).map_err(IslandReplayError::Island)?;

@@ -200,12 +200,46 @@ pub fn replay(
     log_path: &Path,
     until: Option<u64>,
     tick_budget: u64,
+    provenance_json: bool,
 ) -> Result<(), String> {
     let scenario = IslandScenario::load(scenario_path).map_err(|e| e.to_string())?;
     let canon = canon_for(scenario_path, &scenario)?;
     let log = IslandReplayLog::load(log_path).map_err(|e| e.to_string())?;
 
     let until = until.unwrap_or_else(|| log.entries().iter().map(|e| e.tick).max().unwrap_or(0));
+    if provenance_json {
+        use mk_engine::regional::provenance::{
+            replay_with_provenance_budget, serialize_provenance_bounded,
+        };
+        use std::io::Write;
+        let secrets: Vec<_> = [
+            "ISLAND_CONTROL_TOKEN",
+            "ISLAND_READ_TOKEN",
+            "MK_STORAGE_KEY",
+            "MAER_OPERATOR_TOKEN",
+            "MAER_TOKEN",
+            "COMPUTER_SERVICE_TOKEN",
+        ]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .filter(|value| !value.is_empty())
+        .collect();
+        let refs: Vec<_> = secrets.iter().map(String::as_str).collect();
+        let (_, records) = replay_with_provenance_budget(
+            Arc::new(canon),
+            scenario,
+            &log,
+            until,
+            tick_budget,
+            &refs,
+        )
+        .map_err(|e| format!("the replay stopped: {e}"))?;
+        let bytes = serialize_provenance_bounded(&records).map_err(|e| e.to_string())?;
+        return std::io::stdout()
+            .lock()
+            .write_all(&bytes)
+            .map_err(|e| e.to_string());
+    }
     println!("{}", log_path.display());
     println!("  commands  {}", log.entries().len());
     println!("  to tick   {until}");

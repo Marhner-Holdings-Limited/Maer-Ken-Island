@@ -141,6 +141,9 @@ pub struct SimHandle {
     pacing: Arc<Mutex<Pacing>>,
     commands: Sender<Queued>,
     outcomes: Arc<Mutex<BTreeMap<u64, Outcome>>>,
+    // Scope transient HTTP receipts to this queue. Never part of replay state.
+    pub(super) queue_id: u128,
+    pub(super) scenario_digest: String,
     next_id: Arc<AtomicU64>,
     /// The island's terrain, copied once at startup.
     ///
@@ -428,7 +431,9 @@ impl SimHandle {
         let mut outcomes = self.locked_outcomes();
         outcomes.insert(id, outcome);
         while outcomes.len() > OUTCOMES_KEPT {
-            let oldest = *outcomes.keys().next().expect("not empty");
+            let Some(&oldest) = outcomes.keys().next() else {
+                break;
+            };
             outcomes.remove(&oldest);
         }
     }
@@ -598,6 +603,8 @@ pub fn spawn_persisting(
         })),
         commands,
         outcomes: Arc::new(Mutex::new(BTreeMap::new())),
+        queue_id: rand::random(),
+        scenario_digest: life.scenario_digest_hex(),
         next_id: Arc::new(AtomicU64::new(1)),
         log_error: Arc::new(Mutex::new(None)),
         thread: Arc::new(Mutex::new(None)),
@@ -1237,7 +1244,9 @@ fn record(outcomes: &Mutex<BTreeMap<u64, Outcome>>, id: u64, outcome: Outcome) {
     };
     outcomes.insert(id, outcome);
     while outcomes.len() > OUTCOMES_KEPT {
-        let oldest = *outcomes.keys().next().expect("not empty");
+        let Some(&oldest) = outcomes.keys().next() else {
+            break;
+        };
         outcomes.remove(&oldest);
     }
 }

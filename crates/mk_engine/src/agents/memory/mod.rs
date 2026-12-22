@@ -73,7 +73,7 @@ impl MemorySystem {
         if self.episodic.len() > self.max_episodic {
             // Remove least salient memory
             self.episodic
-                .sort_by(|a, b| a.salience.partial_cmp(&b.salience).unwrap());
+                .sort_by(|a, b| a.salience.total_cmp(&b.salience));
             self.episodic.remove(0);
         }
     }
@@ -256,5 +256,33 @@ mod tests {
             memory.learn_fact(&format!("biome_{i}"), MemorySystem::AFFORDS, "food", 1);
         }
         assert_eq!(memory.semantic.len(), memory.max_semantic);
+    }
+
+    #[test]
+    fn remember_event_handles_non_finite_salience_without_panicking() {
+        let mut memory = MemorySystem::new();
+        memory.max_episodic = 2;
+        memory.remember_event(EpisodicMemoryEntry {
+            tick: 1,
+            event_type: "a".into(),
+            context: "finite".into(),
+            salience: 0.5,
+            emotional_valence: 0.0,
+        });
+        memory.remember_event(EpisodicMemoryEntry {
+            tick: 2,
+            event_type: "b".into(),
+            context: "nan".into(),
+            salience: f64::NAN,
+            emotional_valence: 0.0,
+        });
+        memory.remember_event(EpisodicMemoryEntry {
+            tick: 3,
+            event_type: "c".into(),
+            context: "third".into(),
+            salience: 0.8,
+            emotional_valence: 0.0,
+        });
+        assert_eq!(memory.episodic.len(), 2);
     }
 }

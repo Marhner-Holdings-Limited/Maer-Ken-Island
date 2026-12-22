@@ -1,5 +1,7 @@
 //! Loopback-only closed-alpha HTTP gateway. Admission and revocation are local
 //! operator commands, never public API operations.
+#[path = "gateway/participant.rs"]
+mod participant;
 use mk_civilisation::{AgentAction, Error, Position, Store, StoreError};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -86,7 +88,11 @@ impl GatewayRateLimiter {
     fn check_at(&self, key: &str, now_ms: u64) -> Result<(), u64> {
         let mut map = self.buckets.lock().unwrap_or_else(|p| p.into_inner());
         if !map.contains_key(key) && map.len() >= 4096 {
-            if let Some(oldest) = map.keys().next().cloned() {
+            if let Some(oldest) = map
+                .iter()
+                .min_by_key(|(_, (_, last_ms))| *last_ms)
+                .map(|(k, _)| k.clone())
+            {
                 map.remove(&oldest);
             }
         }
@@ -174,7 +180,7 @@ async fn main() {
 async fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().collect();
     if args.len() < 5 {
-        return Err("usage: maer-gateway DB TREASURY STARTER serve PORT | provision OWNER AGENT | rotate AGENT | revoke AGENT | reconcile RECONCILIATION_ID [SCENARIO_DIGEST] | reconciliation-status".into());
+        return Err("usage: maer-gateway DB TREASURY STARTER serve PORT | issue-participant ACCOUNT INHABITANT | bind-existing ACCOUNT INHABITANT | provision OWNER AGENT | rotate AGENT | revoke AGENT | reconcile RECONCILIATION_ID [SCENARIO_DIGEST] | reconciliation-status".into());
     }
     let treasury = args[2].parse().map_err(|_| "invalid treasury")?;
     let starter = args[3].parse().map_err(|_| "invalid starter")?;
@@ -183,6 +189,22 @@ async fn run() -> Result<(), String> {
         return Err("world has no canonical terrain binding; run maer-terrain-overlay with the trusted island export before serving".into());
     }
     match (args[4].as_str(), args.len()) {
+        ("bind-existing", 7) => {
+            let mut binding = participant::live_binding(&args[5], &args[6])
+                .map_err(|_| "cannot verify live regional binding")?;
+            binding.starter_grant_issued = true;
+            store
+                .bind_embodiment(&binding)
+                .map_err(|e| format!("{e:?}"))?;
+        }
+        ("issue-participant", 7) => {
+            let binding = participant::live_binding(&args[5], &args[6])
+                .map_err(|_| "cannot verify live regional binding")?;
+            let token = store
+                .issue_participant(&binding)
+                .map_err(|e| format!("{e:?}"))?;
+            println!("{token}");
+        }
         ("provision", 7) => {
             let token = store
                 .provision(&args[5], &args[6])
@@ -262,6 +284,8 @@ async fn run() -> Result<(), String> {
                         .expect("validated terrain response headers")
                 });
             let state = Arc::new(Mutex::new(store));
+            let revocations = state.clone();
+            let participant = participant::routes(state.clone());
             let db = warp::any().map(move || state.clone());
             let map_cell = warp::path!("v1" / "map" / "cell")
                 .and(warp::get())
@@ -282,11 +306,18 @@ async fn run() -> Result<(), String> {
                 .and(warp::path::end())
                 .and(warp::get())
                 .map(|| respond(StatusCode::OK, json!({"status":"ok","mode":"closed-alpha"})));
+            let regional = env::var_os("MAER_ISLAND_PORT").is_some();
             let me = warp::path!("v1" / "me")
                 .and(warp::get())
                 .and(auth)
                 .and(db.clone())
-                .map(|header: Option<String>, db: Arc<Mutex<Store>>| {
+                .map(move |header: Option<String>, db: Arc<Mutex<Store>>| {
+                    if regional {
+                        return match bearer(&header).and_then(|token| db.lock().map_err(|_| StoreError::Corrupt)?.participant_binding(token)) {
+                            Ok(binding) => respond(StatusCode::OK, json!({"agent":binding.account_id,"inhabitant_id":binding.inhabitant_id})),
+                            Err(e) => error(e),
+                        };
+                    }
                     let result = (|| {
                         let token = bearer(&header)?;
                         let mut store = db.lock().map_err(|_| StoreError::Corrupt)?;
@@ -359,7 +390,10 @@ async fn run() -> Result<(), String> {
                 .and(warp::body::json::<Request>())
                 .and(db.clone())
                 .map(
-                    |header: Option<String>, request: Request, db: Arc<Mutex<Store>>| {
+                    move |header: Option<String>, request: Request, db: Arc<Mutex<Store>>| {
+                        if regional {
+                            return error(StoreError::Domain(Error::Forbidden));
+                        }
                         let result = (|| {
                             let token = bearer(&header)?;
                             let mut store = db.lock().map_err(|_| StoreError::Corrupt)?;
@@ -428,20 +462,13 @@ async fn run() -> Result<(), String> {
                         Err(e) => error(e),
                     }
                 });
-            let viewer = warp::path::end().and(warp::get()).map(|| {
-                warp::reply::with_header(
-                    warp::reply::html(include_str!("../../static/world.html")),
-                    "Content-Security-Policy",
-                    "default-src 'self'; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
-                )
-            });
-            let viewer_script = warp::path!("world.mjs").and(warp::get()).map(|| {
-                warp::reply::with_header(
-                    include_str!("../../static/world.mjs"),
-                    "Content-Type",
-                    "text/javascript; charset=utf-8",
-                )
-            });
+            let viewer = warp::path::end().and(warp::get()).map(viewer_html_response);
+            let viewer_css = warp::path!("world.css")
+                .and(warp::get())
+                .map(viewer_css_response);
+            let viewer_script = warp::path!("world.mjs")
+                .and(warp::get())
+                .map(viewer_script_response);
             let limiter = GatewayRateLimiter::from_env();
             let v1_routes = map
                 .or(map_cell)
@@ -449,6 +476,7 @@ async fn run() -> Result<(), String> {
                 .or(me_revoke)
                 .or(me_audit)
                 .or(me)
+                .or(participant)
                 .or(actions)
                 .or(operator_reconcile)
                 .or(operator_reconciliation_status);
@@ -478,9 +506,21 @@ async fn run() -> Result<(), String> {
                         Err(err)
                     }
                 });
-            warp::serve(health.or(rate_limited_v1).or(viewer).or(viewer_script))
-                .run(([127, 0, 0, 1], port))
-                .await;
+            let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
+                .await
+                .map_err(|e| format!("failed to bind 127.0.0.1:{port}: {e}"))?;
+            participant::monitor_revocations(revocations);
+            warp::serve(
+                health
+                    .or(rate_limited_v1)
+                    .or(viewer)
+                    .or(viewer_css)
+                    .or(viewer_script),
+            )
+            .incoming(listener)
+            .graceful(shutdown_requested())
+            .run()
+            .await;
         }
         _ => return Err("invalid operation".into()),
     }
@@ -578,6 +618,138 @@ mod tests {
         assert!(buckets.contains_key("127.0.0.1"));
         assert!(buckets.contains_key("10.0.0.2"));
         assert!(buckets.contains_key("unknown-peer"));
+    }
+
+    #[test]
+    fn gateway_rate_limiter_evicts_stalest_timestamp_not_lexicographically_first() {
+        let limiter = GatewayRateLimiter::new(2, 60);
+        assert_eq!(limiter.check_at("aaa-newer", 500), Ok(()));
+        assert_eq!(limiter.check_at("zzz-oldest", 100), Ok(()));
+        for i in 0..4094 {
+            assert_eq!(
+                limiter.check_at(&format!("peer-{i:04}"), 200 + i as u64),
+                Ok(())
+            );
+        }
+        assert_eq!(limiter.check_at("trigger-eviction", 5000), Ok(()));
+        let buckets = limiter.buckets.lock().unwrap();
+        assert!(!buckets.contains_key("zzz-oldest"));
+        assert!(buckets.contains_key("aaa-newer"));
+    }
+
+    #[test]
+    fn viewer_responses_enforce_strict_csp_and_security_headers() {
+        let html = viewer_html_response();
+        assert_eq!(html.status(), StatusCode::OK);
+        let csp = html
+            .headers()
+            .get("Content-Security-Policy")
+            .and_then(|v| v.to_str().ok())
+            .unwrap();
+        assert!(
+            !csp.contains("unsafe-inline"),
+            "CSP must not allow unsafe-inline: {csp}"
+        );
+        assert_eq!(
+            html.headers()
+                .get("X-Content-Type-Options")
+                .and_then(|v| v.to_str().ok()),
+            Some("nosniff")
+        );
+        assert_eq!(
+            html.headers()
+                .get("X-Frame-Options")
+                .and_then(|v| v.to_str().ok()),
+            Some("DENY")
+        );
+
+        let css = viewer_css_response();
+        assert_eq!(css.status(), StatusCode::OK);
+        assert_eq!(
+            css.headers()
+                .get("Content-Type")
+                .and_then(|v| v.to_str().ok()),
+            Some("text/css; charset=utf-8")
+        );
+        assert_eq!(
+            css.headers()
+                .get("X-Content-Type-Options")
+                .and_then(|v| v.to_str().ok()),
+            Some("nosniff")
+        );
+
+        let js = viewer_script_response();
+        assert_eq!(js.status(), StatusCode::OK);
+        assert_eq!(
+            js.headers()
+                .get("X-Content-Type-Options")
+                .and_then(|v| v.to_str().ok()),
+            Some("nosniff")
+        );
+    }
+}
+
+fn viewer_static_response(content_type: &'static str, body: &'static str) -> warp::reply::Response {
+    warp::http::Response::builder()
+        .status(StatusCode::OK)
+        .header("Content-Type", content_type)
+        .header(
+            "Content-Security-Policy",
+            "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        )
+        .header("X-Content-Type-Options", "nosniff")
+        .header("X-Frame-Options", "DENY")
+        .header("Referrer-Policy", "no-referrer")
+        .header(
+            "Permissions-Policy",
+            "geolocation=(), camera=(), microphone=()",
+        )
+        .header("Cache-Control", "no-store")
+        .body(Bytes::from_static(body.as_bytes()))
+        .expect("validated static viewer response headers")
+        .into_response()
+}
+
+fn viewer_html_response() -> warp::reply::Response {
+    viewer_static_response(
+        "text/html; charset=utf-8",
+        include_str!("../../static/world.html"),
+    )
+}
+
+fn viewer_css_response() -> warp::reply::Response {
+    viewer_static_response(
+        "text/css; charset=utf-8",
+        include_str!("../../static/world.css"),
+    )
+}
+
+fn viewer_script_response() -> warp::reply::Response {
+    viewer_static_response(
+        "text/javascript; charset=utf-8",
+        include_str!("../../static/world.mjs"),
+    )
+}
+
+async fn shutdown_requested() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = term.recv() => {}
+                }
+            }
+            Err(_) => {
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
     }
 }
 

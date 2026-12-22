@@ -69,8 +69,8 @@ missing=""
 for tool in Xvfb xdotool convert compare; do
     command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
 done
-[ -e /usr/share/vulkan/icd.d/lvp_icd.x86_64.json ] || [ -e /usr/share/vulkan/icd.d/lvp_icd.json ] \
-    || missing="$missing lavapipe(mesa-vulkan-drivers)"
+. "$(dirname "$0")/check-lavapipe.sh"
+has_lavapipe || missing="$missing lavapipe(mesa-vulkan-drivers)"
 
 if [ "${1:-}" = "--check-tools" ]; then
     if [ -n "$missing" ]; then
@@ -94,6 +94,7 @@ mkdir -p "$OUT"
 cleanup() {
     [ -n "${APP:-}" ] && kill "$APP" 2>/dev/null || true
     [ -n "${XVFB:-}" ] && kill "$XVFB" 2>/dev/null || true
+    wait
     rm -rf "$data"
 }
 trap cleanup EXIT INT TERM

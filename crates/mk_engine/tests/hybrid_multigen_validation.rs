@@ -2,7 +2,7 @@
 //! - Fast sanity test exercising mixed `native–external` reproduction,
 //!   gestation, canonical birth, `CognitionProvider::Native` offspring default,
 //!   aging/mortality estate settlement, and economic/material conservation.
-//! - `#[ignore]` slow multi-generational test (`slow_multigenerational_hybrid_validation`)
+//! - Accelerated multi-generational validation
 //!   spanning Generation 1 -> Generation 2 -> Generation 3 across mixed
 //!   native + external lineages with Siler/age mortality, estate settlement, and
 //!   full conservation + snapshot round-trip closure.
@@ -351,8 +351,7 @@ fn hybrid_multigen_sanity_conservation_and_native_offspring_default() {
 }
 
 #[test]
-#[ignore = "slow: multi-generational mixed population validation"]
-fn slow_multigenerational_hybrid_validation() {
+fn accelerated_three_generation_lifecycle_preserves_lineage_and_ledgers() {
     let mut life = island();
     let forest_cell = find_forested_cell(&life);
     let parcel_cell = find_unowned_buildable_cell(&life);

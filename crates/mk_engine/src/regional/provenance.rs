@@ -111,17 +111,130 @@ pub fn export_causal_provenance_with_secrets(
     ordered
         .into_iter()
         .map(|entry| {
-            let mut record = build_provenance_entry(entry.tick, entry.sequence, &entry.command);
-            record.account_id = record.account_id.map(|v| scrub_secrets(&v, extra_secrets));
-            record.inhabitant_id = record
-                .inhabitant_id
-                .map(|v| scrub_secrets(&v, extra_secrets));
-            record.command_id = record.command_id.map(|v| scrub_secrets(&v, extra_secrets));
-            record.command_kind = scrub_secrets(&record.command_kind, extra_secrets);
-            record.outcome = scrub_secrets(&record.outcome, extra_secrets);
-            record
+            scrub_record(
+                build_provenance_entry(entry.tick, entry.sequence, &entry.command),
+                extra_secrets,
+            )
         })
         .collect()
+}
+
+fn scrub_record(
+    mut record: CausalProvenanceEntry,
+    extra_secrets: &[&str],
+) -> CausalProvenanceEntry {
+    record.account_id = record.account_id.map(|v| scrub_secrets(&v, extra_secrets));
+    record.inhabitant_id = record
+        .inhabitant_id
+        .map(|v| scrub_secrets(&v, extra_secrets));
+    record.command_id = record.command_id.map(|v| scrub_secrets(&v, extra_secrets));
+    record.command_kind = scrub_secrets(&record.command_kind, extra_secrets);
+    record.outcome = scrub_secrets(&record.outcome, extra_secrets);
+    record
+}
+
+/// Replay the historical commands and attribute each result at application
+/// time. Return no partial timeline on a refused command or invalid replay.
+/// Use this offline for audits, since a log alone lacks generated identities.
+pub fn replay_with_provenance(
+    canon: std::sync::Arc<mk_core::canon::CanonLocked>,
+    scenario: mk_island::IslandScenario,
+    log: &IslandReplayLog,
+    until_tick: u64,
+    extra_secrets: &[&str],
+) -> Result<(super::life::IslandLife, Vec<CausalProvenanceEntry>), super::replay::IslandReplayError>
+{
+    replay_with_provenance_budget(
+        canon,
+        scenario,
+        log,
+        until_tick,
+        super::replay::MAX_REPLAY_TICKS,
+        extra_secrets,
+    )
+}
+
+/// Respect the same explicit tick limit as ordinary offline replay.
+pub fn replay_with_provenance_budget(
+    canon: std::sync::Arc<mk_core::canon::CanonLocked>,
+    scenario: mk_island::IslandScenario,
+    log: &IslandReplayLog,
+    until_tick: u64,
+    max_ticks: u64,
+    extra_secrets: &[&str],
+) -> Result<(super::life::IslandLife, Vec<CausalProvenanceEntry>), super::replay::IslandReplayError>
+{
+    let mut records = Vec::new();
+    let life = super::replay::replay_observed(
+        canon,
+        scenario,
+        log,
+        until_tick,
+        max_ticks,
+        &mut |entry, result| {
+            let mut record = build_provenance_entry(entry.tick, entry.sequence, &entry.command);
+            apply_result(&mut record, result);
+            records.push(scrub_record(record, extra_secrets));
+        },
+    )?;
+    Ok((life, records))
+}
+
+// Only export selected fields. Free-form memos, host directives, and storage
+// errors have no place in an audit of the simulation.
+fn apply_result(record: &mut CausalProvenanceEntry, result: &super::commands::Applied) {
+    use super::commands::Applied;
+    use super::interventions::IslandApplied;
+    record.outcome = match result {
+        Applied::Created(c) => {
+            record.inhabitant_id = Some(c.agent_id.clone());
+            format!("created inhabitant at cell {:?}", c.cell)
+        }
+        Applied::ExternalAdmitted(a) => {
+            record.inhabitant_id = Some(a.created.agent_id.clone());
+            format!(
+                "admitted inhabitant, starter grant issued={}",
+                a.starter_grant_issued
+            )
+        }
+        Applied::ExternalLifecycleUpdated(a) => {
+            record.inhabitant_id = Some(a.inhabitant_id.clone());
+            format!("binding state {:?}", a.state)
+        }
+        Applied::ExternalIntentionQueued(a) => {
+            record.inhabitant_id = Some(a.inhabitant_id.clone());
+            format!("queued intention {:?}", a.intent)
+        }
+        Applied::TimedActionStarted(a) => {
+            record.inhabitant_id = Some(a.inhabitant_id.clone());
+            format!(
+                "started {}, duration {} seconds",
+                a.kind_label, a.duration_s
+            )
+        }
+        Applied::SocietyApplied(a) => {
+            record.inhabitant_id = Some(a.inhabitant_id.clone());
+            format!("applied {}", a.action_label)
+        }
+        Applied::GatewayReconciled(a) => format!(
+            "imported {} citizens, {} jobs, {} parcels, {} cents",
+            a.citizens_imported, a.jobs_imported, a.parcels_imported, a.total_cents_imported
+        ),
+        Applied::SocialLifecycleUpdated(a) => format!("consent state {:?}", a.consent),
+        Applied::ParentingConsentUpdated(a) => format!("parenting consent={}", a.consenting),
+        Applied::DeceasedEstateSettled(a) => format!(
+            "settled estate, {} heirs, {} cents transferred",
+            a.heirs.len(),
+            a.transferred_cents
+        ),
+        Applied::PayrollRun { payslips } => format!("issued {payslips} payslips"),
+        Applied::Intervened(IslandApplied::Mutated { touched, .. }) => {
+            format!("{}, touched {touched}", record.outcome)
+        }
+        Applied::Intervened(IslandApplied::Control { .. }) => "issued host directive".into(),
+        Applied::Noted => "recorded control request".into(),
+        Applied::CoastalFisheryEnabled => "enabled coastal fishery".into(),
+    };
 }
 
 /// Serialize causal provenance to bounded JSON bytes, failing closed if the
@@ -131,7 +244,14 @@ pub fn export_causal_provenance_json_bounded(
     extra_secrets: &[&str],
 ) -> Result<Vec<u8>, ProvenanceError> {
     let entries = export_causal_provenance_with_secrets(log, extra_secrets);
-    let bytes = serde_json::to_vec_pretty(&entries)?;
+    serialize_provenance_bounded(&entries)
+}
+
+/// Serialize an already scrubbed timeline, including verified replay results.
+pub fn serialize_provenance_bounded(
+    entries: &[CausalProvenanceEntry],
+) -> Result<Vec<u8>, ProvenanceError> {
+    let bytes = serde_json::to_vec_pretty(entries)?;
     enforce_replay_log_cap(&bytes)?;
     Ok(bytes)
 }
@@ -500,6 +620,21 @@ fn build_provenance_entry(
             ),
         },
         IslandCommand::ExternalAccountLifecycle(cmd) => match cmd {
+            ExternalAccountLifecycleCommand::Participant {
+                account_id,
+                inhabitant_id,
+                command_id,
+                action,
+                ..
+            } => CausalProvenanceEntry {
+                tick,
+                sequence,
+                account_id: Some(account_id.clone()),
+                inhabitant_id: Some(inhabitant_id.clone()),
+                command_id: Some(command_id.clone()),
+                command_kind: format!("ExternalAccountLifecycle::{action:?}"),
+                outcome: format!("applied participant lifecycle action {action:?}"),
+            },
             ExternalAccountLifecycleCommand::Disconnect { account_id } => CausalProvenanceEntry {
                 tick,
                 sequence,

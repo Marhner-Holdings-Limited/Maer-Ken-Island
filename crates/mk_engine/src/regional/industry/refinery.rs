@@ -47,6 +47,15 @@ pub const PRODUCTS: [Product; 4] = [
 ];
 
 impl Product {
+    pub const fn index(self) -> usize {
+        match self {
+            Self::RefineryGas => 0,
+            Self::Naphtha => 1,
+            Self::Distillate => 2,
+            Self::Residue => 3,
+        }
+    }
+
     /// The IPCC 2006 fuel row whose calorific value and carbon content the
     /// product takes.
     fn ipcc_row(self) -> &'static str {
@@ -245,7 +254,7 @@ impl RefineryModel {
 
     /// IPCC's carbon (kg C per kg) for a product, before a run's scale.
     pub fn carbon_per_kg(&self, product: Product) -> f64 {
-        self.carbon_per_kg[PRODUCTS.iter().position(|p| *p == product).unwrap()]
+        self.carbon_per_kg[product.index()]
     }
 
     /// The product a cut is.
@@ -291,7 +300,7 @@ pub struct RefineryRun {
 
 impl RefineryRun {
     pub fn product_t(&self, product: Product) -> f64 {
-        self.products_t[PRODUCTS.iter().position(|p| *p == product).unwrap()]
+        self.products_t[product.index()]
     }
 }
 
@@ -439,6 +448,13 @@ mod tests {
         ];
         for cuts in invalid {
             assert!(validate_assay_yields(&cuts).is_err(), "accepted {cuts:?}");
+        }
+    }
+
+    #[test]
+    fn product_index_matches_products_array_order() {
+        for (i, product) in PRODUCTS.iter().enumerate() {
+            assert_eq!(product.index(), i);
         }
     }
 }

@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Spectator · Maer-Ken World</title>
+<meta name="description" content="Read-only public spectator view of Maer-Ken World: live island map, Native and External inhabitants, economy, generational lineage, and world chronicle.">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/portal.css">
+<link rel="icon" href="data:,">
+</head>
+<body class="ui-portal ui-spectate">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="/spectate"><span class="mark" aria-hidden="true">◈</span> Maer-Ken World <span class="sub">Live Spectator</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="#stage" aria-current="page">Live Map</a>
+      <a href="#watchlist-panel">Inhabitants</a>
+      <a href="#explore">Civilisation</a>
+      <a href="#explore" id="nav-lineage-jump">Lineage</a>
+      <a href="#explore" id="nav-chronicle-jump">Chronicle</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <div class="intro">
+    <p class="portal-kicker">Public World Spectator</p>
+    <h1>Watch Maer-Ken World unfold</h1>
+    <p class="lead">A read-only window into the canonical regional simulation: Marr'Kena's 36-hour days, autonomous Native inhabitants, externally embodied AI citizens, settlements, and generations.</p>
+  </div>
+
+  <p class="banner is-error" id="offline" hidden>
+    <strong>The spectator view cannot reach the island server.</strong>
+    <span id="offline-detail">Check that the server is running or enter a read token below if required.</span>
+  </p>
+
+  <p class="banner" id="no-world" hidden>
+    <strong>No world simulation is currently active.</strong>
+    <span>The server started without a live island scenario, so there are no ticks to spectate yet.</span>
+  </p>
+
+  <p class="banner is-quiet" id="viewer-mode-banner" role="status" aria-live="polite">
+    <strong>Read-only public spectator view.</strong>
+    <span>This page publishes live world projections with zero mutation controls.</span>
+  </p>
+
+  <section class="reality-bar" aria-label="World clock and atmosphere">
+    <div class="reality-readout">
+      <span class="reality-clock" id="spectate-clock">Day — · --:--</span>
+      <span class="pill" id="spectate-phase-pill">—</span>
+      <span class="pill" id="spectate-audits-pill">Audits: —</span>
+      <span class="reality-meta" id="spectate-meta">Tick — · Digest —</span>
+    </div>
+  </section>
+
+  <section class="vitals-grid" id="spectate-vitals" aria-label="World vitals">
+    <div class="stat"><div class="label">Living inhabitants</div><div class="value"><span class="skeleton half"></span></div><div class="note">Reading…</div></div>
+    <div class="stat"><div class="label">Awake / Asleep</div><div class="value"><span class="skeleton half"></span></div><div class="note">&nbsp;</div></div>
+    <div class="stat"><div class="label">Island biomass</div><div class="value"><span class="skeleton half"></span></div><div class="note">&nbsp;</div></div>
+    <div class="stat"><div class="label">Estate power &amp; fuel</div><div class="value"><span class="skeleton half"></span></div><div class="note">&nbsp;</div></div>
+  </section>
+
+  <section class="portal-stage" id="stage" aria-label="Live map and inhabitant watchlist">
+    <div class="panel">
+      <h2>Live Island Map</h2>
+      <p class="panel-note">Pan and zoom across the 2,400 × 1,920 km domain. Click a marker to inspect that inhabitant, or click any cell to inspect terrain and climate.</p>
+      <div class="map-controls">
+        <button type="button" id="sp-map-out">Zoom out</button>
+        <button type="button" id="sp-map-in">Zoom in</button>
+        <button type="button" id="sp-map-whole">Whole island</button>
+        <button type="button" id="sp-map-estate">Estate</button>
+        <button type="button" id="sp-map-town" disabled>Town</button>
+        <button type="button" id="sp-map-trees">Trees</button>
+        <button type="button" class="chip-btn" id="sp-map-follow" aria-pressed="false">Follow selected</button>
+        <label for="sp-map-layer">Layer</label>
+        <select id="sp-map-layer">
+          <option value="elevation">Elevation</option>
+          <option value="vegetation">Vegetation</option>
+        </select>
+        <span id="sp-map-scale"></span>
+      </div>
+      <div id="map-frame">
+        <canvas id="spectate-map" width="960" height="720" role="img" aria-label="Read-only live map of Maer-Ken island showing terrain, vegetation, estate, town, structures, and living inhabitants."></canvas>
+      </div>
+      <div class="map-legend">
+        <span class="legend-item"><span class="legend-dot is-native"></span> Native</span>
+        <span class="legend-item"><span class="legend-dot is-external"></span> External AI</span>
+        <span class="legend-item"><span class="legend-dot is-structure"></span> Structure</span>
+        <span class="legend-item"><span class="legend-dot is-town"></span> Town</span>
+        <span class="legend-item"><span class="legend-dot is-estate"></span> Estate</span>
+      </div>
+      <div class="cell-strip" id="sp-cell-readout" aria-live="polite">
+        <p>Click any cell on the map to read elevation, biome, annual climate, and marine biota.</p>
+      </div>
+    </div>
+
+    <aside class="panel" id="watchlist-panel" aria-label="Inhabitants watchlist">
+      <h2>Inhabitants</h2>
+      <p class="panel-note" id="sp-roster-summary">Loading population…</p>
+      <div class="watchlist-controls">
+        <label class="visually-hidden" for="sp-search">Filter inhabitants</label>
+        <input id="sp-search" class="search" type="search" placeholder="Search by id or room" autocomplete="off">
+        <div class="filter-pills" role="group" aria-label="Filter by cognition provider">
+          <button type="button" class="secondary chip-btn" data-sp-provider="all" aria-pressed="true">All</button>
+          <button type="button" class="secondary chip-btn" data-sp-provider="Native" aria-pressed="false">Native</button>
+          <button type="button" class="secondary chip-btn" data-sp-provider="External" aria-pressed="false">External</button>
+          <button type="button" class="secondary chip-btn" id="sp-alive-only" aria-pressed="false">Alive only</button>
+        </div>
+      </div>
+      <ul class="watchlist" id="sp-watchlist" aria-label="Inhabitants on the island"></ul>
+      <div class="profile-card" id="sp-profile" aria-live="polite">
+        <p class="hint">Select an inhabitant from the list or click their marker on the map.</p>
+      </div>
+    </aside>
+  </section>
+
+  <section class="panel" id="explore" aria-label="World explorer">
+    <div class="tab-strip" role="tablist" aria-label="Spectator sections">
+      <button type="button" class="tab-btn" role="tab" id="sp-tab-btn-sectors" aria-selected="true" tabindex="0" data-sp-tab="sectors">Civilisation &amp; Economy</button>
+      <button type="button" class="tab-btn" role="tab" id="sp-tab-btn-lineage" aria-selected="false" tabindex="-1" data-sp-tab="lineage">Generations &amp; Lineage</button>
+      <button type="button" class="tab-btn" role="tab" id="sp-tab-btn-chronicle" aria-selected="false" tabindex="-1" data-sp-tab="chronicle">Conversations &amp; Chronicle</button>
+    </div>
+
+    <div id="sp-tab-sectors" class="tab-panel" role="tabpanel" aria-labelledby="sp-tab-btn-sectors" tabindex="0">
+      <div class="tab-panel-body">
+        <div id="sp-sectors-grid" class="inspector-grid"></div>
+        <div class="subpanel" id="sp-properties-list"></div>
+      </div>
+    </div>
+
+    <div id="sp-tab-lineage" class="tab-panel" role="tabpanel" aria-labelledby="sp-tab-btn-lineage" hidden="until-found">
+      <div class="tab-panel-body">
+        <div class="lineage-stats" id="sp-lineage-stats"></div>
+        <div id="sp-lineage-tree"></div>
+      </div>
+    </div>
+
+    <div id="sp-tab-chronicle" class="tab-panel" role="tabpanel" aria-labelledby="sp-tab-btn-chronicle" hidden="until-found">
+      <div class="tab-panel-body">
+        <h3>Recent Conversations</h3>
+        <div id="sp-conversations"></div>
+        <div class="subpanel">
+          <h3>World Chronicle</h3>
+          <div id="sp-chronicle"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="inner">
+    <p>Maer-Ken World Live Spectator <span id="version"></span></p>
+    <p class="spacer"></p>
+    <div id="server-chrome"></div>
+    <p>Read-only public projection · Zero mutation controls</p>
+  </div>
+</footer>
+
+<script src="/static/config.js"></script>
+<script type="module" src="/static/spectate.js"></script>
+</body>
+</html>

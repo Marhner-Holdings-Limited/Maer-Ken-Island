@@ -307,13 +307,35 @@ fn external_intentions_and_disconnect_reconnect_preserve_identity_and_determinis
         .pending_intention
         .is_none());
 
-    // Disconnect: world continues ticking under SafeSurvival without freezing.
-    life.apply_command(IslandCommand::ExternalAccountLifecycle(
-        ExternalAccountLifecycleCommand::Disconnect {
-            account_id: "acct-alpha".to_string(),
-        },
-    ))
-    .expect("disconnect succeeds");
+    let admitted_tick = life
+        .embodiments
+        .binding_by_account("acct-alpha")
+        .unwrap()
+        .admitted_tick;
+    let request = |id: &str, action: &str, tick: u64| {
+        IslandCommand::ExternalAccountLifecycle(
+            serde_json::from_value(serde_json::json!({
+                "Participant": {
+                    "account_id":"acct-alpha", "inhabitant_id":inhabitant_id,
+                    "admitted_tick":tick, "command_id":id, "action":action
+                }
+            }))
+            .expect("participant lifecycle wire format"),
+        )
+    };
+    let before = life.state_digest();
+    assert!(life
+        .apply_command(request("leave", "Disconnect", admitted_tick + 1))
+        .is_err());
+    assert!(matches!(
+        life.apply_command(request("cmd-1", "Disconnect", admitted_tick)),
+        Err(CommandError::Embodiment(
+            EmbodimentError::DuplicateCommandId { .. }
+        ))
+    ));
+    assert_eq!(life.state_digest(), before);
+    life.apply_command(request("leave", "Disconnect", admitted_tick))
+        .expect("disconnect succeeds");
     assert!(matches!(
         life.apply_command(IslandCommand::ExternalIntention(ExternalIntentionCommand {
             account_id: "acct-alpha".to_string(),
@@ -330,12 +352,8 @@ fn external_intentions_and_disconnect_reconnect_preserve_identity_and_determinis
         .expect("world continues ticking while external agent is disconnected");
 
     // Reconnect: same inhabitant, same body count, no duplicate grant, new commands work.
-    life.apply_command(IslandCommand::ExternalAccountLifecycle(
-        ExternalAccountLifecycleCommand::Reconnect {
-            account_id: "acct-alpha".to_string(),
-        },
-    ))
-    .expect("reconnect succeeds");
+    life.apply_command(request("return", "Reconnect", admitted_tick))
+        .expect("reconnect succeeds");
     assert_eq!(life.humans.registry.count(), count_before_disconnect_steps);
     assert_eq!(
         life.embodiments
@@ -353,6 +371,17 @@ fn external_intentions_and_disconnect_reconnect_preserve_identity_and_determinis
     .expect("intention after reconnect succeeds");
     life.advance(STEP).expect("step after reconnect");
 
+    let history = mk_engine::regional::provenance::export_causal_provenance(life.replay_log());
+    for id in ["leave", "return"] {
+        let mut events = history
+            .iter()
+            .filter(|e| e.command_id.as_deref() == Some(id));
+        let event = events.next().expect("accepted transition in provenance");
+        assert_eq!(event.account_id.as_deref(), Some("acct-alpha"));
+        assert_eq!(event.inhabitant_id.as_deref(), Some(inhabitant_id.as_str()));
+        assert!(events.next().is_none());
+    }
+
     // Deterministic replay without external model calls reproduces exact digest.
     let expected_digest = life.state_digest();
     let replayed =
@@ -361,8 +390,18 @@ fn external_intentions_and_disconnect_reconnect_preserve_identity_and_determinis
 
     // Snapshot round-trip preserves exact digest, and tampered snapshots fail closed.
     let snap = life.snapshot();
-    let restored = IslandLife::restore(canon(), snap.clone()).expect("snapshot restores");
+    let mut restored = IslandLife::restore(canon(), snap.clone()).expect("snapshot restores");
     assert_eq!(restored.state_digest(), expected_digest);
+
+    for action in ["Disconnect", "Revoke"] {
+        assert!(matches!(
+            restored.apply_command(request("leave", action, admitted_tick)),
+            Err(CommandError::Embodiment(
+                EmbodimentError::DuplicateCommandId { .. }
+            ))
+        ));
+        assert_eq!(restored.state_digest(), expected_digest);
+    }
 
     let mut tampered = snap;
     tampered

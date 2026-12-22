@@ -210,7 +210,9 @@ impl Draws {
         h.update(self.label.as_bytes());
         h.update(&self.n.to_le_bytes());
         self.n += 1;
-        let bytes: [u8; 8] = h.finalize().as_bytes()[..8].try_into().unwrap();
+        let hash = h.finalize();
+        let mut bytes = [0u8; 8];
+        bytes.copy_from_slice(&hash.as_bytes()[..8]);
         (u64::from_le_bytes(bytes) >> 11) as f64 / (1u64 << 53) as f64
     }
 

@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>God's UI · Maer-Ken World</title>
+<meta name="description" content="Owner and operator observatory console for Maer-Ken World: time control, interventions, AI embodiment governance, spawning, and canonical telemetry.">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/portal.css">
+<link rel="icon" href="data:,">
+</head>
+<body class="ui-portal ui-god">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="/god"><span class="mark" aria-hidden="true">◈</span> Maer-Ken World <span class="sub">God's UI</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="/god" aria-current="page">God's UI</a>
+      <a href="/">Overview</a>
+      <a href="/people">People</a>
+      <a href="/island">The island</a>
+      <a href="/creator">Create</a>
+      <a href="/spectate">Public View</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="intro">
+    <p class="portal-kicker">Owner Observatory &amp; Command Console</p>
+    <h1>Command the canonical island</h1>
+    <p class="lead">Every clock step, intervention, embodiment transition, and spawn runs through the simulation's single authoritative thread and writes directly to the replay log.</p>
+  </div>
+
+  <p class="banner is-error" id="offline" hidden>
+    <strong>The console cannot reach the island server.</strong>
+    <span id="offline-detail">Check that <code>island serve</code> is running, then reload.</span>
+  </p>
+
+  <p class="banner is-quiet" id="viewer-mode-banner" hidden role="status" aria-live="polite">
+    <strong>Writes are currently disabled on this server.</strong>
+    <span>Set <code>ISLAND_CONTROL_TOKEN</code> (or bind to loopback) to unlock operator commands.</span>
+  </p>
+
+  <p class="banner" id="no-world" hidden>
+    <strong>No live world is running.</strong>
+    <span>Start the server with <code>--scenario</code> to run time controls, interventions, and live embodiment management.</span>
+  </p>
+
+  <section class="authority-bar" aria-label="Operator authority">
+    <div class="authority-summary">
+      <span class="pill" id="auth-mode-pill">Checking authority…</span>
+      <span id="auth-summary-text">Reading server capabilities…</span>
+    </div>
+    <form class="authority-form" id="token-form" novalidate>
+      <label class="visually-hidden" for="operator-token-input">Control token</label>
+      <input id="operator-token-input" type="password" placeholder="Enter control token" autocomplete="off">
+      <button type="submit" class="primary" id="token-unlock-btn">Unlock</button>
+      <button type="button" class="secondary" id="token-lock-btn" hidden>Clear token</button>
+    </form>
+  </section>
+
+  <section class="reality-bar" id="reality-bar" aria-label="Simulation clock and pacing controls">
+    <div class="reality-readout">
+      <span class="reality-clock" id="clock-readout">Day — · --:--</span>
+      <span class="pill" id="sim-state-pill">Waiting</span>
+      <span class="pill" id="day-phase-pill">—</span>
+      <span class="pill" id="audits-pill">Audits: —</span>
+      <span class="reality-meta" id="clock-meta">Tick — · Digest —</span>
+    </div>
+    <div class="reality-actions" id="time-controls">
+      <button type="button" class="secondary" id="ctrl-pause">Pause</button>
+      <button type="button" class="secondary" data-step="1">+1m</button>
+      <button type="button" class="secondary" data-step="10">+10m</button>
+      <button type="button" class="secondary" data-step="60">+1h (60)</button>
+      <button type="button" class="secondary" data-step="360">+6h (360)</button>
+      <button type="button" class="secondary" data-speed="real">Real</button>
+      <button type="button" class="secondary" data-speed="60">60x</button>
+      <button type="button" class="secondary" data-speed="600">600x</button>
+      <button type="button" class="secondary" data-speed="1440">1440x</button>
+      <button type="button" class="secondary" data-speed="max">Max</button>
+      <button type="button" class="secondary" id="ctrl-snapshot">Save Snapshot</button>
+      <button type="button" class="secondary" id="ctrl-payroll">Run Payroll</button>
+    </div>
+  </section>
+
+  <p class="banner" id="god-feedback" hidden role="status" aria-live="polite"></p>
+
+  <section class="portal-stage" aria-label="World map and divine command deck">
+    <div class="panel">
+      <h2>World Map &amp; Targeting</h2>
+      <p class="panel-note">Click a person to inspect them, or click any terrain cell to target coordinates for climate, resource, biomass, construction, or spawning.</p>
+      <div class="map-controls">
+        <button type="button" id="god-map-out">Zoom out</button>
+        <button type="button" id="god-map-in">Zoom in</button>
+        <button type="button" id="god-map-whole">Whole island</button>
+        <button type="button" id="god-map-estate">Estate</button>
+        <button type="button" id="god-map-town" disabled>Town</button>
+        <button type="button" id="god-map-trees">Trees</button>
+        <button type="button" class="chip-btn" id="god-map-follow" aria-pressed="false">Follow selected</button>
+        <label for="god-map-layer">Layer</label>
+        <select id="god-map-layer">
+          <option value="elevation">Elevation</option>
+          <option value="vegetation">Vegetation</option>
+        </select>
+        <span id="god-map-scale"></span>
+      </div>
+      <div id="map-frame">
+        <canvas id="god-map" width="960" height="720" role="img" aria-label="Interactive map of Maer-Ken island with terrain, vegetation, estate, town, structures, and live Native and External inhabitants."></canvas>
+      </div>
+      <div class="map-legend">
+        <span class="legend-item"><span class="legend-dot is-native"></span> Native</span>
+        <span class="legend-item"><span class="legend-dot is-external"></span> External AI</span>
+        <span class="legend-item"><span class="legend-dot is-structure"></span> Structure</span>
+        <span class="legend-item"><span class="legend-dot is-town"></span> Town</span>
+        <span class="legend-item"><span class="legend-dot is-estate"></span> Estate</span>
+      </div>
+      <div class="cell-strip" id="god-cell-readout" aria-live="polite">
+        <p>Click any cell on the map to read its elevation, biome, climate, and marine biota, or select a person dot.</p>
+      </div>
+    </div>
+
+    <div class="panel" aria-label="Command deck">
+      <div class="tab-strip" role="tablist" aria-label="Command categories">
+        <button type="button" class="tab-btn" role="tab" id="tab-btn-interventions" aria-selected="true" tabindex="0" data-deck-tab="interventions">Interventions</button>
+        <button type="button" class="tab-btn" role="tab" id="tab-btn-governance" aria-selected="false" tabindex="-1" data-deck-tab="governance">AI &amp; Moderation</button>
+        <button type="button" class="tab-btn" role="tab" id="tab-btn-spawn" aria-selected="false" tabindex="-1" data-deck-tab="spawn">Quick Spawn</button>
+      </div>
+
+      <section id="deck-interventions" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-interventions" tabindex="0">
+        <div class="tab-panel-body">
+        <form id="god-intervene-form" class="compact-form" novalidate>
+          <label>Intervention action
+            <select id="iv-action">
+              <option value="ModifyClimate">Modify climate (Temperature, Rain, Moisture, Wind)</option>
+              <option value="InjectResource">Inject water into stores</option>
+              <option value="InjectBiomass">Inject standing producer carbon</option>
+              <option value="ConstructStructure">Construct a structure</option>
+              <option value="RemoveHuman">Remove inhabitant from world</option>
+              <option value="SculptTerrain">Sculpt terrain (canon-refused)</option>
+            </select>
+          </label>
+
+          <div class="compact-row" id="iv-climate-row">
+            <label>Climate parameter
+              <select id="iv-climate-param">
+                <option value="Temperature">Surface temperature (K, 288 ≈ 15 °C)</option>
+                <option value="Precipitation">Precipitation (mm/hr)</option>
+                <option value="Humidity">Atmospheric moisture (kg/kg)</option>
+                <option value="WindSpeed">Wind speed (m/s)</option>
+              </select>
+            </label>
+            <label class="check-row">
+              <input type="checkbox" id="iv-whole-island">
+              <span>Apply to whole island</span>
+            </label>
+          </div>
+
+          <div class="compact-row">
+            <label id="iv-amount-wrap"><span id="iv-amount-label">Surface temperature (K)</span>
+              <input id="iv-amount" type="number" step="any" value="288">
+            </label>
+            <label id="iv-radius-wrap">Radius (km)
+              <input id="iv-radius" type="number" step="any" min="0.1" value="5">
+            </label>
+          </div>
+
+          <label id="iv-structure-wrap" hidden>Structure kind
+            <select id="iv-structure">
+              <option value="WoodenShelter">Wooden Shelter</option>
+              <option value="Workshop">Workshop</option>
+              <option value="Storage">Storage</option>
+              <option value="StoneHouse">Stone House</option>
+            </select>
+          </label>
+
+          <label id="iv-person-wrap" hidden>Inhabitant
+            <select id="iv-person"></select>
+          </label>
+
+          <div class="danger-box" id="iv-remove-warn" hidden>
+            <label class="check-row">
+              <input type="checkbox" id="iv-remove-confirm">
+              <span>Confirm permanent removal from the living registry and material ledger.</span>
+            </label>
+          </div>
+
+          <label id="iv-where-wrap">Target location
+            <select id="iv-where"></select>
+          </label>
+
+          <p class="hint" id="iv-hint"></p>
+          <div class="actions">
+            <button type="submit" class="primary" id="iv-submit">Execute Intervention</button>
+          </div>
+          <p class="banner" id="iv-result" hidden role="status" aria-live="polite"></p>
+        </form>
+
+        <div class="subpanel">
+          <h3>Coastal Fishery Activation</h3>
+          <p class="panel-note">Enable the island's Schaefer coastal fish stock (<code>POST /api/world/fishery</code>).</p>
+          <form id="fishery-form" class="compact-form" novalidate>
+            <div class="compact-row">
+              <label>Resilience class
+                <select id="fishery-resilience">
+                  <option value="High">High</option>
+                  <option value="Medium" selected>Medium</option>
+                  <option value="Low">Low</option>
+                  <option value="VeryLow">Very Low</option>
+                </select>
+              </label>
+              <label>Carrying capacity (tonnes)
+                <input id="fishery-capacity" type="number" step="any" min="1" value="5000">
+              </label>
+            </div>
+            <div class="actions">
+              <button type="submit" class="secondary">Enable Coastal Fishery</button>
+            </div>
+            <p class="banner" id="fishery-result" hidden role="status" aria-live="polite"></p>
+          </form>
+        </div>
+        </div>
+      </section>
+
+      <section id="deck-governance" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-governance" hidden="until-found">
+        <div class="tab-panel-body">
+        <h3>External AI Embodiments</h3>
+        <p class="panel-note">Operator-only bindings from <code>/api/world/operator</code>. Disconnecting or revoking preserves the biological inhabitant under <code>SafeSurvival</code>.</p>
+        <div class="compact-row">
+          <label>Operator ID
+            <input id="mod-operator-id" type="text" value="owner-console" maxlength="64">
+          </label>
+          <label>Audit reason
+            <input id="mod-reason" type="text" value="Operator lifecycle adjustment" maxlength="160">
+          </label>
+        </div>
+        <div class="table-scroll">
+          <div id="embodiments-list"></div>
+        </div>
+        <p class="banner" id="governance-result" hidden role="status" aria-live="polite"></p>
+
+        <div class="subpanel">
+          <details>
+            <summary>Admit External AI Account (Adult Embodiment)</summary>
+            <form id="admit-form" class="compact-form" novalidate>
+              <div class="compact-row">
+                <label>Account ID
+                  <input id="admit-account-id" type="text" placeholder="acct_alpha_01" required>
+                </label>
+                <label>Provider kind
+                  <input id="admit-provider-kind" type="text" value="external.agent-v1" required>
+                </label>
+              </div>
+              <div class="compact-row">
+                <label>Inhabitant name
+                  <input id="admit-name" type="text" placeholder="Aria Vance" required>
+                </label>
+                <label>Biological sex
+                  <select id="admit-sex">
+                    <option value="Female">Female</option>
+                    <option value="Male">Male</option>
+                  </select>
+                </label>
+                <label>Age (18+)
+                  <input id="admit-age" type="number" step="0.1" min="18" max="122.45" value="25">
+                </label>
+              </div>
+              <div class="compact-row">
+                <label>Placement
+                  <select id="admit-placement">
+                    <option value="estate">Estate space</option>
+                    <option value="cell">Clicked / target cell</option>
+                  </select>
+                </label>
+                <label id="admit-space-wrap">Estate space
+                  <select id="admit-space"></select>
+                </label>
+              </div>
+              <p class="target-chip" id="admit-cell-chip">Target cell: none clicked yet</p>
+              <div class="actions">
+                <button type="submit" class="primary">Admit External Account</button>
+              </div>
+            </form>
+          </details>
+        </div>
+
+        <div class="subpanel">
+          <h3>Deceased Estate Settlement</h3>
+          <p class="panel-note">Settle frozen deceased estate holds to living spouse/offspring heirs or common estate.</p>
+          <div id="deceased-estates"></div>
+        </div>
+        </div>
+      </section>
+
+      <section id="deck-spawn" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-spawn" hidden="until-found">
+        <div class="tab-panel-body">
+        <h3>Quick Native Spawn</h3>
+        <p class="panel-note">Create a canonical native inhabitant directly on the live island, or open the <a href="/creator">full Human Creator</a> for birth sky and custom traits.</p>
+        <form id="quick-spawn-form" class="compact-form" novalidate>
+          <div class="compact-row">
+            <label>Full name
+              <input id="spawn-name" type="text" placeholder="Hine Moana" required>
+            </label>
+            <label>Biological sex
+              <select id="spawn-sex">
+                <option value="female">Female</option>
+                <option value="male">Male</option>
+              </select>
+            </label>
+          </div>
+          <div class="compact-row">
+            <label>Age (years)
+              <input id="spawn-age" type="number" step="0.1" min="0" max="122.45" value="24">
+            </label>
+            <label>Height (cm)
+              <input id="spawn-height" type="number" step="0.5" min="30" max="250" value="170">
+            </label>
+          </div>
+          <div class="compact-row">
+            <label>Placement
+              <select id="spawn-placement">
+                <option value="estate">Estate space</option>
+                <option value="cell">Target island cell</option>
+              </select>
+            </label>
+            <label id="spawn-space-wrap">Estate space
+              <select id="spawn-space"></select>
+            </label>
+          </div>
+          <p class="target-chip" id="spawn-cell-chip">Target cell: none clicked yet</p>
+          <div class="actions">
+            <button type="submit" class="primary">Spawn Native Inhabitant</button>
+          </div>
+          <p class="banner" id="spawn-result" hidden role="status" aria-live="polite"></p>
+        </form>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="Omniscient world telemetry">
+    <div class="tab-strip" role="tablist" aria-label="Telemetry views">
+      <button type="button" class="tab-btn" role="tab" id="tel-btn-people" aria-selected="true" tabindex="0" data-tel-tab="people">Inhabitants</button>
+      <button type="button" class="tab-btn" role="tab" id="tel-btn-sectors" aria-selected="false" tabindex="-1" data-tel-tab="sectors">Civilisation &amp; Sectors</button>
+      <button type="button" class="tab-btn" role="tab" id="tel-btn-lineage" aria-selected="false" tabindex="-1" data-tel-tab="lineage">Lineage &amp; Dialogue</button>
+      <button type="button" class="tab-btn" role="tab" id="tel-btn-provenance" aria-selected="false" tabindex="-1" data-tel-tab="provenance">Provenance &amp; Audit Log</button>
+    </div>
+
+    <div id="tel-people" class="tab-panel" role="tabpanel" aria-labelledby="tel-btn-people" tabindex="0">
+      <div class="tab-panel-body">
+      <div class="people-layout">
+        <div>
+          <div class="watchlist-controls">
+            <label class="visually-hidden" for="god-people-search">Search inhabitants</label>
+            <input id="god-people-search" class="search" type="search" placeholder="Search inhabitants by id or room">
+            <div class="filter-pills" role="group" aria-label="Filter inhabitants">
+              <button type="button" class="secondary chip-btn" data-god-filter="all" aria-pressed="true">All</button>
+              <button type="button" class="secondary chip-btn" data-god-filter="Native" aria-pressed="false">Native</button>
+              <button type="button" class="secondary chip-btn" data-god-filter="External" aria-pressed="false">External</button>
+            </div>
+          </div>
+          <ul class="watchlist" id="god-people-list" role="listbox" aria-label="Island inhabitants"></ul>
+        </div>
+        <div id="god-person-detail">
+          <p class="hint">Select an inhabitant from the map or list to inspect their full canonical record.</p>
+        </div>
+      </div>
+      </div>
+    </div>
+
+    <div id="tel-sectors" class="tab-panel" role="tabpanel" aria-labelledby="tel-btn-sectors" hidden="until-found">
+      <div class="tab-panel-body">
+      <div id="god-sectors-grid" class="inspector-grid"></div>
+      <div class="subpanel" id="god-sectors-details"></div>
+      </div>
+    </div>
+
+    <div id="tel-lineage" class="tab-panel" role="tabpanel" aria-labelledby="tel-btn-lineage" hidden="until-found">
+      <div class="tab-panel-body">
+      <div class="lineage-stats" id="god-lineage-stats"></div>
+      <div id="god-lineage-tree"></div>
+      <div class="subpanel">
+        <h3>Recent Conversations</h3>
+        <div id="god-conversations"></div>
+      </div>
+      </div>
+    </div>
+
+    <div id="tel-provenance" class="tab-panel" role="tabpanel" aria-labelledby="tel-btn-provenance" hidden="until-found">
+      <div class="tab-panel-body">
+      <p class="panel-note">Secret-scrubbed causal provenance (<code>/api/world/provenance</code>) alongside recent session commands.</p>
+      <div id="god-provenance-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <dialog id="god-confirm-dialog" class="god-confirm-dialog" aria-labelledby="god-confirm-title">
+    <h1 id="god-confirm-title">Confirm action</h1>
+    <p id="god-confirm-body"></p>
+    <form method="dialog" class="dialog-actions">
+      <button value="cancel" class="secondary" autofocus>Cancel</button>
+      <button value="confirm" class="primary" id="god-confirm-accept">Confirm</button>
+    </form>
+  </dialog>
+</main>
+
+<footer class="site-footer">
+  <div class="inner">
+    <p>Maer-Ken World God's UI <span id="version"></span></p>
+    <p class="spacer"></p>
+    <div id="server-chrome"></div>
+    <p id="footer-writes">Operator observatory.</p>
+  </div>
+</footer>
+
+<script src="/static/config.js"></script>
+<script type="module" src="/static/god.js"></script>
+</body>
+</html>

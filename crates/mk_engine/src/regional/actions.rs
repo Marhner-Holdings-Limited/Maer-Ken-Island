@@ -492,6 +492,10 @@ pub enum TimedActionError {
         row: usize,
         col: usize,
     },
+    BuildSiteReserved {
+        row: usize,
+        col: usize,
+    },
     ParcelOwnedByAnother {
         row: usize,
         col: usize,
@@ -581,6 +585,9 @@ impl std::fmt::Display for TimedActionError {
             }
             Self::CellOccupied { row, col } => {
                 write!(f, "cell ({row}, {col}) already has a constructed structure")
+            }
+            Self::BuildSiteReserved { row, col } => {
+                write!(f, "cell ({row}, {col}) already has an active construction")
             }
             Self::ParcelOwnedByAnother { row, col, owner } => {
                 write!(f, "parcel ({row}, {col}) is owned by '{owner}'")
@@ -1177,6 +1184,18 @@ impl IslandLife {
                 let pos = GridPosition::new(row as i32, col as i32);
                 if self.economy.structures.iter().any(|s| s.position == pos) {
                     return Err(TimedActionError::CellOccupied { row, col });
+                }
+                if self.actions.active.values().any(|action| {
+                    matches!(
+                        &action.kind,
+                        ActiveTimedActionKind::ConstructStructure {
+                            row: active_row,
+                            col: active_col,
+                            ..
+                        } if *active_row == row && *active_col == col
+                    )
+                }) {
+                    return Err(TimedActionError::BuildSiteReserved { row, col });
                 }
                 if let Some(parcel) = self.society.parcels.get(&(row, col)) {
                     if parcel.owner_id != inhabitant_id {
