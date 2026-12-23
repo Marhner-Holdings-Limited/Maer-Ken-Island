@@ -459,3 +459,7 @@ have no upstream counterpart.
 
 1. `mk_engine::humans::{autonomy, mod, lifecycle}` — added `ADULT_CONSENT_AGE_YEARS = 18.0` (`EMBD-05` minor protection): `autonomy::age_substitute` substitutes `ActionKind::Intimacy` under `18.0` (while keeping `MATURE_ACTION_AGE_YEARS = 16.0` for `ActionKind::Harm`); `HumanSystem` `intimacy_requests` candidate selection, `apply_intimacy`, and `lifecycle::attempt_conception` all fail closed whenever either participant has `age_years < 18.0`.
 1. `services/computer-service/src/{app,index,routes/computer}.js` — hardened enterprise defaults: fail-closed non-loopback bind without `COMPUTER_SERVICE_TOKEN`, `PORT` validation, `SIGTERM`/`SIGINT` graceful shutdown, `X-Content-Type-Options`/`X-Frame-Options`/`Referrer-Policy`/`Cache-Control` headers, `x-powered-by` disabled, JSON parse/size error responses, and input length bounds (`query <= 512`, `subject <= 256`, `body <= 32768`).
+
+## Portable maths divergence (2026-12-22)
+
+1. `mk_core::portable_math` — new module. It supplies `exp`, `sin`, `pow` and the rest at link time from `libm`, pinned to an exact version, in place of the system maths library. No imported source line changed, but the imported human, climate and biosphere code now computes with these functions, so its results differ from upstream's in the last digits. This moved `WEEK_DIGEST` and the planetary hash in `topology_hash_baseline`. Owner-approved.

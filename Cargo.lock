@@ -3251,6 +3251,7 @@ dependencies = [
  "bincode",
  "blake3",
  "chrono",
+ "libm",
  "rand 0.8.8",
  "rand_chacha",
  "rand_core 0.6.4",

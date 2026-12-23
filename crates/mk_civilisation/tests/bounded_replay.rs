@@ -850,3 +850,78 @@ fn bounded_snapshot_payload_and_full_state_equivalence() {
         serde_json::to_value(fresh_t.terrain_overlay()).unwrap()
     );
 }
+
+#[test]
+fn gateway_commands_checkpoint_and_replay_without_duplicate_transfers() {
+    use mk_civilisation::AgentAction;
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("gateway.db");
+    let mut store = Store::open(&path, 1_000_000, 1_000).unwrap();
+    let token = store.provision("owner-a", "alice").unwrap();
+    store.provision("owner-b", "bob").unwrap();
+    for i in 1..=66 {
+        store
+            .agent_execute(
+                &token,
+                &format!("transfer-{i}"),
+                AgentAction::Transfer {
+                    to: "bob".into(),
+                    amount: 1,
+                },
+            )
+            .unwrap();
+    }
+    assert_eq!(store.snapshot_seq().unwrap(), Some(64));
+    drop(store);
+    let mut reopened = Store::open(&path, 1_000_000, 1_000).unwrap();
+    reopened
+        .agent_execute(
+            &token,
+            "transfer-66",
+            AgentAction::Transfer {
+                to: "bob".into(),
+                amount: 1,
+            },
+        )
+        .unwrap();
+    assert_eq!(reopened.world().balance("alice"), Some(934));
+    assert_eq!(reopened.world().balance("bob"), Some(1066));
+    assert!(reopened.world().conserved());
+}
+
+#[test]
+fn provisioning_alone_checkpoints_at_the_replay_boundary() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("provision.db");
+    let mut store = Store::open(&path, 1_000_000, 1_000).unwrap();
+    for i in 0..65 {
+        store
+            .provision(&format!("owner-{i}"), &format!("agent-{i}"))
+            .unwrap();
+    }
+    assert_eq!(store.snapshot_seq().unwrap(), Some(64));
+    drop(store);
+    let reopened = Store::open(&path, 1_000_000, 1_000).unwrap();
+    for i in 0..65 {
+        assert_eq!(reopened.world().balance(&format!("agent-{i}")), Some(1_000));
+    }
+    assert!(reopened.world().conserved());
+}
+
+#[test]
+fn snapshot_cannot_skip_beyond_the_journal() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("boundary.db");
+    let mut store = Store::open(&path, 1_000_000, 1_000).unwrap();
+    store.provision("owner", "alice").unwrap();
+    assert_eq!(store.checkpoint().unwrap(), 1);
+    drop(store);
+    let conn = Connection::open(&path).unwrap();
+    conn.execute("UPDATE world_snapshots SET seq = 100 WHERE seq = 1", [])
+        .unwrap();
+    drop(conn);
+    assert!(matches!(
+        Store::open(&path, 1_000_000, 1_000),
+        Err(StoreError::Corrupt)
+    ));
+}

@@ -1,5 +1,57 @@
 # Handoff
 
+## Crash recovery and digest portability — 2026-12-22
+
+`island serve --resume --log` used to load the last save and ignore the log;
+the next command then overwrote it, destroying everything accepted since the
+save. It now replays those commands before listening
+(`IslandLife::recover_commands`). A snapshot records which commands of its own
+tick it holds, because a paused island takes several at one tick. Older
+snapshots still load, and are refused only when that is ambiguous.
+`/api/health` reports `degraded` when a save or log write fails.
+
+Verified: engine recovery, replay, snapshot and embodiment suites; the whole
+`island` package; Clippy for `mk_engine`, `island` and `mk_civilisation`; and
+the live two-participant drill, which kills the island and gets three logged
+commands back.
+
+## Command log without a size limit — 2026-12-22
+
+The backend rewrote its whole command log for every batch and stopped
+recording at 64 MiB, after which a crash lost every newer command.
+`regional::command_journal` now adds one line for each command. The 64 MiB
+limit still applies to any single JSON value the reader accepts. Old logs load
+and are converted by the first new command. A line cut short by a crash is
+dropped and reported; damage elsewhere is refused by line number.
+
+`/api/timeline` and the provenance view send the latest 1,000 entries with a
+`total`, because clients refuse replies past 16 MiB.
+
+Evidence: `island_command_journal` (8 tests, one past 64 MiB), the live kill
+drill with a half-written line, and a manual run on a full 128 KiB filesystem:
+all accepted commands stayed readable and it caught up once space was freed.
+The server still holds the whole history in memory.
+
+## Portable maths — 2026-12-22
+
+Owner-approved. The engine's results depended on the system maths library, so
+one seed gave different weeks on different Linux images. `mk_core::portable_math`
+now supplies those functions at link time, from the `libm` crate pinned to an
+exact version. No call site or imported human code changed.
+
+The current WEEK_DIGEST is `62ecd2b8b67281c96dde5f1456c2692d93cfda195c681fbbaabb79229691c009`.
+It is the same with glibc's FMA and AVX2 paths on and off, which previously
+gave two values. All printed week figures are unchanged and the year-weather
+test passed. The week took 175 s against 147 s before, run side by side.
+
+The planetary ten-step hash moved for the same reason, from `66d0b560…` to
+`441cd55f…`. With the module switched off, the same commit gives the old hash.
+
+Digests, and full replays of logs recorded before this change, do not match
+earlier ones. Old saves load and carry on. Stop cleanly before upgrading, so
+no logged command is left to replay under the new maths. Deep-time caches are
+rebuilt once.
+
 ## Feature roadmap work from b66fe5f
 
 Objective: address [the audited roadmap](docs/ROADMAP_AUDIT.md) in the existing work
@@ -113,7 +165,7 @@ Headless workspace tests reported 2,041 passes, 34 ignored and one failure
 in week_digest_documentation. Updated docs/TESTING.md and the island state
 guide to match the verified pin without changing simulation code.
 The focused documentation test passed after the correction.
-The verified WEEK_DIGEST is `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5`.
+The WEEK_DIGEST verified then was `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5`.
 
 All 19 slow tests passed across targeted locked release runs. The industry
 test originally requested leftover seconds twice and expected a closed
@@ -289,10 +341,10 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`61ffaa6a559b5a8f503b7b6c707ca5f8cf634be9eebec64a1af6652706c2478a`) pins one simulated week. Any change to what the founders or their world do
+  (`62ecd2b8b67281c96dde5f1456c2692d93cfda195c681fbbaabb79229691c009`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
-- **The planetary topology pin** (`e4ece246…73e2`, `tests/topology_hash_baseline.rs`) must not move
+- **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move
   because of island work. Shared ocean and climate code is shared with the planet; that is why
   D25 needs an owner decision.
 - **Sources.** Never type a real-world value from memory. Fetch the source, transcribe it into the

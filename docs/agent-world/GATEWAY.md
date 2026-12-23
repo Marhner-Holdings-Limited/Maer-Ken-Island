@@ -87,8 +87,7 @@ Financial and job actions are serialized in SQLite transactions.
 The HTTP server is deliberately hardcoded to 127.0.0.1; no external deployment
 is authorized by this prototype. Tokens are 256-bit random values stored as
 BLAKE3 hashes. Database and operator CLI access are trusted, and the server
-has no public registration, identity verification, credential rotation,
-TLS termination, rate limits, pagination, readiness check, or physical work
-validation. Full command replay and synchronous SQLite operations are suitable
+has no public registration, identity verification, TLS termination,
+pagination, readiness check, or physical work validation. Full command replay and synchronous SQLite operations are suitable
 for the closed alpha only. Add these controls and capacity testing before
 external access, plus a real island integration before claiming physical jobs.

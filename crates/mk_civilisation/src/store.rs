@@ -459,6 +459,17 @@ fn replay(
             if snap_bound != i64::from(terrain.is_some()) {
                 return Err(StoreError::Conflict);
             }
+            // A checkpoint must sit at genesis or on an existing journal entry,
+            // otherwise replay would silently skip commands. Indexed lookup
+            // keeps restoration bounded for long journals.
+            let valid_boundary: bool = db.query_row(
+                "SELECT ?1 = 0 OR (?1 > 0 AND EXISTS(SELECT 1 FROM commands WHERE seq = ?1))",
+                [seq],
+                |row| row.get(0),
+            )?;
+            if !valid_boundary {
+                return Err(StoreError::Corrupt);
+            }
             let mut restored: World =
                 serde_json::from_str(&world_json).map_err(|_| StoreError::Corrupt)?;
             if !restored.matches_genesis(treasury, starter) {
@@ -979,6 +990,9 @@ impl Store {
         ensure_not_reconciled(&tx)?;
         let mut world = replay(&tx, self.treasury, self.starter, self.terrain.as_ref())?;
         command.apply(&mut world).map_err(StoreError::Domain)?;
+        if !world.conserved() || !world.materials_conserved() {
+            return Err(StoreError::Corrupt);
+        }
         let payload = serde_json::to_string(&command)?;
         record_command(&tx, &id, &payload, &world, self.terrain.is_some())?;
         tx.execute(

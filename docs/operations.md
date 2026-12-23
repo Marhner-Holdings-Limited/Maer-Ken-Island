@@ -23,7 +23,8 @@ When binding `island serve` to a non-loopback address (such as `ISLAND_BIND=0.0.
 `GET /api/health` (and `/healthz`) requires no bearer token so container/service watchdogs (such as the `HEALTHCHECK` in [Dockerfile](../deploy/Dockerfile)) can probe liveness without embedding secrets. It acquires the population lock and checks `SimHandle::is_running()`:
 
 - `200 OK`: server is responsive and the simulation thread is running (`"island": "running"` when a scenario is attached).
-- `503 Service Unavailable`: a simulation step failed and stopped the simulation thread (`"status": "island stopped"`, `"island": "stopped: a step failed; the reason is in the server log"`), signaling systemd (`Restart=on-failure`) or Docker to restart the process and resume from `latest.mks` via `--resume`.
+- `503 Service Unavailable`: a simulation step failed and stopped the simulation thread (`"status": "island stopped"`, `"island": "stopped: a step failed; the reason is in the server log"`), so an external monitor can restart it and resume from `latest.mks` via `--resume`. The process itself stays up: systemd's `Restart=on-failure` does not see this, and Docker only marks the container unhealthy.
+- `200 OK` with `"status": "degraded"`: the island runs, but its last save or command log write failed. Fix the disk before restarting; see [Keeping the island across restarts](island/DEPLOYMENT.md#keeping-the-island-across-restarts).
 
 ## Public spectator, provenance & hybrid `/api/world/*` endpoints
 

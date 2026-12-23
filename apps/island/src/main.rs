@@ -50,8 +50,11 @@ serve    the dashboard: the overview at /, the roster at /people, the island
   --resume         carry on from <snapshot-dir>/latest.mks when there is
                    one, and start from --scenario when there is not, so a
                    restarted service picks up where it stopped rather than
-                   beginning a new island. Needs --scenario and
-                   --snapshot-dir
+                   beginning a new island. With --log, commands logged
+                   after that save are applied again first, so a crash
+                   loses none of them. Needs --scenario and --snapshot-dir
+  --tick-budget N  the most ticks --resume may replay to reach the last
+                   logged command (default 700000)
   --import-0b DIR  carry the people stored in a Phase-0b data directory into
                    the world, once, as creations at the first step
   --allow-origin U a web frontend served from this address may call this
@@ -349,7 +352,7 @@ fn main() {
             // they are accepted rather than falling through to the usage
             // message as unknown flags.
             "--scenario" | "--snapshot" | "--speed" | "--log" | "--import-0b"
-            | "--snapshot-dir" | "--autosave" => {}
+            | "--snapshot-dir" | "--autosave" | "--tick-budget" => {}
             _ => usage(),
         }
     }
@@ -477,6 +480,32 @@ fn main() {
                 eprintln!("{e}");
                 std::process::exit(1);
             });
+            let log = flag(rest, "--log").map(PathBuf::from);
+            // Before the computer service is attached: these commands have
+            // happened once already, and any email they led to is sent.
+            if let (true, Some(path)) = (resume, &log) {
+                let saved_at = life.tick;
+                let budget = number(
+                    rest,
+                    "--tick-budget",
+                    mk_engine::regional::replay::MAX_REPLAY_TICKS,
+                );
+                match headless::recover_log(&mut life, path, budget) {
+                    Ok(None) => println!(
+                        "There is no command log at {} yet, so nothing to recover from it.",
+                        path.display()
+                    ),
+                    Ok(Some(count)) => println!(
+                        "Recovered {count} command(s) logged after tick {saved_at}; the island \
+                         is at tick {}.",
+                        life.tick
+                    ),
+                    Err(e) => {
+                        eprintln!("{e}");
+                        std::process::exit(1);
+                    }
+                }
+            }
             // The one thing on this island that can see out, and only
             // when an operator asked for it: `from_env` returns `None`
             // unless COMPUTER_ACTIONS_ENABLED=1.
@@ -501,7 +530,6 @@ fn main() {
                 "Simulating the island at {}. Its state is at /api/world.",
                 speed.describe()
             );
-            let log = flag(rest, "--log").map(PathBuf::from);
             if let Some(path) = &log {
                 println!("Recording commands to {}.", path.display());
             }

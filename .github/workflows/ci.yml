@@ -328,6 +328,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build dist/
         run: deploy/build-release.sh
+      - name: The backend takes no maths from the system
+        run: scripts/check-portable-math.sh dist/bin/island
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

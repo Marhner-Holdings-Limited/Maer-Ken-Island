@@ -66,8 +66,21 @@ and uses the existing human record directory.
 The release drill also killed both processes after credential revocation, then
 resumed the previous island snapshot against the newer credential database.
 Both tokens remained invalid and the gateway reconciled both restored island
-bindings to Revoked. Recovery of world changes after the checkpoint remains
-open.
+bindings to Revoked.
+
+Recovery of world changes after the checkpoint is now implemented: `--resume`
+with `--log` replays the commands logged since the save. The live drill kills
+the island and finds every logged command and both revocations back with no
+gateway running. The command log no longer stops at 64 MiB: it is added to, one
+line for each command. Coordinated rollback of both stores remains open.
+
+The week acceptance digest was not portable: on one commit it was `ce484bbe…`
+on glibc 2.39, `d0940c28…` on GitHub's Ubuntu 26.04 image, and a third value
+with FMA and AVX2 disabled, because the engine called the system maths library.
+The engine now links its own functions (`mk_core::portable_math`). The new pin
+`62ecd2b8…` is the same with those processor features on and off, and CI checks
+it on a different image. Portability holds between Linux systems on x86-64;
+ARM and other operating systems are untested.
 
 The spectator watchlist now uses native buttons and preserves the focused
 inhabitant across refreshes. A local Chromium run confirmed that the skip link

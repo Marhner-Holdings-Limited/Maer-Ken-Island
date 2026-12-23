@@ -468,12 +468,35 @@ def main():
             assert [p["alive"] for p in people if p["agent_id"] == actor] == [True]
         print("Self-service and operator revocation passed, both inhabitants alive")
 
-        # Kill both running services and restore the earlier island checkpoint
+        # Kill the island. Its only save predates everything done since the
+        # restore, so what it comes back with can only be from the log.
+        # No gateway has restarted yet to repeat the revocations.
+        logged = [(e["tick"], e["sequence"]) for e in operator._request("/api/timeline")["entries"]]
+        assert logged
+        island_process.kill()
+        island_process.wait(timeout=30)
+        gateway_process.kill()
+        gateway_process.wait(timeout=30)
+        # As if the power had gone during the next write.
+        with (root / "events-restored").open("ab") as journal:
+            journal.write(b'{"tick":9,"sequ')
+        origin, island_process = serve(stack, [ROOT / "target/release/island", "serve", "--scenario",
+            SCENARIO, "--resume", "--speed", "600", "--bind", f"127.0.0.1:{port}",
+            "--data-dir", root / "people", "--snapshot-dir", restored_snapshots,
+            "--log", root / "events-restored"], port,
+            ISLAND_CONTROL_TOKEN=control, ISLAND_READ_TOKEN=read_token)
+        operator = IslandWorldClient(origin, control)
+        assert [(e["tick"], e["sequence"])
+                for e in operator._request("/api/timeline")["entries"]] == logged
+        states = {b["account_id"]: b for b in operator._request("/api/world/operator")["embodiments"]}
+        assert all(states[name]["state"] == "Revoked" and states[name]["inhabitant_id"] == actor
+                   for name, actor in ids.items())
+        print(f"Killed island recovered {len(logged)} logged commands after its last save")
+
+        # Kill it again and restore the earlier island checkpoint alone
         # against the newer, durable revoked-credential database.
-        for process in (gateway_process, island_process):
-            process.kill()
-        for process in (gateway_process, island_process):
-            process.wait(timeout=30)
+        island_process.kill()
+        island_process.wait(timeout=30)
         origin, _ = serve(stack, [ROOT / "target/release/island", "serve", "--scenario",
             SCENARIO, "--resume", "--speed", "600", "--bind", f"127.0.0.1:{port}",
             "--data-dir", root / "people", "--snapshot-dir", restored_snapshots], port,

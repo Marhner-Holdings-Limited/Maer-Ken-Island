@@ -42,6 +42,12 @@ pub use mk_island_api::{
 /// page takes this many from the newest end and says so.
 pub const CONVERSATIONS_SHOWN: usize = 40;
 
+/// How much of the timeline is kept for the pages, newest entries first to
+/// be kept. The record itself has no limit, and a client refuses a reply
+/// past 16 MiB, so sending all of it would one day leave the page with none.
+pub const TIMELINE_SHOWN: usize = 1_000;
+pub const TIMELINE_SHOWN_BYTES: usize = 4 * 1024 * 1024;
+
 /// How many lines of each conversation the dashboard is sent.
 ///
 /// A conversation is the whole exchange between a pair, so one can run
@@ -103,7 +109,8 @@ pub struct IslandProjection {
     #[serde(skip)]
     pub economy: Arc<Economy>,
     pub economy_at_tick: u64,
-    /// Everything that has reached the island from outside, in order.
+    /// The latest of what has reached the island from outside, in order: see
+    /// [`TIMELINE_SHOWN`].
     ///
     /// Refreshed when a command lands rather than on a cadence, because
     /// that is exactly when it changes — and it is the one view where being
@@ -111,6 +118,9 @@ pub struct IslandProjection {
     /// looks at it to see what they just did.
     #[serde(skip)]
     pub timeline: Arc<Vec<TimelineEntry>>,
+    /// How many there have been altogether.
+    #[serde(skip)]
+    pub timeline_total: usize,
     /// The island's recent conversations, newest first.
     ///
     /// Skipped from the status body like the other heavy views: a page
@@ -180,6 +190,7 @@ pub struct Views {
     pub economy: Arc<Economy>,
     pub economy_at_tick: u64,
     pub timeline: Arc<Vec<TimelineEntry>>,
+    pub timeline_total: usize,
 }
 
 impl Views {
@@ -195,6 +206,7 @@ impl Views {
             economy: IslandProjection::economy_now(life),
             economy_at_tick: life.tick,
             timeline: IslandProjection::timeline_now(life),
+            timeline_total: life.replay_log().entries().len(),
         }
     }
 }
@@ -610,6 +622,7 @@ impl IslandProjection {
             economy,
             economy_at_tick,
             timeline,
+            timeline_total,
             conversations,
             trees,
         } = views;
@@ -636,6 +649,7 @@ impl IslandProjection {
             economy,
             economy_at_tick,
             timeline,
+            timeline_total,
             conversations,
             trees,
             industry: Arc::new(industry(life)),
@@ -840,24 +854,34 @@ impl IslandProjection {
         })
     }
 
-    /// Everything that has reached this island from outside, in order.
+    /// The latest of what has reached this island from outside, in order.
     ///
     /// Built from the replay log rather than from a separate record, so the
     /// page and `island replay` are reading the same history — a timeline
     /// that could disagree with the log would be a second account of the
     /// same run.
     pub fn timeline_now(life: &IslandLife) -> Arc<Vec<TimelineEntry>> {
-        Arc::new(
-            life.replay_log()
-                .entries()
-                .iter()
-                .map(|entry| TimelineEntry {
-                    tick: entry.tick,
-                    sequence: entry.sequence,
-                    what: describe(&entry.command),
-                })
-                .collect(),
-        )
+        let mut bytes = 0;
+        let mut latest: Vec<TimelineEntry> = life
+            .replay_log()
+            .entries()
+            .iter()
+            .rev()
+            .take(TIMELINE_SHOWN)
+            .map(|entry| TimelineEntry {
+                tick: entry.tick,
+                sequence: entry.sequence,
+                what: describe(&entry.command),
+            })
+            // Left out whole rather than cut short: a secret is removed
+            // from these later by looking for all of it.
+            .take_while(|entry| {
+                bytes += entry.what.len();
+                bytes <= TIMELINE_SHOWN_BYTES
+            })
+            .collect();
+        latest.reverse();
+        Arc::new(latest)
     }
 
     /// Copy every islander's record. Expensive — see [`IslandProjection`].

@@ -205,8 +205,19 @@ pub(crate) fn health_reply(
             body["island"] = "stopped: a step failed; the reason is in the server log".into();
             (StatusCode::SERVICE_UNAVAILABLE, body)
         }
-        Some(_) => {
+        Some(world) => {
             body["island"] = "running".into();
+            // Not a 503: restarting an island that cannot write is how to
+            // lose what it still has in memory. Which path and why is in
+            // the server log, because anybody may read this.
+            let log_failing = world.replay_log_error().is_some();
+            let save_failing = world.save_error().is_some();
+            let say = |failing: bool| if failing { "failing" } else { "ok" };
+            body["command_log"] = say(log_failing).into();
+            body["save"] = say(save_failing).into();
+            if log_failing || save_failing {
+                body["status"] = "degraded".into();
+            }
             (StatusCode::OK, body)
         }
         None => (StatusCode::OK, body),
@@ -485,7 +496,7 @@ const NO_RESOURCE_NODES: &str =
 
 /// Said in `/api/timeline` for the same reason.
 const TIMELINE_IS_EXTERNAL: &str =
-    "Everything that has reached this island from outside, in the order it applied — the same \
+    "What has reached this island from outside, in the order it applied — the same \
      record the replay runner reads, so this cannot disagree with it. It is not a history of \
      what the islanders did: nothing here is a person going to bed or felling a tree.";
 
@@ -1444,6 +1455,7 @@ pub fn routes_with_config(
                     StatusCode::OK,
                     &serde_json::json!({
                         "entries": *current.timeline,
+                        "total": current.timeline_total,
                         "tick": current.clock.tick,
                         "note": TIMELINE_IS_EXTERNAL,
                         "log_error": log_error,
@@ -2197,6 +2209,7 @@ pub fn routes_with_config(
                         StatusCode::OK,
                         &serde_json::json!({
                             "entries": entries,
+                            "total": current.timeline_total,
                             "tick": current.clock.tick,
                             "secret_free": true,
                         }),

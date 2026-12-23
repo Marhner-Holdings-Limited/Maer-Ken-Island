@@ -423,6 +423,21 @@ pub struct IslandLifeSnapshot {
     /// Shared adult courtship, consent, lineage & estate settlement (Hybrid Gate 5).
     #[serde(default)]
     pub social_lifecycle: super::social_lifecycle::SocialLifecycleState,
+    /// Which of the commands recorded at `tick` this state already holds.
+    /// `None` in an island saved before the save said so. See
+    /// [`IslandLife::recover_commands`].
+    #[serde(default)]
+    pub commands_at_tick: Option<CommandsAtTick>,
+}
+
+/// How far through one tick's commands a save was taken. Every command of
+/// an earlier tick is in the save and none of a later tick is; at the saved
+/// tick itself only this can say, because a paused island takes commands
+/// without its clock moving.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandsAtTick {
+    /// Sequence of the last command applied at the saved tick, if any was.
+    pub last_sequence: Option<u64>,
 }
 
 pub struct IslandLife {
@@ -528,8 +543,12 @@ pub struct IslandLife {
     pub(super) replay_log: super::replay::IslandReplayLog,
     /// Highest applied replay sequence for each tick. Runtime-only: the log is
     /// exposed read-only, so this index stays in sync without rescanning history.
-    /// It is deliberately absent from snapshots and the canonical state digest.
+    /// Absent from the canonical state digest; a snapshot keeps only the saved
+    /// tick's entry ([`CommandsAtTick`]).
     pub(super) replay_sequence_by_tick: BTreeMap<u64, u64>,
+    /// The tick this island was restored at, when its save could not say
+    /// which of that tick's commands it holds.
+    pub(super) commands_unknown_at: Option<u64>,
     /// Where the step time goes (runtime-only; not hashed or saved).
     pub timings: SubsystemTimings,
     food_cell: (usize, usize),
@@ -900,6 +919,7 @@ impl IslandLife {
             // Filled in below: the digest needs the built island.
             replay_log: super::replay::IslandReplayLog::new(String::new()),
             replay_sequence_by_tick: BTreeMap::new(),
+            commands_unknown_at: None,
             timings: SubsystemTimings::default(),
             food_cell,
             water_cell,
@@ -1054,6 +1074,11 @@ impl IslandLife {
             staff_cottages: self.staff_cottages.clone(),
             hydro_plant_states: self.hydro_plant_states.clone(),
             diurnal_wind: self.diurnal_wind,
+            commands_at_tick: (self.commands_unknown_at != Some(self.tick)).then(|| {
+                CommandsAtTick {
+                    last_sequence: self.replay_sequence_by_tick.get(&self.tick).copied(),
+                }
+            }),
         }
     }
 
@@ -1245,9 +1270,16 @@ impl IslandLife {
             human_store: None,
             // A restored island starts a fresh log: the commands that got
             // it here are in the log beside the snapshot, not in the file.
+            // `recover_commands` reads them back.
             // Its scenario is filled in below, as at bootstrap.
             replay_log: super::replay::IslandReplayLog::new(String::new()),
-            replay_sequence_by_tick: BTreeMap::new(),
+            replay_sequence_by_tick: snapshot
+                .commands_at_tick
+                .and_then(|commands| commands.last_sequence)
+                .map(|last| (snapshot.tick, last))
+                .into_iter()
+                .collect(),
+            commands_unknown_at: snapshot.commands_at_tick.is_none().then_some(snapshot.tick),
             timings: SubsystemTimings::default(),
             food_cell: snapshot.food_cell,
             water_cell: snapshot.water_cell,

@@ -1151,6 +1151,11 @@ function showMap(world) {
 async function showTimeline() {
   const data = await getJson("/api/timeline");
   notes.timeline.textContent = data.note;
+  if (data.total > data.entries.length) {
+    notes.timeline.append(
+      ` Showing the latest ${data.entries.length.toLocaleString()} of ${data.total.toLocaleString()}; the command log holds them all.`,
+    );
+  }
   // The timeline is served from the island's memory, so it looks healthy
   // whether or not the replay log is reaching disk. If it is not, say so
   // here: a record nobody can replay is the one thing this page must not

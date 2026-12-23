@@ -235,7 +235,8 @@ pub fn cache_key(
     start: &RegionalEcologyState,
 ) -> String {
     let mut h = blake3::Hasher::new();
-    h.update(b"mk-island-spinup-v2");
+    // v3: the maths functions became our own (`mk_core::portable_math`).
+    h.update(b"mk-island-spinup-v3");
     for source in MODEL_SOURCES {
         h.update(&(source.len() as u64).to_le_bytes());
         h.update(source);

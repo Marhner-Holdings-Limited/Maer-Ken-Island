@@ -34,6 +34,8 @@ pub mod flux;
 pub mod grid;
 pub mod hash;
 pub mod math;
+#[cfg(unix)]
+mod portable_math;
 pub mod rng;
 pub mod time;
 

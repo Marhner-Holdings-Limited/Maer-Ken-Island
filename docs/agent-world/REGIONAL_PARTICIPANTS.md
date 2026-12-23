@@ -74,6 +74,11 @@ reopening participant access. During rollback to an older island snapshot,
 keep the newer gateway database where possible, so current credential
 revocations can be applied to restored bindings.
 
+With `--resume` and `--log`, the island replays the commands logged after its
+snapshot. That is what recovers participant actions after a crash. For a
+deliberate rollback, move the command log away first, or the island returns to
+where it was. The gateway database is separate and is not rolled back with it.
+
 ## Verify an offline session
 
 Preserve the matching scenario, canon and command log. On an operator machine
