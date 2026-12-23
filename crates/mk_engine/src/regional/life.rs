@@ -4031,6 +4031,7 @@ impl IslandLife {
                         .map(|soil| nutrients.npp_nutrient_modifier(soil, cell))
                 })
                 .unwrap_or(1.0);
+            let cell_area_m2 = self.domain.cell_area_m2(DomainLevel::Medium);
             let mut step_result: Result<(), IslandLifeError> = Ok(());
             self.audited(|life, ledger| {
                 let (Some(estate), Some(models)) =
@@ -4043,6 +4044,11 @@ impl IslandLife {
                     dt_s,
                     0.0,
                     soil_modifier,
+                    super::industry::food_timber_estate::EstateLand {
+                        ecology: &mut life.ecology,
+                        cell: life.placed.location,
+                        cell_area_m2,
+                    },
                     &mut life.materials,
                     ledger,
                     None,

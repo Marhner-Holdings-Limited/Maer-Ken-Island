@@ -79,6 +79,11 @@
       "key": "nzpork_ar2022",
       "citation": "New Zealand Pork Industry Board (2022). Annual Report 2022, 'Our industry' (p.2): 632,784 pigs produced per year, 71.1 kg average carcass weight, average sow produces over 1.7 metric tonnes of pork each year (total carcass weight); 55% of sows indoors, 45% outdoors. Retrieved from nzpork's webflow CDN (Annual Report 2023_UPDATED.pdf, whose content is the 2022 report).",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "defra_slr2024",
+      "citation": "Defra (2025). Changes to Standard Labour Requirement Coefficients, dataset 2024_SLR_update_dataset_20250714.ods, Table 1: 2009 and 2024 Standard Labour Requirement coefficients for England, from the 2019/20 to 2022/23 Farm Business Survey (retrieved 2026-12-23 from gov.uk).",
+      "licence": "Open Government Licence v3.0; facts cited with attribution"
     }
   ],
   "items": [
@@ -1330,6 +1335,78 @@
         }
       },
       "note": "'71.1kg average carcass weight'; 'average sow produces over 1.7 metric tonnes of pork each year (total carcass weight)'. 'Over' 1.7 t: the floor is taken. Indoor and outdoor herds together."
+    },
+    {
+      "key": "standard_labour_requirements_2024",
+      "description": "Hours of work a farm enterprise takes in a year, per hectare of crop or per head of stock, England, 2024 coefficients",
+      "unit": "hours/ha/year (crops); hours/head/year (stock)",
+      "source": "defra_slr2024",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "enterprise",
+          "columns": [
+            "hours_per_year"
+          ],
+          "rows": [
+            {
+              "label": "cereals",
+              "values": [
+                19.0
+              ]
+            },
+            {
+              "label": "maincrop_potatoes",
+              "values": [
+                111.0
+              ]
+            },
+            {
+              "label": "outdoor_vegetables",
+              "values": [
+                109.0
+              ]
+            },
+            {
+              "label": "dairy_cows",
+              "values": [
+                42.0
+              ]
+            },
+            {
+              "label": "beef_cows",
+              "values": [
+                12.12
+              ]
+            },
+            {
+              "label": "other_cattle",
+              "values": [
+                12.0
+              ]
+            },
+            {
+              "label": "lowland_ewes_and_rams",
+              "values": [
+                4.0
+              ]
+            },
+            {
+              "label": "sows",
+              "values": [
+                24.0
+              ]
+            },
+            {
+              "label": "finishing_and_rearing_pigs",
+              "values": [
+                0.8
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Table 1, column '2024 SLR'. Hours include direct, overhead and contract labour under typical conditions for average-sized enterprises. England, not New Zealand: no New Zealand table covering crops was found. Beef cows and lowland ewes are from the John Nix Pocketbook (the table's note 1)."
     }
   ]
 }

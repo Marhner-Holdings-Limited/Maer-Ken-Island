@@ -226,7 +226,11 @@ fn food_timber_estate_steps_and_restores_inside_island_life_without_changing_dis
         .unwrap();
     assert_ne!(enabled.state_digest(), baseline_digest);
 
+    enabled.advance(3_600).unwrap();
+    let unworked = enabled.food_timber.as_ref().unwrap();
+    assert_eq!(unworked.processed_food_kg.values().sum::<f64>(), 0.0);
     for _ in 0..24 {
+        enabled.food_timber.as_mut().unwrap().record_work(1.0);
         enabled.advance(3_600).unwrap();
     }
     let estate_before = enabled.food_timber.as_ref().unwrap();

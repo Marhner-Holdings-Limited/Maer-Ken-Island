@@ -104,13 +104,13 @@ cottages, hydro wear and soil nutrients are switched on only by tests. No
 code path on the running island reaches them, so gate 4b needs them wired in
 before that annual run can be written. Paydays now run by themselves.
 
-The food and timber chain must be rebuilt at its edges before it is wired in.
-`FoodTimberEstate::step_and_settle` books crops, dairy and meat as
-`OperatorIntervention` carbon, needs no labour, and takes plantation wood from
-`BiomassCarbon` without removing a tree. That is invented stock and instant
-work, which `AGENTS.md` forbids. The approved plan has worked fields, fed
-animals starting at a cited minimum breeding herd, and logs cut from the
-island's own forest within its regrowth.
+The food and timber chain made food from nothing and without workers. Since
+2026-12-23 `FoodTimberEstate::step_and_settle` goes only as far as the hours
+booked with `record_work` take it (Defra 2024 labour requirements), and what it
+yields leaves its land's living biomass. Still to do before it runs on the
+island: nobody is employed to work it, animals do not eat, the opening herd is
+two of each rather than a cited minimum, felling needs no labour and comes from
+a plantation rather than the island's own forest, and the food is not sold.
 
 ## Baseline findings
 

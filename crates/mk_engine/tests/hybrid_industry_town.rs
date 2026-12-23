@@ -19,6 +19,7 @@ use mk_engine::regional::actions::{
 };
 use mk_engine::regional::commands::{Applied, IslandCommand};
 use mk_engine::regional::create_human::{CreateLocation, IslandCreateHuman};
+use mk_engine::regional::ecology::RegionalEcologyState;
 use mk_engine::regional::economy::enterprise::PayReference;
 use mk_engine::regional::economy::island::{IslandEconomy, Tenancy, PETROLEUM};
 use mk_engine::regional::economy::market::{Meters, Tariffs};
@@ -27,8 +28,8 @@ use mk_engine::regional::embodiment::{AdmitExternalAccountRequest, DisconnectFal
 use mk_engine::regional::geophysics::is_buildable_cell;
 use mk_engine::regional::industry::chain::{ChainModels, IndustryChain};
 use mk_engine::regional::industry::food_timber_estate::{
-    EnterpriseModels, EstateError, EstateMarketSettlement, FoodTimberEstate, MinimalStartConfig,
-    YEAR_S,
+    EnterpriseModels, EstateError, EstateLand, EstateMarketSettlement, FoodTimberEstate,
+    MinimalStartConfig, YEAR_S,
 };
 use mk_engine::regional::industry::petroleum::{PetroleumField, PetroleumModel};
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
@@ -293,7 +294,9 @@ fn food_timber_estate_and_soil_nutrients_settle_into_material_ledger_and_economy
     let finance = FinanceReference::from_reference(&library).expect("finance");
 
     // Derive a depleted soil nutrient modifier (< 1.0) from SoilNutrientState.
-    let life = island();
+    let mut life = island();
+    let area_m2 = life.domain.cell_area_m2(DomainLevel::Medium);
+    let cols = life.domain.cols(DomainLevel::Medium);
     let mut soil = life.ecology.soil.clone().expect("island has soil");
     let biomes = life.ecology.biome_grid.data().to_vec();
     let cell = biomes
@@ -334,6 +337,18 @@ fn food_timber_estate_and_soil_nutrients_settle_into_material_ledger_and_economy
         fish.biomass_t = 0.5 * fish.k_t;
     }
 
+    // Hands enough for the year's work.
+    healthy_estate.record_work(1.0e4);
+    depleted_estate.record_work(1.0e4);
+    let at = (cell / cols, cell % cols);
+    fn land(ecology: &mut RegionalEcologyState, cell: (usize, usize), area: f64) -> EstateLand<'_> {
+        EstateLand {
+            ecology,
+            cell,
+            cell_area_m2: area,
+        }
+    }
+
     let mut healthy_materials = MaterialLedger::new();
     let mut healthy_ledger = Ledger::new();
     let mut economy = IslandEconomy::open(&finance, YEAR_S as u64, 0, &["food_timber_estate"])
@@ -352,6 +367,7 @@ fn food_timber_estate_and_soil_nutrients_settle_into_material_ledger_and_economy
             YEAR_S,
             10.0,
             1.0,
+            land(&mut life.ecology, at, area_m2),
             &mut healthy_materials,
             &mut healthy_ledger,
             Some((&mut economy, 100, &market)),
@@ -398,6 +414,7 @@ fn food_timber_estate_and_soil_nutrients_settle_into_material_ledger_and_economy
             YEAR_S,
             10.0,
             depleted_modifier,
+            land(&mut life.ecology, at, area_m2),
             &mut depleted_materials,
             &mut depleted_ledger,
             None,
@@ -424,6 +441,7 @@ fn food_timber_estate_and_soil_nutrients_settle_into_material_ledger_and_economy
         YEAR_S / 4.0,
         1.0,
         1.0,
+        land(&mut life.ecology, at, area_m2),
         &mut depleted_materials,
         &mut depleted_ledger,
         Some((&mut economy, 200, &broke_market)),
@@ -439,6 +457,77 @@ fn food_timber_estate_and_soil_nutrients_settle_into_material_ledger_and_economy
     assert_eq!(depleted_estate, estate_snap);
     assert_eq!(depleted_materials, materials_snap);
     assert_eq!(depleted_ledger.entries.len(), ledger_len);
+}
+
+/// AGENTS.md: no invented stock and no instant work. The farm yields nothing
+/// unworked, its yield is in proportion to the work, and the carbon in it
+/// leaves the land it grew on.
+#[test]
+fn the_farm_yields_only_what_is_worked_and_only_from_its_land() {
+    let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
+    let models = EnterpriseModels::from_reference(&library).unwrap();
+    let life = island();
+    let cell = find_buildable_cell(&life);
+    let cell_area_m2 = life.domain.cell_area_m2(DomainLevel::Medium);
+    let config = MinimalStartConfig {
+        plantation_ha: 0.0,
+        ..MinimalStartConfig::default()
+    };
+    let start = FoodTimberEstate::minimal_start(&models, config).unwrap();
+    // 1 ha of dairy at 2.76 cows, 1 ha of wheat, two each of ewes, cows, sows.
+    let year_hours = start.hours_per_year(&models);
+    let expected = 2.76 * 42.0 + 19.0 + 2.0 * (4.0 + 12.12 + 24.0);
+    assert!((year_hours - expected).abs() < 1e-9, "{year_hours}");
+
+    let day = 86_400.0;
+    let run = |hours: f64, bare: bool| {
+        let mut estate = start.clone();
+        estate.record_work(hours);
+        let mut ecology = life.ecology.clone();
+        if bare {
+            *ecology.biomass_kgc_m2.get_mut(cell.0, cell.1) = 0.0;
+        }
+        let before = *ecology.biomass_kgc_m2.get(cell.0, cell.1);
+        let (mut materials, mut ledger) = (MaterialLedger::new(), Ledger::new());
+        let report = estate
+            .step_and_settle(
+                &models,
+                day,
+                0.0,
+                1.0,
+                EstateLand {
+                    ecology: &mut ecology,
+                    cell,
+                    cell_area_m2,
+                },
+                &mut materials,
+                &mut ledger,
+                None,
+            )
+            .unwrap();
+        let taken = (before - *ecology.biomass_kgc_m2.get(cell.0, cell.1)) * cell_area_m2;
+        let made = materials.stock_of(Reservoir::MaterialCarbon);
+        assert!((taken - made).abs() < 1e-6, "took {taken}, made {made}");
+        assert!(ledger
+            .entries
+            .iter()
+            .all(|e| e.source != Reservoir::OperatorIntervention));
+        (report.plant_food_settled_kg, estate)
+    };
+    let day_hours = year_hours * day / YEAR_S;
+    let (none, idle) = run(0.0, false);
+    assert_eq!(none, 0.0, "nobody worked");
+    assert_eq!(idle.behind_s, day);
+    let (full, _) = run(day_hours, false);
+    assert!(full > 0.0);
+    let (half, _) = run(0.5 * day_hours, false);
+    assert!((half - 0.5 * full).abs() < 1e-9 * full);
+    let (over, _) = run(10.0 * day_hours, false);
+    assert!(
+        (over - full).abs() < 1e-9 * full,
+        "no more than there is to do"
+    );
+    assert_eq!(run(day_hours, true).0, 0.0, "bare land yields nothing");
 }
 
 #[test]
