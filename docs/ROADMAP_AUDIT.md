@@ -104,6 +104,14 @@ cottages, hydro wear and soil nutrients are switched on only by tests. No
 code path on the running island reaches them, so gate 4b needs them wired in
 before that annual run can be written. Paydays now run by themselves.
 
+The food and timber chain must be rebuilt at its edges before it is wired in.
+`FoodTimberEstate::step_and_settle` books crops, dairy and meat as
+`OperatorIntervention` carbon, needs no labour, and takes plantation wood from
+`BiomassCarbon` without removing a tree. That is invented stock and instant
+work, which `AGENTS.md` forbids. The approved plan has worked fields, fed
+animals starting at a cited minimum breeding herd, and logs cut from the
+island's own forest within its regrowth.
+
 ## Baseline findings
 
 **Decision — hold public release.** The simulation, dashboard, packaged backend and recovery paths have substantial working coverage. A participant using the supplied gateway SDK cannot complete three advertised actions. The long-run claims also exceed what the tests measure.

@@ -7,6 +7,9 @@ sales, staff cottages, hydro wear and soil nutrients are written and tested,
 but only tests switch them on. This is the first of them to run on the real
 island.
 
+Do not simply switch food and timber on: as written it makes food from nothing
+and without workers. `docs/ROADMAP_AUDIT.md` says what has to change first.
+
 Every business now pays its staff every 14 days, on new islands and on older
 saves. A business that is short pays what it can and owes the rest. The owner
 approves founders' money with `FundEnterprise` (`POST
