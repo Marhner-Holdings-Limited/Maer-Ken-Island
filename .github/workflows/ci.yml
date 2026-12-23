@@ -339,6 +339,8 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install -r sdk/python/requirements-mcp.txt
           .venv/bin/python scripts/test-participant-island.py
+      - name: Roll the island back and bring the gateway into step
+        run: .venv/bin/python scripts/test-island-rollback.py
       - name: It starts and serves an island from the installed copy
         run: |
           set -eu

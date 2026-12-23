@@ -1,7 +1,9 @@
 //! Participant credentials stop at the gateway. Only fixed external command
 //! routes are reachable on the operator-configured loopback island.
 use super::{bearer, error, rate_limited_response, respond, GatewayRateLimiter};
-use mk_civilisation::{PersistedEmbodimentBinding, Store, StoreError};
+use mk_civilisation::{
+    LiveEmbodiment, LiveIsland, PersistedEmbodimentBinding, RollbackPlan, Store, StoreError,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -218,7 +220,15 @@ impl Island {
         account: &str,
         actor: &str,
     ) -> Result<PersistedEmbodimentBinding, StatusCode> {
-        let data = self.projection()?;
+        Self::binding_in(&self.projection()?, &self.digest, account, actor)
+    }
+
+    fn binding_in(
+        data: &Value,
+        digest: &str,
+        account: &str,
+        actor: &str,
+    ) -> Result<PersistedEmbodimentBinding, StatusCode> {
         let b = data["embodiments"]
             .as_array()
             .ok_or(StatusCode::BAD_GATEWAY)?
@@ -233,7 +243,7 @@ impl Island {
         Ok(PersistedEmbodimentBinding {
             account_id: account.into(),
             inhabitant_id: actor.into(),
-            scenario_digest: self.digest.clone(),
+            scenario_digest: digest.into(),
             provider_kind: b["provider_kind"]
                 .as_str()
                 .ok_or(StatusCode::BAD_GATEWAY)?
@@ -243,6 +253,106 @@ impl Island {
             starter_grant_issued: false,
         })
     }
+
+    fn live(&self) -> Result<LiveIsland, String> {
+        let state = self.projection().map_err(|status| match status {
+            StatusCode::FORBIDDEN => "the island is running a different scenario".to_string(),
+            _ => "the island cannot be reached".to_string(),
+        })?;
+        parse_live(&state, &self.digest)
+            .ok_or_else(|| "the island sent an operator view this gateway cannot read".into())
+    }
+
+    /// Queue the sealed ledger on the island and wait to hear it was applied.
+    fn import_ledger(&self, import: &impl serde::Serialize) -> Result<(), String> {
+        let queued = self
+            .request("POST", "reconcile")
+            .send_json(import)
+            .map_err(|_| "the island did not accept the ledger import")?
+            .into_json::<Value>()
+            .ok()
+            .and_then(|body| body["command"].as_u64())
+            .ok_or("the island did not say where the ledger import was queued")?;
+        for _ in 0..240 {
+            std::thread::sleep(Duration::from_millis(500));
+            let Ok(reply) = self
+                .request("GET", &format!("commands/{queued}"))
+                .call()
+                .map_err(|_| ())
+                .and_then(|reply| reply.into_json::<Value>().map_err(|_| ()))
+            else {
+                continue;
+            };
+            match reply["state"].as_str() {
+                Some("queued") => {}
+                Some("intervened") => return Ok(()),
+                _ => return Err(format!("the island refused the ledger import: {reply}")),
+            }
+        }
+        Err("the island has not applied the ledger import yet; check rollback-status".into())
+    }
+}
+
+fn parse_live(state: &Value, digest: &str) -> Option<LiveIsland> {
+    let embodiments = state["embodiments"]
+        .as_array()?
+        .iter()
+        .map(|b| {
+            Some((
+                b["account_id"].as_str()?.to_string(),
+                LiveEmbodiment {
+                    inhabitant_id: b["inhabitant_id"].as_str()?.into(),
+                    provider_kind: b["provider_kind"].as_str()?.into(),
+                    admitted_tick: b["admitted_tick"].as_u64()?,
+                },
+            ))
+        })
+        .collect::<Option<_>>()?;
+    let reconciliations = state["reconciliations"]
+        .as_array()?
+        .iter()
+        .map(|id| Some(id.as_str()?.to_string()))
+        .collect::<Option<_>>()?;
+    Some(LiveIsland {
+        scenario_digest: digest.into(),
+        embodiments,
+        reconciliations,
+    })
+}
+
+/// Report how far the store is from the running island. Changes nothing.
+pub(super) fn rollback_status(store: &Store) -> Result<RollbackPlan, String> {
+    let island = Island::configured().ok_or("the island connection is not configured")?;
+    store
+        .rollback_plan(&island.live()?)
+        .map_err(|e| format!("{e:?}"))
+}
+
+/// Relink accounts to the island's bodies, then send it the sealed ledger if
+/// it has not applied that. Safe to run again after any failure.
+pub(super) fn rollback_repair(store: &mut Store) -> Result<RollbackPlan, String> {
+    let island = Island::configured().ok_or("the island connection is not configured")?;
+    let live = island.live()?;
+    let plan = store.rollback_plan(&live).map_err(|e| format!("{e:?}"))?;
+    if !plan.missing.is_empty() {
+        return Err(format!(
+            "nothing was changed: the island has nobody for {}. Admit each of them again under \
+             the same account ID. An account that is not coming back can be revoked instead, \
+             unless its balance is in the ledger still to be imported.",
+            plan.missing.join(", ")
+        ));
+    }
+    store
+        .repair_after_rollback(&live)
+        .map_err(|e| format!("nothing was changed: {e:?}"))?;
+    if plan.ledger_to_import.is_some() {
+        let import = store
+            .reconciliation_import()
+            .map_err(|e| format!("{e:?}"))?
+            .ok_or("the sealed ledger is missing")?;
+        island.import_ledger(&import)?;
+    }
+    Ok(plan)
 }
 
 // Revocation is terminal in the store and idempotent in the engine. Recheck
@@ -382,20 +492,45 @@ fn poll(island: &Island, binding: &PersistedEmbodimentBinding, input: Poll) -> R
     fail(StatusCode::BAD_GATEWAY, "island_unavailable")
 }
 
-fn forward(path: &str, command: Value, id: &str, binding: &PersistedEmbodimentBinding) -> Response {
+fn ledger_applied(state: &Value, id: &str) -> bool {
+    state["reconciliations"]
+        .as_array()
+        .is_some_and(|applied| applied.iter().any(|done| done == id))
+}
+
+fn forward(
+    path: &str,
+    command: Value,
+    id: &str,
+    binding: &PersistedEmbodimentBinding,
+    ledger: Option<&str>,
+) -> Response {
     let Some(island) = Island::configured() else {
         return fail(StatusCode::SERVICE_UNAVAILABLE, "island_unconfigured");
     };
     if island.digest != binding.scenario_digest {
         return fail(StatusCode::FORBIDDEN, "scenario_mismatch");
     }
-    match island.binding(&binding.account_id, &binding.inhabitant_id) {
+    let state = match island.projection() {
+        Ok(state) => state,
+        Err(StatusCode::TOO_MANY_REQUESTS) => return rate_limited_response(1),
+        Err(StatusCode::BAD_GATEWAY) => return fail(StatusCode::BAD_GATEWAY, "island_unavailable"),
+        Err(_) => return fail(StatusCode::FORBIDDEN, "forbidden"),
+    };
+    match Island::binding_in(
+        &state,
+        &island.digest,
+        &binding.account_id,
+        &binding.inhabitant_id,
+    ) {
         Ok(live)
             if live.provider_kind == binding.provider_kind
                 && live.admitted_tick == binding.admitted_tick => {}
-        Err(StatusCode::TOO_MANY_REQUESTS) => return rate_limited_response(1),
         Err(StatusCode::BAD_GATEWAY) => return fail(StatusCode::BAD_GATEWAY, "island_unavailable"),
         _ => return fail(StatusCode::FORBIDDEN, "forbidden"),
+    }
+    if ledger.is_some_and(|id| !ledger_applied(&state, id)) {
+        return fail(StatusCode::CONFLICT, "ledger_not_imported");
     }
     let result = island.request("POST", path).send_json(command);
     match result {
@@ -443,13 +578,21 @@ pub(super) fn routes(store: Arc<Mutex<Store>>) -> warp::filters::BoxedFilter<(Re
             async move {
                 tokio::task::spawn_blocking(move || {
                     let result = bearer(&header).and_then(|token| {
-                        store
-                            .lock()
-                            .map_err(|_| StoreError::Corrupt)?
-                            .participant_binding(token)
+                        let store = store.lock().map_err(|_| StoreError::Corrupt)?;
+                        let binding = store.participant_binding(token)?;
+                        // Someone whose old balance is still to arrive must
+                        // not act without it. Leaving is always allowed.
+                        let ledger = if binding.starter_grant_issued
+                            && !matches!(kind, Kind::Lifecycle | Kind::Poll)
+                        {
+                            store.reconciliation_marker()?.map(|m| m.reconciliation_id)
+                        } else {
+                            None
+                        };
+                        Ok((binding, ledger))
                     });
-                    let binding = match result {
-                        Ok(b) => b,
+                    let (binding, ledger) = match result {
+                        Ok(found) => found,
                         Err(e) => return error(e),
                     };
                     let now = limits.origin.elapsed().as_millis() as u64;
@@ -475,7 +618,7 @@ pub(super) fn routes(store: Arc<Mutex<Store>>) -> warp::filters::BoxedFilter<(Re
                     let Some((path, command)) = translate(kind, &binding, input) else {
                         return fail(StatusCode::BAD_REQUEST, "invalid");
                     };
-                    forward(path, command, &id, &binding)
+                    forward(path, command, &id, &binding, ledger.as_deref())
                 })
                 .await
                 .unwrap_or_else(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "internal_error"))
@@ -487,6 +630,14 @@ pub(super) fn routes(store: Arc<Mutex<Store>>) -> warp::filters::BoxedFilter<(Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ledger_counts_only_when_the_island_lists_it() {
+        assert!(ledger_applied(&json!({"reconciliations":["a","b"]}), "b"));
+        assert!(!ledger_applied(&json!({"reconciliations":["a"]}), "b"));
+        assert!(!ledger_applied(&json!({}), "b"));
+        assert!(parse_live(&json!({"embodiments":[]}), "d").is_none());
+    }
 
     #[test]
     fn receipt_is_bound_to_the_queue_command_and_admission() {

@@ -327,9 +327,9 @@ mod store;
 pub use store::{
     export_reconciliation_payload, AgentAction, AgentView, Command, GatewayImportCitizenBalance,
     GatewayImportJobContract, GatewayImportParcelClaim, GatewayReconciliationImport,
-    GatewayReconciliationSnapshot, PersistedEmbodimentBinding, ReconciledCitizenBalance,
-    ReconciledJobContract, ReconciledParcelClaim, ReconciliationMarker, Store, StoreError,
-    MK_TO_CENTS,
+    GatewayReconciliationSnapshot, LiveEmbodiment, LiveIsland, PersistedEmbodimentBinding,
+    ReconciledCitizenBalance, ReconciledJobContract, ReconciledParcelClaim, ReconciliationMarker,
+    RollbackPlan, Store, StoreError, MK_TO_CENTS,
 };
 
 #[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]

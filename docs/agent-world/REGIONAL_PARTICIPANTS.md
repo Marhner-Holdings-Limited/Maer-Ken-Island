@@ -71,13 +71,46 @@ that may still be in the write-ahead log. Keep the backup private.
 Restore to separate paths and check the island's account bindings before
 starting the gateway. Check recent credential rotations and revocations before
 reopening participant access. During rollback to an older island snapshot,
-keep the newer gateway database where possible, so current credential
-revocations can be applied to restored bindings.
+keep the newer gateway database, so current credential revocations can be
+applied to restored bindings, and follow the steps below.
 
 With `--resume` and `--log`, the island replays the commands logged after its
-snapshot. That is what recovers participant actions after a crash. For a
-deliberate rollback, move the command log away first, or the island returns to
-where it was. The gateway database is separate and is not rolled back with it.
+snapshot. That is what recovers participant actions after a crash.
+
+## Return the island to an earlier save
+
+Only the world goes back. Keep the current gateway database, so that revoked
+and rotated credentials stay dead.
+
+1. Stop the gateway, then the island.
+2. Point the island at the earlier save:
+
+   ```bash
+   island rollback --scenario "$SCENARIO" --snapshot-dir "$SNAPSHOTS" \
+     --to "$SNAPSHOTS/island-00001440.mks" --log "$LOG"
+   ```
+
+   The save and log it replaces are kept beside them as
+   `*.before-rollback-N`. The log is cut back to the save. Do not move it away
+   by hand instead: a save does not hold the commands before it, so the new log
+   would begin part way through and replay to a different island.
+3. Start the island with its usual `--resume` and `--log`.
+4. Run `maer-gateway DB TREASURY STARTER rollback-status` with the gateway's
+   usual island settings. It changes nothing. `missing` lists accounts the
+   island no longer has, and `ledger_to_import` a cutover it has lost.
+5. Admit each missing account again under the same account ID, or revoke it.
+   An account with a balance in a lost cutover has to be admitted either way.
+6. Run `rollback-repair`. It refuses while anyone is missing. Otherwise it
+   links every account to its new body and sends the lost cutover again with
+   the same amounts. Tokens do not change. It is safe to run again if it stops.
+7. Start the gateway once `rollback-status` reports `"in_step":true`.
+
+Until then the gateway refuses an account whose body does not match, and
+answers `ledger_not_imported` to one whose old balance has not arrived. An
+inhabitant ID can belong to somebody else after a rollback, so use the account
+ID to tell people apart. To undo a rollback, stop both services and put the two
+`*.before-rollback-N` files back. `rollback` cannot tell two runs of the same
+scenario apart, so check the save came from this one.
 
 ## Verify an offline session
 

@@ -2120,6 +2120,7 @@ pub fn routes_with_config(
                             "can_snapshot": false,
                             "has_computer_bridge": false,
                             "embodiments": [],
+                            "reconciliations": [],
                             "deceased_ids": [],
                         }),
                     );
@@ -2146,6 +2147,7 @@ pub fn routes_with_config(
                         "writes": auth.describe(),
                         "scenario_digest": world.scenario_digest,
                         "embodiments": &*current.embodiments,
+                        "reconciliations": &*current.reconciliations,
                         "deceased_ids": deceased_ids,
                     }),
                 )

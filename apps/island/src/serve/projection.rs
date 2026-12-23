@@ -162,6 +162,10 @@ pub struct IslandProjection {
     /// `/api/world` or `/api/public/world`.
     #[serde(skip)]
     pub embodiments: Arc<Vec<OperatorEmbodimentView>>,
+    /// Operator-only: the gateway ledger imports this island has applied, so
+    /// a gateway can tell when a rollback has undone one.
+    #[serde(skip)]
+    pub reconciliations: Arc<Vec<String>>,
     /// The canonical state digest, and the tick it was taken at.
     ///
     /// Two islands showing the same digest at the same tick are the same
@@ -658,6 +662,13 @@ impl IslandProjection {
             food: Arc::new(food(life)),
             town: Arc::new(town(life)),
             embodiments: Arc::new(embodiments(life)),
+            reconciliations: Arc::new(
+                life.society
+                    .applied_reconciliations
+                    .iter()
+                    .cloned()
+                    .collect(),
+            ),
             // Current only if it was taken at this tick *and* nothing has
             // changed the island since: a command applies without moving
             // the clock, so the tick alone cannot tell (`run_island` clears

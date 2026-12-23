@@ -151,9 +151,13 @@ fails again, one of those commands may be the cause: see below.
 
 **Starting from a save without its later commands.** A log beside an older
 save rolls the island *forward* again. To go back deliberately, stop the
-server, move the command log somewhere safe, and start it. Do the same if the
-server refuses to start because the log cannot be recovered; the message says
-why, and neither file has been changed.
+server and run `island rollback --scenario S --snapshot-dir D --to SAVE --log
+LOG`. It puts the save in place, cuts the log back to it, and keeps both
+originals as `*.before-rollback-N`. Do the same, with `--to D/latest.mks`, if
+the server refuses to start because a logged command cannot be applied. Moving
+the log away by hand loses the history before the save, so do that only when
+the log cannot be read at all. If participants use a gateway, follow
+[the full steps](../agent-world/REGIONAL_PARTICIPANTS.md#return-the-island-to-an-earlier-save).
 
 **Stop cleanly before upgrading.** Logged commands are replayed by whichever
 version starts next. If that version computes anything differently the replay

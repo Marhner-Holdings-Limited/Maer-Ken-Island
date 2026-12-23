@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use mk_core::canon::CanonLocked;
 use mk_engine::io::{load_island_snapshot, save_island_snapshot};
+use mk_engine::regional::command_journal::CommandJournal;
 use mk_engine::regional::life::IslandLife;
 use mk_engine::regional::replay::{replay_island_with_budget, IslandReplayLog};
 use mk_island::IslandScenario;
@@ -379,12 +380,146 @@ pub fn recover_log(
         .map(Some)
         .map_err(|e| {
             format!(
-                "the commands in {} could not be recovered: {e}. Nothing was changed. To carry \
-                 on from the last save without them, move that file somewhere safe and start \
-                 again.",
+                "the commands in {0} could not be recovered: {e}. Nothing was changed. To carry on \
+                 from the last save without the later ones, run `island rollback` with --to naming \
+                 that save and --log {0}. If the log itself cannot be read, move it somewhere \
+                 safe and start again; the history before the save can then not be replayed.",
                 log.display()
             )
         })
+}
+
+/// The first `<file>.before-rollback-N` that is free next to every file.
+fn set_aside_names(files: &[&Path]) -> Result<Vec<PathBuf>, String> {
+    for n in 1..=1_000 {
+        let names: Vec<PathBuf> = files
+            .iter()
+            .map(|file| {
+                let mut name = file.as_os_str().to_owned();
+                name.push(format!(".before-rollback-{n}"));
+                PathBuf::from(name)
+            })
+            .collect();
+        if names.iter().all(|name| name.symlink_metadata().is_err()) {
+            return Ok(names);
+        }
+    }
+    Err("there are already 1000 earlier rollbacks set aside; move some elsewhere first".into())
+}
+
+fn sync_folder_of(file: &Path) {
+    // As for a snapshot, not every filesystem allows this.
+    if let Some(dir) = file.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        if let Ok(dir) = std::fs::File::open(dir) {
+            dir.sync_all().ok();
+        }
+    }
+}
+
+/// Copy `from` to a new file and put it on the disk.
+fn copy_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut source = std::fs::File::open(from)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut copy = options.open(to)?;
+    std::io::copy(&mut source, &mut copy)
+        .and_then(|_| copy.sync_all())
+        .inspect_err(|_| {
+            std::fs::remove_file(to).ok();
+        })
+}
+
+/// Make `island serve --resume` carry on from the earlier save `to`.
+///
+/// The server must be stopped. Nothing is deleted: the save and command log
+/// being replaced are kept next to where they were. The log is cut back to
+/// the save rather than removed, since the save does not hold the commands
+/// before it. That comes last, because until then the next start replays
+/// the whole log and is back in the present, so stopping part way through
+/// never loses anything.
+pub fn rollback(
+    scenario: &Path,
+    snapshot_dir: &Path,
+    to: &Path,
+    log: Option<&Path>,
+) -> Result<(), String> {
+    let life = resume_world(scenario, to)?;
+    let named = IslandScenario::load(scenario).map_err(|e| e.to_string())?;
+    if life.scenario != named {
+        return Err(format!(
+            "{} was saved from a different scenario than {}. Nothing was changed.",
+            to.display(),
+            scenario.display()
+        ));
+    }
+    let history = log
+        .map(|log| {
+            IslandReplayLog::load(log)
+                .and_then(|recorded| life.history_until_save(&recorded))
+                .map_err(|e| format!("cannot use {}: {e}. Nothing was changed.", log.display()))
+        })
+        .transpose()?;
+
+    let latest = snapshot_dir.join("latest.mks");
+    let had_latest = latest.is_file();
+    let same = had_latest
+        && std::fs::canonicalize(&latest).ok().as_deref()
+            == std::fs::canonicalize(to).ok().as_deref();
+    let mut files = vec![latest.as_path()];
+    files.extend(log);
+    let kept = set_aside_names(&files)?;
+    let failed = |path: &Path, e: std::io::Error| {
+        format!(
+            "cannot write {}: {e}. The island will still start where it left off.",
+            path.display()
+        )
+    };
+    if !same {
+        if had_latest {
+            copy_new(&latest, &kept[0]).map_err(|e| failed(&kept[0], e))?;
+            sync_folder_of(&latest);
+        }
+        let staged = snapshot_dir.join(format!("latest.mks.rollback-{}", std::process::id()));
+        copy_new(to, &staged)
+            .and_then(|()| std::fs::rename(&staged, &latest))
+            .map_err(|e| {
+                std::fs::remove_file(&staged).ok();
+                failed(&latest, e)
+            })?;
+        sync_folder_of(&latest);
+    }
+    if let (Some(log), Some((held, _))) = (log, &history) {
+        copy_new(log, &kept[1]).map_err(|e| failed(&kept[1], e))?;
+        sync_folder_of(log);
+        CommandJournal::new(log.to_path_buf())
+            .write(held)
+            .map_err(|e| format!("{e}. The island will still start where it left off."))?;
+    }
+
+    println!(
+        "The next `island serve --resume` carries on from tick {}.",
+        life.tick
+    );
+    if !same && had_latest {
+        println!("  the save before this   {}", kept[0].display());
+    }
+    match &history {
+        Some((_, count)) => println!(
+            "  the log before this    {} ({count} command(s) undone)",
+            kept[1].display()
+        ),
+        None => println!(
+            "  No --log was given. If the server is started with one that goes past this save, \
+             it will replay it and return to where it was."
+        ),
+    }
+    println!(
+        "Before participants are let back in, run `maer-gateway ... rollback-status` against \
+         the running island."
+    );
+    Ok(())
 }
 
 /// Export observed stocks without stepping or changing the source simulation.
@@ -445,5 +580,108 @@ mod tests {
             "the test must not find the canon from the working directory"
         );
         canon_for(&scenario_path, &scenario).expect("found from the folders above the scenario");
+    }
+
+    #[test]
+    fn a_rollback_undoes_later_commands_and_keeps_what_it_replaced() {
+        use mk_engine::regional::commands::{ControlCommand, IslandCommand};
+        use mk_engine::regional::society::{NativeSocietyCommand, SocietyAction};
+
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        let (latest, early, log) = (at("latest.mks"), at("island-early.mks"), at("commands"));
+        let mut scenario =
+            IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
+        scenario.estate_patch.tree_cap = 50;
+        scenario.canon_path = repo("fixtures/island/canon.json");
+        let scenario_path = at("scenario.json");
+        std::fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
+        let canon = canon_for(&scenario_path, &scenario).unwrap();
+        let mut life = IslandLife::bootstrap(scenario.clone(), Arc::new(canon)).unwrap();
+        let note = || IslandCommand::Control(ControlCommand::Snapshot);
+
+        let pay = IslandCommand::NativeSocietyAction(NativeSocietyCommand {
+            inhabitant_id: "Gem-D".into(),
+            action: SocietyAction::TransferMoney {
+                to_inhabitant_id: "Gem-K".into(),
+                cents: 100,
+                memo: "wages".into(),
+            },
+        });
+        life.advance(60).unwrap();
+        life.apply_command(pay).unwrap();
+        save_island_snapshot(&mut life, &early).unwrap();
+        let (tick, digest) = (life.tick, life.state_digest());
+        life.advance(120).unwrap();
+        life.apply_command(note()).unwrap();
+        save_island_snapshot(&mut life, &latest).unwrap();
+        life.advance(60).unwrap();
+        life.apply_command(note()).unwrap();
+        CommandJournal::new(log.clone())
+            .write(life.replay_log())
+            .unwrap();
+        let (saved, logged) = (
+            std::fs::read(&latest).unwrap(),
+            std::fs::read(&log).unwrap(),
+        );
+        let start = || {
+            let mut life = resume_world(&scenario_path, &latest).unwrap();
+            recover_log(&mut life, &log, 1_000).unwrap();
+            life
+        };
+        let present = life.tick;
+
+        // Refusals leave everything as it was.
+        let mut other = scenario.clone();
+        other.estate_patch.tree_cap = 51;
+        std::fs::write(at("other.json"), serde_json::to_vec(&other).unwrap()).unwrap();
+        for (scenario, to) in [
+            (at("other.json"), early.clone()),
+            (scenario_path.clone(), at("absent.mks")),
+            (scenario_path.clone(), log.clone()),
+        ] {
+            rollback(&scenario, dir.path(), &to, Some(&log)).unwrap_err();
+        }
+        let foreign = at("foreign");
+        CommandJournal::new(foreign.clone())
+            .write(&IslandReplayLog::new("a".repeat(64)))
+            .unwrap();
+        rollback(&scenario_path, dir.path(), &early, Some(&foreign)).unwrap_err();
+        assert_eq!(std::fs::read(&latest).unwrap(), saved);
+        assert_eq!(std::fs::read(&log).unwrap(), logged);
+
+        // Stopped after the save was replaced but before the log moved.
+        std::fs::copy(&early, &latest).unwrap();
+        assert_eq!(start().tick, present, "half a rollback is not a rollback");
+        std::fs::write(&latest, &saved).unwrap();
+
+        rollback(&scenario_path, dir.path(), &early, Some(&log)).unwrap();
+        let back = start();
+        assert_eq!((back.tick, back.state_digest()), (tick, digest));
+        // The log keeps the history before the save. That it replays to this
+        // island is checked in `scripts/test-island-rollback.py`.
+        let kept = IslandReplayLog::load(&log).unwrap();
+        assert_eq!(kept.entries().len(), 1);
+        assert_eq!(
+            std::fs::read(at("latest.mks.before-rollback-1")).unwrap(),
+            saved
+        );
+        assert_eq!(
+            std::fs::read(at("commands.before-rollback-1")).unwrap(),
+            logged
+        );
+
+        // Going back to the last save drops only what was logged after it,
+        // and a second rollback does not write over what the first kept.
+        std::fs::write(&latest, &saved).unwrap();
+        std::fs::write(&log, &logged).unwrap();
+        rollback(&scenario_path, dir.path(), &latest, Some(&log)).unwrap();
+        assert_eq!(std::fs::read(&latest).unwrap(), saved);
+        assert_eq!(IslandReplayLog::load(&log).unwrap().entries().len(), 2);
+        assert!(at("commands.before-rollback-2").is_file());
+        assert_eq!(
+            std::fs::read(at("latest.mks.before-rollback-1")).unwrap(),
+            saved
+        );
     }
 }
