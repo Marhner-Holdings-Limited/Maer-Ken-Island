@@ -180,7 +180,7 @@ async fn main() {
 async fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().collect();
     if args.len() < 5 {
-        return Err("usage: maer-gateway DB TREASURY STARTER serve PORT | issue-participant ACCOUNT INHABITANT | bind-existing ACCOUNT INHABITANT | provision OWNER AGENT | rotate AGENT | revoke AGENT | reconcile RECONCILIATION_ID [SCENARIO_DIGEST] | reconciliation-status".into());
+        return Err("usage: maer-gateway DB TREASURY STARTER serve PORT | issue-participant ACCOUNT INHABITANT | bind-existing ACCOUNT INHABITANT | provision OWNER AGENT | rotate AGENT | revoke AGENT | reconcile RECONCILIATION_ID [SCENARIO_DIGEST] | reconciliation-status | rollback-status | rollback-repair".into());
     }
     let treasury = args[2].parse().map_err(|_| "invalid treasury")?;
     let starter = args[3].parse().map_err(|_| "invalid starter")?;
@@ -241,6 +241,14 @@ async fn run() -> Result<(), String> {
                 .reconciliation_marker()
                 .map_err(|e| format!("{e:?}"))?;
             println!("{}", json!({"reconciled": reconciled, "marker": marker}));
+        }
+        ("rollback-status", 5) => {
+            let plan = participant::rollback_status(&store)?;
+            println!("{}", json!({"in_step": plan.in_step(), "plan": plan}));
+        }
+        ("rollback-repair", 5) => {
+            let repaired = participant::rollback_repair(&mut store)?;
+            println!("{}", json!({"repaired": repaired}));
         }
         ("serve", 6) => {
             let port: u16 = args[5].parse().map_err(|_| "invalid port")?;

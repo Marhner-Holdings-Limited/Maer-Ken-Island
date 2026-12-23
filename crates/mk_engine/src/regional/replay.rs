@@ -658,26 +658,8 @@ impl IslandLife {
         log: &IslandReplayLog,
         max_ticks: u64,
     ) -> Result<usize, IslandReplayError> {
-        let entries = ordered_entries(log, u64::MAX)?;
-        let here = self.scenario_digest_hex();
-        if here != log.scenario_digest {
-            return Err(IslandReplayError::WrongScenario {
-                log: log.scenario_digest.clone(),
-                scenario: here,
-            });
-        }
         let saved_at = self.tick;
-        if self.commands_unknown_at == Some(saved_at)
-            && entries.iter().any(|entry| entry.tick == saved_at)
-        {
-            return Err(IslandReplayError::AmbiguousSave { tick: saved_at });
-        }
-        let last = self.replay_sequence_by_tick.get(&saved_at).copied();
-        let held = entries.partition_point(|entry| {
-            entry.tick < saved_at
-                || (entry.tick == saved_at && last.is_some_and(|last| entry.sequence <= last))
-        });
-        let (held, missing) = entries.split_at(held);
+        let (held, missing) = self.split_at_save(log)?;
         if let Some(end) = missing.last() {
             if end.tick - saved_at > max_ticks {
                 return Err(IslandReplayError::ReplayBudgetExceeded {
@@ -689,13 +671,57 @@ impl IslandLife {
 
         self.replay_log = IslandReplayLog::from_entries(
             log.version,
-            here,
+            log.scenario_digest.clone(),
             held.iter().map(|entry| (*entry).clone()).collect(),
         );
         // Nothing at this tick is in doubt any more.
         self.commands_unknown_at = None;
-        self.apply_recorded(missing, &mut |_, _| {})?;
+        self.apply_recorded(&missing, &mut |_, _| {})?;
         Ok(missing.len())
+    }
+
+    /// `log` cut where this freshly restored island was saved: the commands
+    /// the save already holds, and how many came after them. A rollback
+    /// keeps the first part, because a save does not carry its own history
+    /// and a log that began part way through could not be replayed.
+    pub fn history_until_save(
+        &self,
+        log: &IslandReplayLog,
+    ) -> Result<(IslandReplayLog, usize), IslandReplayError> {
+        let (held, missing) = self.split_at_save(log)?;
+        let held = held.into_iter().cloned().collect();
+        Ok((
+            IslandReplayLog::from_entries(log.version, log.scenario_digest.clone(), held),
+            missing.len(),
+        ))
+    }
+
+    /// The commands in `log` this save holds, then the ones it does not.
+    #[allow(clippy::type_complexity)]
+    fn split_at_save<'a>(
+        &self,
+        log: &'a IslandReplayLog,
+    ) -> Result<(Vec<&'a IslandReplayEntry>, Vec<&'a IslandReplayEntry>), IslandReplayError> {
+        let mut held = ordered_entries(log, u64::MAX)?;
+        let here = self.scenario_digest_hex();
+        if here != log.scenario_digest {
+            return Err(IslandReplayError::WrongScenario {
+                log: log.scenario_digest.clone(),
+                scenario: here,
+            });
+        }
+        let saved_at = self.tick;
+        if self.commands_unknown_at == Some(saved_at)
+            && held.iter().any(|entry| entry.tick == saved_at)
+        {
+            return Err(IslandReplayError::AmbiguousSave { tick: saved_at });
+        }
+        let last = self.replay_sequence_by_tick.get(&saved_at).copied();
+        let missing = held.split_off(held.partition_point(|entry| {
+            entry.tick < saved_at
+                || (entry.tick == saved_at && last.is_some_and(|last| entry.sequence <= last))
+        }));
+        Ok((held, missing))
     }
 
     /// Advance through `entries`, applying each at the tick it was recorded.

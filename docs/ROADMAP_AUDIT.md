@@ -9,8 +9,8 @@ VIEW-01 now has live evidence for SDK timed work, consent, money transfer, MCP
 disconnect and SDK reconnect. The test also demonstrated cross-account rejection,
 a frozen ledger transfer into the region, independent account throttling, credential
 rotation and restoration against the still-running region. These extend evidence
-for ECON-01, PORT-02, PORT-04 and VALD-03. They do not cover every client path,
-a coordinated restore, or the full product gate. Baseline counts below are historical.
+for ECON-01, PORT-02, PORT-04 and VALD-03. They do not cover every client path
+or the full product gate. Baseline counts below are historical.
 
 The release island and debug gateway also passed signed outcome polling through
 REST and MCP. Another participant could not use the same receipt. VALD-02 now
@@ -26,7 +26,7 @@ self-service revocation denied the token immediately. Restarting the gateway
 restored delivery. A second operator connection revoked the remaining account
 while serving. Both island bindings reached Revoked with no pending intentions,
 and both original inhabitants remained alive. Island delivery is asynchronous.
-Family continuity and a coordinated rollback of both databases still need proof.
+Family continuity still needs proof.
 
 PORT-04 now has an engine regression and a live retry drill. After restoring
 the gateway and reconnecting, reusing the previous MCP disconnect ID for
@@ -72,7 +72,13 @@ Recovery of world changes after the checkpoint is now implemented: `--resume`
 with `--log` replays the commands logged since the save. The live drill kills
 the island and finds every logged command and both revocations back with no
 gateway running. The command log no longer stops at 64 MiB: it is added to, one
-line for each command. Coordinated rollback of both stores remains open.
+line for each command.
+
+Rolling the island back while keeping the newer gateway database is now
+implemented and drilled (`scripts/test-island-rollback.py`). Before, accounts
+admitted after the save could never act again, a lost ledger cutover could not
+be sent again to people whose IDs had changed, and moving the command log away,
+as the guide advised, left one that replayed to a different island.
 
 The week acceptance digest was not portable: on one commit it was `ce484bbe…`
 on glibc 2.39, `d0940c28…` on GitHub's Ubuntu 26.04 image, and a third value

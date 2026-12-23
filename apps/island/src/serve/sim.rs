@@ -1481,7 +1481,7 @@ mod tests {
         );
         std::fs::write(&log, "not a log").unwrap();
         let refused = crate::run::recover_log(&mut fresh, &log, 1).unwrap_err();
-        assert!(refused.contains("move that file"), "{refused}");
+        assert!(refused.contains("island rollback"), "{refused}");
     }
 
     /// The record keeps everything; the page is sent the newest of it.

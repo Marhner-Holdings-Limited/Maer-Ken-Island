@@ -22,6 +22,7 @@ island run     (--scenario <path> | --snapshot <path>) [--steps <n>] [--dt <seco
                [--save <path>] [--save-root <dir>]
 island replay  --scenario <path> --log <path> [--until <tick>] [--tick-budget <n>] [--provenance-json]
 island inspect --snapshot <path> [--scenario <path>]
+island rollback --scenario <path> --snapshot-dir <dir> --to <save.mks> [--log <path>]
 island survey-resources (--scenario <path> | --snapshot <path>) --to <new-json-file>
 
 serve    the dashboard: the overview at /, the roster at /people, the island
@@ -106,6 +107,16 @@ export   write the dashboard out as plain files, for any web server. The
   --backend URL    the island those pages read. Without it they read
                    whatever server ends up hosting them, which is right
                    only if that server is also the island
+
+rollback make the next `serve --resume` carry on from an earlier save. Stop
+         the server first. The save and log it replaces are kept beside
+         them as *.before-rollback-N, and nothing is deleted.
+  --scenario PATH  the scenario the server runs
+  --snapshot-dir D the server's snapshot directory
+  --to PATH        the earlier save, such as D/island-00001440.mks
+  --log PATH       the server's command log, cut back to that save. Without
+                   it the next start replays the log and returns to where
+                   it was
 
 inspect  what is in a saved island, without running it.
   --snapshot PATH  the file to describe
@@ -297,6 +308,26 @@ fn headless_survey(args: &[String]) {
     ));
 }
 
+fn headless_rollback(args: &[String]) {
+    if args.iter().any(|a| matches!(a.as_str(), "--help" | "-h")) {
+        help();
+    }
+    let (Some(scenario), Some(dir), Some(to)) = (
+        flag(args, "--scenario"),
+        flag(args, "--snapshot-dir"),
+        flag(args, "--to"),
+    ) else {
+        eprintln!("rollback needs --scenario, --snapshot-dir and --to.\n");
+        usage()
+    };
+    finish(headless::rollback(
+        &PathBuf::from(scenario),
+        &PathBuf::from(dir),
+        &PathBuf::from(to),
+        flag(args, "--log").map(PathBuf::from).as_deref(),
+    ));
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some((command, rest)) = args.split_first() else {
@@ -312,9 +343,10 @@ fn main() {
         "replay" => return headless_replay(rest),
         "inspect" => return headless_inspect(rest),
         "survey-resources" => return headless_survey(rest),
+        "rollback" => return headless_rollback(rest),
         other => {
             eprintln!(
-                "island has `serve`, `run`, `replay`, `inspect`, `export` and `survey-resources`, not `{other}`.\n"
+                "island has `serve`, `run`, `replay`, `inspect`, `export`, `rollback` and `survey-resources`, not `{other}`.\n"
             );
             usage();
         }

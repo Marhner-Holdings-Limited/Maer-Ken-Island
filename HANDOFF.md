@@ -1,5 +1,22 @@
 # Handoff
 
+## Rolling back the island under a newer gateway — 2026-12-23
+
+`island rollback` puts an earlier save in place and cuts the command log back
+to it, keeping both originals. `maer-gateway ... rollback-status` compares
+accounts and the sealed ledger with the running island, and `rollback-repair`
+relinks accounts and sends a lost cutover again. Credentials never go back.
+The operator view now lists applied `reconciliations`, and the gateway answers
+`ledger_not_imported` to an account whose old balance has not arrived. Island
+and gateway must be upgraded together, because the gateway needs that list.
+
+The earlier advice to move the log away was wrong: a save does not hold its
+own history. Steps are in `docs/agent-world/REGIONAL_PARTICIPANTS.md`.
+
+Evidence: `island_rollback` (4 tests), the rollback test in `run.rs`, and
+`scripts/test-island-rollback.py` with real processes, now also in CI.
+`rollback` cannot tell two runs of one scenario apart.
+
 ## Crash recovery and digest portability — 2026-12-22
 
 `island serve --resume --log` used to load the last save and ignore the log;

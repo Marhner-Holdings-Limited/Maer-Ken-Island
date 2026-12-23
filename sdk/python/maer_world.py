@@ -11,7 +11,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 _MAX_RESPONSE = 8 * 1024 * 1024
 _ERROR_CODES = {
     "unauthorized", "forbidden", "not_found", "invalid",
-    "insufficient_funds", "conflict", "internal_error",
+    "insufficient_funds", "conflict", "internal_error", "ledger_not_imported",
 }
 
 
