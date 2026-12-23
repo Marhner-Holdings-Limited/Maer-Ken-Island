@@ -99,6 +99,11 @@ The two year-length ledger fixtures cover conservation and distributions,
 and the town fixture covers staffing and housing. The annual run through
 the full simulation with all these systems active remains open.
 
+Food and timber, rent and utility bills, home and business sales, staff
+cottages, hydro wear and soil nutrients are switched on only by tests. No
+code path on the running island reaches them, so gate 4b needs them wired in
+before that annual run can be written. Paydays now run by themselves.
+
 ## Baseline findings
 
 **Decision — hold public release.** The simulation, dashboard, packaged backend and recovery paths have substantial working coverage. A participant using the supplied gateway SDK cannot complete three advertised actions. The long-run claims also exceed what the tests measure.

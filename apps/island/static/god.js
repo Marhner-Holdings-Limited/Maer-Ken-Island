@@ -25,6 +25,7 @@ import { cellEnvironmentDetails, createCellSelectionGate } from "/static/cell-de
 import {
   buildAdmitEmbodimentPayload,
   buildFisheryPayload,
+  buildFundingPayload,
   buildInterventionPayload,
   buildModerationPayload,
   buildQuickSpawnPayload,
@@ -91,6 +92,8 @@ const ivWhereEl = document.getElementById("iv-where");
 const ivHintEl = document.getElementById("iv-hint");
 const ivResultEl = document.getElementById("iv-result");
 
+const fundForm = document.getElementById("fund-form");
+const fundResultEl = document.getElementById("fund-result");
 const fisheryForm = document.getElementById("fishery-form");
 const fisheryResultEl = document.getElementById("fishery-result");
 const embodimentsListEl = document.getElementById("embodiments-list");
@@ -541,6 +544,19 @@ ivForm.addEventListener("submit", async (event) => {
     if (!confirmed) return;
   }
   await runQueuedPost("/api/world/interventions", built.body, ivResultEl);
+});
+
+fundForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const built = buildFundingPayload({
+    enterprise: document.getElementById("fund-enterprise").value,
+    dollars: document.getElementById("fund-dollars").value,
+  });
+  if (!built.ok) {
+    showBanner(fundResultEl, built.error, "is-warn");
+    return;
+  }
+  await runQueuedPost("/api/world/enterprises/fund", built.body, fundResultEl, "Moving the founders' money…");
 });
 
 fisheryForm.addEventListener("submit", async (event) => {

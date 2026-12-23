@@ -220,6 +220,18 @@ export function buildFisheryPayload({ resilience, carryingCapacityT }) {
   };
 }
 
+export function buildFundingPayload({ enterprise, dollars }) {
+  const name = String(enterprise || "").trim();
+  if (!name) {
+    return { ok: false, error: "Enter the business to fund, as the Industry page names it." };
+  }
+  const cents = Math.round(Number(dollars) * 100);
+  if (!Number.isSafeInteger(cents) || cents <= 0) {
+    return { ok: false, error: "The amount must be more than zero dollars." };
+  }
+  return { ok: true, body: { enterprise: name, cents } };
+}
+
 export function buildModerationPayload({ accountId, operatorId, reason, revoke, nowMs = Date.now() }) {
   const acct = String(accountId || "").trim();
   const oper = String(operatorId || "").trim();

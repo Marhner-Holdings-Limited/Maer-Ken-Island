@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import {
   buildAdmitEmbodimentPayload,
   buildFisheryPayload,
+  buildFundingPayload,
   buildInterventionPayload,
   buildModerationPayload,
   buildQuickSpawnPayload,
@@ -98,6 +99,17 @@ test("buildInterventionPayload builds all supported interventions and validates 
     structure: "Storage",
   });
   assert.equal(missingPlace.ok, false);
+});
+
+test("buildFundingPayload sends whole cents and refuses what cannot be paid", () => {
+  assert.deepEqual(buildFundingPayload({ enterprise: " Gem Health ", dollars: "1234.56" }), {
+    ok: true,
+    body: { enterprise: "Gem Health", cents: 123456 },
+  });
+  for (const dollars of ["", "0", "-5", "abc", "0.001"]) {
+    assert.equal(buildFundingPayload({ enterprise: "Gem Health", dollars }).ok, false, dollars);
+  }
+  assert.equal(buildFundingPayload({ enterprise: " ", dollars: "5" }).ok, false);
 });
 
 test("buildFisheryPayload and buildModerationPayload enforce domain rules", () => {

@@ -116,6 +116,16 @@ pub struct Employee {
     pub kiwisaver_owed: Cents,
 }
 
+impl Employee {
+    /// Whether they have worked or taken leave, or carry arrears, unpaid.
+    pub fn is_owed(&self) -> bool {
+        self.hours_unpaid > 0.0
+            || self.leave_hours_unpaid > 0.0
+            || self.wages_owed > 0
+            || self.kiwisaver_owed > 0
+    }
+}
+
 /// A record of one pay run for one worker.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Payslip {

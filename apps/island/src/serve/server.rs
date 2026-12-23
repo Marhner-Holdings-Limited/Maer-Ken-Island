@@ -1717,7 +1717,7 @@ pub fn routes_with_config(
             }
             json(
                 StatusCode::NOT_FOUND,
-                &serde_json::json!({ "errors": ["No such endpoint. The dashboard serves /api/status, /api/world, /api/world/operator, /api/world/<estate|vegetation|materials|clock>, /api/world/estate/layout, /api/world/humans, /api/world/humans/<agent-id>, /api/world/interventions, /api/world/fishery, /api/world/payroll, /api/world/commands/<id>, /api/properties, /api/economy, /api/industry, /api/power, /api/timber, /api/food, /api/timeline, /api/conversations, /api/map.png, /api/vegetation.png, /api/patch.png, /api/elevation.bin, /api/cover.bin, /api/cell/<row>/<col>, /api/trees, /api/control, /api/health, /api/humans, /api/humans/<agent-id>, /api/activity and /api/creator/options."] }),
+                &serde_json::json!({ "errors": ["No such endpoint. The dashboard serves /api/status, /api/world, /api/world/operator, /api/world/<estate|vegetation|materials|clock>, /api/world/estate/layout, /api/world/humans, /api/world/humans/<agent-id>, /api/world/interventions, /api/world/fishery, /api/world/payroll, /api/world/enterprises/fund, /api/world/commands/<id>, /api/properties, /api/economy, /api/industry, /api/power, /api/timber, /api/food, /api/timeline, /api/conversations, /api/map.png, /api/vegetation.png, /api/patch.png, /api/elevation.bin, /api/cover.bin, /api/cell/<row>/<col>, /api/trees, /api/control, /api/health, /api/humans, /api/humans/<agent-id>, /api/activity and /api/creator/options."] }),
             )
         });
 
@@ -1981,6 +1981,24 @@ pub fn routes_with_config(
         "settle deceased estate",
         |req: SettleEstateRequest| IslandCommand::SettleDeceasedEstate {
             deceased_id: req.deceased_id,
+        },
+    );
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct FundEnterpriseRequest {
+        enterprise: String,
+        cents: i64,
+    }
+
+    let post_world_fund = queue_world_command_route(
+        warp::path!("api" / "world" / "enterprises" / "fund").boxed(),
+        world.clone(),
+        auth.clone(),
+        "fund an enterprise",
+        |req: FundEnterpriseRequest| IslandCommand::FundEnterprise {
+            enterprise: req.enterprise,
+            cents: req.cents,
         },
     );
 
@@ -2254,6 +2272,7 @@ pub fn routes_with_config(
         .or(post_world_estates_settle)
         .or(post_world_fishery)
         .or(post_world_payroll)
+        .or(post_world_fund)
         .or(get_world_operator)
         .or(get_world_provenance)
         .or(get_world_human)

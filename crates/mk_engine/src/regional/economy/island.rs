@@ -181,6 +181,23 @@ impl IslandEconomy {
         Ok(slips)
     }
 
+    /// Whether any business has yet to pay `person` for work done.
+    pub fn owes_wages(&self, person: &str) -> bool {
+        self.enterprises
+            .iter()
+            .flat_map(|e| &e.staff)
+            .any(|s| s.person == person && s.is_owed())
+    }
+
+    /// Take `person` off the staff of every business that owes them nothing.
+    pub fn release_paid_up(&mut self, person: &str) {
+        for enterprise in &mut self.enterprises {
+            enterprise
+                .staff
+                .retain(|s| s.person != person || s.is_owed());
+        }
+    }
+
     /// Enable fortnightly payroll scheduling starting one `PAY_PERIOD_S` after `now_s`.
     pub fn enable_payroll(&mut self, now_s: u64) {
         if self.next_payroll_s.is_none() {

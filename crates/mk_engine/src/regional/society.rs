@@ -13,9 +13,9 @@ use mk_core::human::HumanStatus;
 use mk_island::{DomainLevel, IslandDomain};
 use serde::{Deserialize, Serialize};
 
-use super::economy::enterprise::{Enterprise, EnterpriseError, PayReference};
-use super::economy::island::{IslandEconomy, IslandEconomyError};
-use super::economy::money::{Cents, Holder, MoneyError};
+use super::economy::enterprise::{Enterprise, EnterpriseError, PayReference, Payslip};
+use super::economy::island::{IslandEconomy, IslandEconomyError, FOUNDERS};
+use super::economy::money::{founders_shares, Cents, Holder, MoneyError};
 use super::embodiment::{
     valid_identifier, CognitionProvider, EmbodimentError, MINIMUM_ADULT_CONSENT_AGE_YEARS,
 };
@@ -605,7 +605,13 @@ impl SocietyState {
             .collect();
         let frozen_materials = self.holdings.get(deceased_id).cloned().unwrap_or_default();
 
-        if frozen_balance_cents != 0 || !frozen_parcels.is_empty() || !frozen_materials.is_empty() {
+        // Wages still due will be paid into the estate at the next payday.
+        let wages_due = money.is_some_and(|m| m.owes_wages(deceased_id));
+        if frozen_balance_cents != 0
+            || wages_due
+            || !frozen_parcels.is_empty()
+            || !frozen_materials.is_empty()
+        {
             self.estates.insert(
                 deceased_id.to_string(),
                 DeceasedEstateHold {
@@ -1379,13 +1385,96 @@ impl IslandLife {
             let economy = self.money.as_mut().ok_or(SocietyError::EconomyNotOpened)?;
             economy.run_all_payrolls(&pay, now_s)?
         };
+        self.file_payslips(&slips)?;
+        self.audit_society()?;
+        Ok(slips.len())
+    }
+
+    /// After a pay run: each payslip goes into its worker's folder, and wages
+    /// paid to someone who has died go to their estate, or to its heirs if it
+    /// has already been settled. Once a dead worker is owed nothing more they
+    /// come off the staff.
+    pub(crate) fn file_payslips(&mut self, slips: &[Payslip]) -> Result<(), SocietyError> {
         if let Some(store) = self.human_store_mut() {
-            for slip in &slips {
+            for slip in slips {
                 store.record_payslip(slip);
             }
         }
-        self.audit_society()?;
-        Ok(slips.len())
+        let dead: BTreeSet<String> = slips
+            .iter()
+            .filter(|slip| !self.is_alive(&slip.person))
+            .map(|slip| slip.person.clone())
+            .collect();
+        let (now_s, tick) = (self.sim_time_s, self.tick);
+        for id in dead {
+            if let Some(settled) = self.social_lifecycle.settled_estates.get(&id) {
+                let heirs: Vec<Holder> = settled
+                    .heirs
+                    .iter()
+                    .filter(|heir| self.is_alive(heir))
+                    .map(|heir| Holder::Person(heir.clone()))
+                    .collect();
+                let heirs = if heirs.is_empty() {
+                    vec![Holder::Bank]
+                } else {
+                    heirs
+                };
+                let economy = self.money.as_mut().ok_or(SocietyError::EconomyNotOpened)?;
+                let from = Holder::Person(id.clone());
+                let late = economy.ledger.balance(&from);
+                let n = heirs.len() as Cents;
+                for (i, heir) in heirs.iter().enumerate() {
+                    let share = late / n + Cents::from((i as Cents) < late % n);
+                    if share > 0 {
+                        economy.ledger.transfer(
+                            now_s,
+                            &from,
+                            heir,
+                            share,
+                            &format!("late wages of {id}"),
+                        )?;
+                    }
+                }
+            } else {
+                let money = self.money.as_ref();
+                self.society.freeze_estate_on_death(&id, tick, money);
+                if let (Some(hold), Some(money)) = (self.society.estates.get_mut(&id), money) {
+                    hold.frozen_balance_cents = money.ledger.balance(&Holder::Person(id.clone()));
+                }
+            }
+            if let Some(economy) = self.money.as_mut() {
+                economy.release_paid_up(&id);
+            }
+        }
+        Ok(())
+    }
+
+    fn is_alive(&self, id: &str) -> bool {
+        self.humans
+            .registry
+            .get_human(id)
+            .is_some_and(|h| matches!(h.profile.status, HumanStatus::Alive))
+    }
+
+    /// Move `cents` from the founders, half each, into `enterprise`, on the
+    /// owner's approval. Only a business the founders own may be funded, and
+    /// only while both are alive: a dead founder's money is their estate's.
+    pub fn fund_enterprise(&mut self, enterprise: &str, cents: Cents) -> Result<(), SocietyError> {
+        for founder in FOUNDERS {
+            if !self.is_alive(founder) {
+                return Err(SocietyError::InhabitantDeceased(founder.to_string()));
+            }
+        }
+        let now_s = self.sim_time_s;
+        let economy = self.money.as_mut().ok_or(SocietyError::EconomyNotOpened)?;
+        let business = economy
+            .enterprise(enterprise)
+            .ok_or_else(|| SocietyError::UnknownEnterprise(enterprise.to_string()))?;
+        if business.shareholders != founders_shares() {
+            return Err(SocietyError::NotEnterpriseOwner(enterprise.to_string()));
+        }
+        economy.fund_capital_expansion(now_s, enterprise, cents, "founders' capital")?;
+        self.audit_society()
     }
 
     /// Atomically import reconciled citizen balances, open escrowed jobs, and

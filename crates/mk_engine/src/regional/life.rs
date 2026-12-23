@@ -3558,7 +3558,9 @@ impl IslandLife {
             IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
         })?;
         self.tariffs = Some(tariffs);
-        if self.money.is_some() {
+        if let Some(money) = self.money.as_mut() {
+            // Saved before paydays ran by themselves.
+            money.enable_payroll(self.sim_time_s);
             return Ok(());
         }
         let finance = FinanceReference::from_reference(self.labour.library()).map_err(|e| {
@@ -3566,15 +3568,15 @@ impl IslandLife {
         })?;
         let has_oil = self.industry.as_ref().is_some_and(|c| !c.fields.is_empty());
         let enterprises: &[&str] = if has_oil { &[PETROLEUM] } else { &[] };
-        self.money = Some(
-            IslandEconomy::open(
-                &finance,
-                self.canon.orbital_period_s.round() as u64,
-                self.sim_time_s,
-                enterprises,
-            )
-            .map_err(IslandLifeError::Economy)?,
-        );
+        let mut money = IslandEconomy::open(
+            &finance,
+            self.canon.orbital_period_s.round() as u64,
+            self.sim_time_s,
+            enterprises,
+        )
+        .map_err(IslandLifeError::Economy)?;
+        money.enable_payroll(self.sim_time_s);
+        self.money = Some(money);
         Ok(())
     }
 
@@ -3730,16 +3732,16 @@ impl IslandLife {
     }
 
     /// The month's money, once a month has ended: loan instalments, each
-    /// business's close and dividends, and the money audit. When fortnightly
-    /// payroll is enabled, also runs due payrolls and writes payslips to
-    /// attached human folders.
+    /// business's close and dividends, and the money audit. Every 14 days the
+    /// staff are paid too, and their payslips filed.
     fn economy_step(&mut self) -> Result<(), IslandLifeError> {
         let now_s = self.sim_time_s;
-        let has_payroll = self
+        let payday = self
             .money
             .as_ref()
-            .is_some_and(|e| e.next_payroll_s.is_some());
-        if has_payroll {
+            .and_then(|e| e.next_payroll_s)
+            .is_some_and(|at_s| now_s >= at_s);
+        if payday {
             let pay = PayReference::from_reference(self.labour.library()).map_err(|e| {
                 IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
             })?;
@@ -3750,11 +3752,8 @@ impl IslandLife {
                     .map_err(IslandLifeError::Economy)?
                     .0
             };
-            if let Some(store) = self.human_store.as_mut() {
-                for slip in &slips {
-                    store.record_payslip(slip);
-                }
-            }
+            self.file_payslips(&slips)
+                .map_err(IslandLifeError::Society)?;
         } else if let Some(economy) = self.money.as_mut() {
             economy.advance(now_s).map_err(IslandLifeError::Economy)?;
         }

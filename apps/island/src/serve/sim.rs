@@ -1220,6 +1220,11 @@ fn apply(
             touched: payslips,
             tick: life.tick,
         },
+        Ok(Applied::EnterpriseFunded { enterprise, cents }) => Outcome::Intervened {
+            summary: format!("founders put {cents} cents into {enterprise}"),
+            touched: 1,
+            tick: life.tick,
+        },
         Ok(Applied::SocialLifecycleUpdated(outcome)) => Outcome::Intervened {
             summary: format!(
                 "social lifecycle {:?} ({:?}) for '{}' and '{}'",

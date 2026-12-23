@@ -228,6 +228,9 @@ fn apply_result(record: &mut CausalProvenanceEntry, result: &super::commands::Ap
             a.transferred_cents
         ),
         Applied::PayrollRun { payslips } => format!("issued {payslips} payslips"),
+        Applied::EnterpriseFunded { enterprise, cents } => {
+            format!("founders put {cents} cents into '{enterprise}'")
+        }
         Applied::Intervened(IslandApplied::Mutated { touched, .. }) => {
             format!("{}, touched {touched}", record.outcome)
         }
@@ -745,6 +748,15 @@ fn build_provenance_entry(
             command_id: None,
             command_kind: "RunEnterprisePayroll".to_string(),
             outcome: "ran enterprise payroll".to_string(),
+        },
+        IslandCommand::FundEnterprise { enterprise, cents } => CausalProvenanceEntry {
+            tick,
+            sequence,
+            account_id: None,
+            inhabitant_id: None,
+            command_id: None,
+            command_kind: "FundEnterprise".to_string(),
+            outcome: format!("founders put {cents} cents into '{enterprise}'"),
         },
         IslandCommand::SocialLifecycle(cmd) => CausalProvenanceEntry {
             tick,

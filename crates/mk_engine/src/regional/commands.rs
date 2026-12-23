@@ -63,6 +63,9 @@ pub enum IslandCommand {
     ReconcileGatewayLedger(Box<super::society::GatewayReconciliationImport>),
     /// Run fortnightly payroll across all staffed enterprises immediately.
     RunEnterprisePayroll,
+    /// The owner approves moving `cents` from the founders, half each, into a
+    /// business the founders own, so that it can pay its staff.
+    FundEnterprise { enterprise: String, cents: i64 },
     /// Execute a canonical adult courtship, consent, or intimacy command (Hybrid Gate 5).
     SocialLifecycle(super::social_lifecycle::SocialLifecycleCommand),
     /// Execute a social lifecycle command for an autonomous native inhabitant.
@@ -164,6 +167,10 @@ pub enum Applied {
     GatewayReconciled(super::society::ReconciliationReport),
     PayrollRun {
         payslips: usize,
+    },
+    EnterpriseFunded {
+        enterprise: String,
+        cents: i64,
     },
     SocialLifecycleUpdated(super::social_lifecycle::SocialLifecycleOutcome),
     DeceasedEstateSettled(super::social_lifecycle::EstateSettlementOutcome),
