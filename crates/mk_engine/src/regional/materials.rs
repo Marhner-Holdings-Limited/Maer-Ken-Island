@@ -685,6 +685,32 @@ impl MaterialLedger {
         if c.origin != Origin::Biotic || c.carbon_per_kg <= 0.0 {
             return Err(MaterialError::WrongMaterial(material));
         }
+        self.gather_from_biomass(material, kg_wanted, ecology, cell, cell_area_m2, ledger)
+    }
+
+    /// Take in the meat of farmed animals raised on a cell: its carbon came
+    /// from what they grazed there, so it leaves the cell's biomass.
+    pub fn slaughter_farmed(
+        &mut self,
+        meat_kg: f64,
+        ecology: &mut RegionalEcologyState,
+        cell: (usize, usize),
+        cell_area_m2: f64,
+        ledger: &mut Ledger,
+    ) -> Result<f64, MaterialError> {
+        self.gather_from_biomass(Material::Meat, meat_kg, ecology, cell, cell_area_m2, ledger)
+    }
+
+    fn gather_from_biomass(
+        &mut self,
+        material: Material,
+        kg_wanted: f64,
+        ecology: &mut RegionalEcologyState,
+        cell: (usize, usize),
+        cell_area_m2: f64,
+        ledger: &mut Ledger,
+    ) -> Result<f64, MaterialError> {
+        let c = composition(material);
         Self::validate_amount(material, kg_wanted)?;
         Self::validate_cell_area(cell_area_m2)?;
         let biomass_kgc_m2 = *ecology.biomass_kgc_m2.get(cell.0, cell.1);

@@ -99,6 +99,19 @@ The two year-length ledger fixtures cover conservation and distributions,
 and the town fixture covers staffing and housing. The annual run through
 the full simulation with all these systems active remains open.
 
+Food and timber, rent and utility bills, home and business sales, staff
+cottages, hydro wear and soil nutrients are switched on only by tests. No
+code path on the running island reaches them, so gate 4b needs them wired in
+before that annual run can be written. Paydays now run by themselves.
+
+The food and timber chain made food from nothing and without workers. Since
+2026-12-23 `FoodTimberEstate::step_and_settle` goes only as far as the hours
+booked with `record_work` take it (Defra 2024 labour requirements), and what it
+yields leaves its land's living biomass. Still to do before it runs on the
+island: nobody is employed to work it, animals do not eat, the opening herd is
+two of each rather than a cited minimum, felling needs no labour and comes from
+a plantation rather than the island's own forest, and the food is not sold.
+
 ## Baseline findings
 
 **Decision — hold public release.** The simulation, dashboard, packaged backend and recovery paths have substantial working coverage. A participant using the supplied gateway SDK cannot complete three advertised actions. The long-run claims also exceed what the tests measure.

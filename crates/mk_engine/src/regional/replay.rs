@@ -884,6 +884,13 @@ impl IslandLife {
                 self.record_command(sequence, command);
                 Ok(Applied::PayrollRun { payslips })
             }
+            IslandCommand::FundEnterprise { enterprise, cents } => {
+                let (enterprise, cents) = (enterprise.clone(), *cents);
+                self.fund_enterprise(&enterprise, cents)
+                    .map_err(CommandError::Society)?;
+                self.record_command(sequence, command);
+                Ok(Applied::EnterpriseFunded { enterprise, cents })
+            }
             IslandCommand::SocialLifecycle(cmd) => {
                 let outcome = self
                     .apply_social_lifecycle(cmd.clone())

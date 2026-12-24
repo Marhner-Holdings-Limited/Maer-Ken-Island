@@ -25,12 +25,75 @@ use super::forestry::{Plantation, PlantationModel, Stand};
 use super::livestock::{LivestockModel, Meat, Stock};
 use super::petroleum::MissingReference;
 use super::sawmill::SawmillModel;
+use crate::regional::ecology::RegionalEcologyState;
 use crate::regional::economy::island::{IslandEconomy, IslandEconomyError, FOUNDERS};
 use crate::regional::economy::money::{Cents, Holder, MoneyError};
-use crate::regional::materials::{Material, MaterialError, MaterialLedger};
-use crate::validation::ReferenceLibrary;
+use crate::regional::materials::{composition, Material, MaterialError, MaterialLedger};
+use crate::validation::{ReferenceDomain, ReferenceLibrary};
 
 pub const YEAR_S: f64 = 365.25 * 86_400.0;
+
+/// Farm work can be caught up for this long; work later than that is lost,
+/// with what it would have produced. A structural assumption, not a
+/// measured figure.
+pub const CATCH_UP_S: f64 = 7.0 * 86_400.0;
+
+/// Hours of work the farm takes in a year (Defra 2024 Standard Labour
+/// Requirements), per hectare of crop or head of stock.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FarmLabour {
+    pub cereals_ha: f64,
+    pub potatoes_ha: f64,
+    pub vegetables_ha: f64,
+    pub dairy_cow: f64,
+    pub beef_cow: f64,
+    pub other_cattle: f64,
+    pub ewe: f64,
+    pub sow: f64,
+    pub growing_pig: f64,
+}
+
+impl FarmLabour {
+    pub fn from_reference(library: &ReferenceLibrary) -> Result<Self, MissingReference> {
+        const KEY: &str = "standard_labour_requirements_2024";
+        let table = library
+            .item(ReferenceDomain::Industry, KEY)
+            .and_then(|i| i.table())
+            .ok_or_else(|| MissingReference(KEY.into()))?;
+        let hours = |row: &str| {
+            table
+                .get(row, "hours_per_year")
+                .ok_or_else(|| MissingReference(format!("{KEY}/{row}")))
+        };
+        Ok(Self {
+            cereals_ha: hours("cereals")?,
+            potatoes_ha: hours("maincrop_potatoes")?,
+            vegetables_ha: hours("outdoor_vegetables")?,
+            dairy_cow: hours("dairy_cows")?,
+            beef_cow: hours("beef_cows")?,
+            other_cattle: hours("other_cattle")?,
+            ewe: hours("lowland_ewes_and_rams")?,
+            sow: hours("sows")?,
+            growing_pig: hours("finishing_and_rearing_pigs")?,
+        })
+    }
+
+    fn crop_ha(&self, crop: Crop) -> f64 {
+        match crop {
+            Crop::Wheat | Crop::Barley | Crop::MaizeGrain | Crop::Oats => self.cereals_ha,
+            Crop::Potatoes => self.potatoes_ha,
+            Crop::Onions | Crop::Pumpkins | Crop::Cabbages | Crop::Carrots => self.vegetables_ha,
+        }
+    }
+}
+
+/// The land the estate stands on: what it yields leaves this cell's living
+/// biomass.
+pub struct EstateLand<'a> {
+    pub ecology: &'a mut RegionalEcologyState,
+    pub cell: (usize, usize),
+    pub cell_area_m2: f64,
+}
 
 /// Minimal-start structural parameters (not empirical constants).
 ///
@@ -76,6 +139,7 @@ pub struct EnterpriseModels {
     pub sawmill: SawmillModel,
     pub house: HouseModel,
     pub fishery: FisheryModel,
+    pub labour: FarmLabour,
 }
 
 impl EnterpriseModels {
@@ -88,6 +152,7 @@ impl EnterpriseModels {
             sawmill: SawmillModel::from_reference(library)?,
             house: HouseModel::from_reference(library)?,
             fishery: FisheryModel::from_reference(library)?,
+            labour: FarmLabour::from_reference(library)?,
         })
     }
 
@@ -224,8 +289,16 @@ pub struct FoodTimberEstate {
     pub total_harvested_milk_kg: f64,
     pub total_felled_m3: f64,
     pub total_felled_carbon_t: f64,
+    /// Time the estate has been worked through: only worked time grows,
+    /// milks, breeds and fells ([`FoodTimberEstate::step_and_settle`]).
     pub elapsed_s: f64,
     pub next_birth_s: f64,
+    /// Hours worked on the farm since the last settled step.
+    #[serde(default)]
+    pub hours_worked: f64,
+    /// How far the farm's work is behind, at most [`CATCH_UP_S`].
+    #[serde(default)]
+    pub behind_s: f64,
 }
 
 impl FoodTimberEstate {
@@ -307,7 +380,47 @@ impl FoodTimberEstate {
             total_felled_carbon_t: 0.0,
             elapsed_s: 0.0,
             next_birth_s: YEAR_S,
+            hours_worked: 0.0,
+            behind_s: 0.0,
         })
+    }
+
+    /// Hours of work the farm takes in a year at its present size.
+    pub fn hours_per_year(&self, models: &EnterpriseModels) -> f64 {
+        let l = &models.labour;
+        let head = |young: &[super::livestock::Cohort]| young.iter().map(|c| c.head).sum::<f64>();
+        self.farm.dairy_ha * models.farm.dairy_cows_per_ha * l.dairy_cow
+            + self
+                .farm
+                .crops_ha
+                .iter()
+                .map(|&(crop, ha)| ha * l.crop_ha(crop))
+                .sum::<f64>()
+            + self.livestock.ewes * l.ewe
+            + self.livestock.cows * l.beef_cow
+            + head(&self.livestock.calves) * l.other_cattle
+            + self.livestock.sows * l.sow
+            + head(&self.livestock.piglets) * l.growing_pig
+    }
+
+    /// Book `hours` of work on the farm toward its next step.
+    pub fn record_work(&mut self, hours: f64) {
+        self.hours_worked += hours;
+    }
+
+    /// Use up the hours worked: how much of the time behind them, now
+    /// `dt_s` longer, they cover. Hours past what there was to do are gone.
+    fn work_through(&mut self, models: &EnterpriseModels, dt_s: f64) -> f64 {
+        let hours = std::mem::take(&mut self.hours_worked);
+        let due = self.behind_s + dt_s;
+        let per_s = self.hours_per_year(models) / YEAR_S;
+        let tended_s = if per_s > 0.0 {
+            (hours / per_s).min(due)
+        } else {
+            due
+        };
+        self.behind_s = (due - tended_s).min(CATCH_UP_S);
+        tended_s
     }
 
     /// Expands dairy and/or crop area as profits allow.
@@ -393,14 +506,16 @@ impl FoodTimberEstate {
         Ok(())
     }
 
-    /// Advances all chains deterministically by `dt_s` seconds.
+    /// Advances all chains by `dt_s` seconds of fully worked time. This is
+    /// the chain's arithmetic alone; the island uses
+    /// [`FoodTimberEstate::step_and_settle`], which needs work and land.
     pub fn step(
         &mut self,
         models: &EnterpriseModels,
         dt_s: f64,
         fish_wanted_t: f64,
     ) -> Result<EstateStep, EstateError> {
-        let (step, _) = self.step_internal(models, dt_s, fish_wanted_t, 1.0)?;
+        let (step, _) = self.step_internal(models, dt_s, dt_s, fish_wanted_t, 1.0)?;
         Ok(step)
     }
 
@@ -413,7 +528,7 @@ impl FoodTimberEstate {
         fish_wanted_t: f64,
         soil_npp_modifier: f64,
     ) -> Result<EstateStep, EstateError> {
-        let (step, _) = self.step_internal(models, dt_s, fish_wanted_t, soil_npp_modifier)?;
+        let (step, _) = self.step_internal(models, dt_s, dt_s, fish_wanted_t, soil_npp_modifier)?;
         Ok(step)
     }
 
@@ -421,6 +536,11 @@ impl FoodTimberEstate {
     /// `Meat` (livestock + landed fish), and `Wood` into `materials` and `ledger`,
     /// verify estate conservation, and optionally settle market proceeds in
     /// `IslandEconomy`.
+    ///
+    /// The farm gets only as far as the hours booked with
+    /// [`FoodTimberEstate::record_work`] take it, and what it yields leaves
+    /// the living biomass of `land`. If the land does not hold that much,
+    /// nothing is harvested and the work is lost.
     #[allow(clippy::too_many_arguments)]
     pub fn step_and_settle(
         &mut self,
@@ -428,6 +548,45 @@ impl FoodTimberEstate {
         dt_s: f64,
         fish_wanted_t: f64,
         soil_npp_modifier: f64,
+        land: EstateLand<'_>,
+        materials: &mut MaterialLedger,
+        ledger: &mut Ledger,
+        market: Option<(&mut IslandEconomy, u64, &EstateMarketSettlement)>,
+    ) -> Result<EstateSettlementReport, EstateError> {
+        let EstateLand {
+            ecology,
+            cell,
+            cell_area_m2,
+        } = land;
+        let standing = *ecology.biomass_kgc_m2.get(cell.0, cell.1);
+        let settled = self.settle(
+            models,
+            dt_s,
+            fish_wanted_t,
+            soil_npp_modifier,
+            EstateLand {
+                ecology: &mut *ecology,
+                cell,
+                cell_area_m2,
+            },
+            materials,
+            ledger,
+            market,
+        );
+        if settled.is_err() {
+            *ecology.biomass_kgc_m2.get_mut(cell.0, cell.1) = standing;
+        }
+        settled
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn settle(
+        &mut self,
+        models: &EnterpriseModels,
+        dt_s: f64,
+        fish_wanted_t: f64,
+        soil_npp_modifier: f64,
+        land: EstateLand<'_>,
         materials: &mut MaterialLedger,
         ledger: &mut Ledger,
         market: Option<(&mut IslandEconomy, u64, &EstateMarketSettlement)>,
@@ -451,20 +610,55 @@ impl FoodTimberEstate {
             }
         }
 
-        let mut next_estate = self.clone();
-        let (step, plant_food_settled_kg) =
-            next_estate.step_internal(models, dt_s, fish_wanted_t, soil_npp_modifier)?;
+        if !dt_s.is_finite() || dt_s < 0.0 || !self.hours_worked.is_finite() {
+            return Err(EstateError::InvalidInput(
+                "dt_s and hours worked must be finite and non-negative",
+            ));
+        }
+        let mut worked = self.clone();
+        let tended_s = worked.work_through(models, dt_s);
+        let run = |tended_s: f64| {
+            let mut estate = worked.clone();
+            let (step, plant_kg) =
+                estate.step_internal(models, tended_s, dt_s, fish_wanted_t, soil_npp_modifier)?;
+            let meat = &step.meat_produced;
+            let kgc = plant_kg * composition(Material::PlantFood).carbon_per_kg
+                + (meat.lamb_kg + meat.beef_kg + meat.pork_kg)
+                    * composition(Material::Meat).carbon_per_kg
+                + step.logs_felled_carbon_t * 1_000.0;
+            Ok::<_, EstateError>((estate, step, plant_kg, kgc))
+        };
+        let held_kgc =
+            *land.ecology.biomass_kgc_m2.get(land.cell.0, land.cell.1) * land.cell_area_m2;
+        let mut ran = run(tended_s)?;
+        if ran.3 > held_kgc {
+            ran = run(0.0)?;
+        }
+        let (next_estate, step, plant_food_settled_kg, _) = ran;
         next_estate.verify_conservation(models)?;
 
         let mut next_materials = materials.clone();
         let mut next_ledger = ledger.clone();
         if plant_food_settled_kg > 0.0 {
-            next_materials.inject(Material::PlantFood, plant_food_settled_kg, &mut next_ledger)?;
+            next_materials.gather_biotic(
+                Material::PlantFood,
+                plant_food_settled_kg,
+                land.ecology,
+                land.cell,
+                land.cell_area_m2,
+                &mut next_ledger,
+            )?;
         }
         let livestock_meat_kg =
             step.meat_produced.lamb_kg + step.meat_produced.beef_kg + step.meat_produced.pork_kg;
         if livestock_meat_kg > 0.0 {
-            next_materials.inject(Material::Meat, livestock_meat_kg, &mut next_ledger)?;
+            next_materials.slaughter_farmed(
+                livestock_meat_kg,
+                land.ecology,
+                land.cell,
+                land.cell_area_m2,
+                &mut next_ledger,
+            )?;
         }
         let fish_settled_kg = step.fish_landed_t * 1_000.0;
         if fish_settled_kg > 0.0 {
@@ -473,6 +667,11 @@ impl FoodTimberEstate {
         let meat_settled_kg = livestock_meat_kg + fish_settled_kg;
         let wood_kgc = step.logs_felled_carbon_t * 1_000.0;
         let wood_settled_kg = if wood_kgc > 0.0 {
+            let standing = land
+                .ecology
+                .biomass_kgc_m2
+                .get_mut(land.cell.0, land.cell.1);
+            *standing = (*standing - wood_kgc / land.cell_area_m2).max(0.0);
             next_materials.receive_felled_wood(wood_kgc, &mut next_ledger)
         } else {
             0.0
@@ -558,6 +757,7 @@ impl FoodTimberEstate {
         &mut self,
         models: &EnterpriseModels,
         dt_s: f64,
+        sea_dt_s: f64,
         fish_wanted_t: f64,
         soil_npp_modifier: f64,
     ) -> Result<(EstateStep, f64), EstateError> {
@@ -579,7 +779,7 @@ impl FoodTimberEstate {
 
         // Validate fishery step first so an error leaves the estate untouched.
         let fish_catch_t = if let Some(stock) = &mut self.fishery {
-            stock.fish(&models.fishery, fish_wanted_t, dt_s)?
+            stock.fish(&models.fishery, fish_wanted_t, sea_dt_s)?
         } else {
             0.0
         };

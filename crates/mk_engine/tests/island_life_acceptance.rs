@@ -237,7 +237,13 @@ const DAY: u64 = 86_400;
 /// is the same with glibc's FMA and AVX2 paths on and off. Every figure this
 /// test prints is unchanged from the previous pin, and the independent
 /// year-weather reference-pack test passed (81.95 s).
-const WEEK_DIGEST: &str = "62ecd2b8b67281c96dde5f1456c2692d93cfda195c681fbbaabb79229691c009";
+///
+/// Re-pinned on 2026-12-23 when paydays began to run by themselves (Phase 4b
+/// Task 7): the books now carry the time of the next payday, 14 days on, so
+/// nobody is paid within this week. Clearing that one field at the end of the
+/// week gives the previous pin `62ecd2b8` again, and every figure printed is
+/// unchanged.
+const WEEK_DIGEST: &str = "ab1e328a26ef5e4c3cb23414ec842f95d9c12be8a39a4caa10f3ba58e75a5101";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

@@ -329,6 +329,9 @@ fn describe(command: &mk_engine::regional::commands::IslandCommand) -> String {
             format!("reconciled gateway ledger {}", import.reconciliation_id)
         }
         IslandCommand::RunEnterprisePayroll => "ran enterprise payroll".to_string(),
+        IslandCommand::FundEnterprise { enterprise, cents } => {
+            format!("founders put {cents} cents into {enterprise}")
+        }
         IslandCommand::SocialLifecycle(cmd) => {
             format!(
                 "updated social lifecycle for {} and {}",
@@ -1455,6 +1458,8 @@ pub struct Business {
     /// The last month closed, if one has.
     pub last_close: Option<mk_engine::regional::economy::enterprise::MonthClose>,
     pub payslips: usize,
+    /// Wages and KiwiSaver from past paydays the business could not cover.
+    pub wages_owed_cents: i64,
 }
 
 fn account(holder: &mk_engine::regional::economy::money::Holder, cents: i64) -> Account {
@@ -1520,6 +1525,11 @@ fn industry(life: &IslandLife) -> Industry {
                 month_costs_cents: e.month_costs,
                 last_close: e.closes.last().cloned(),
                 payslips: e.payslips.len(),
+                wages_owed_cents: e
+                    .staff
+                    .iter()
+                    .map(|s| s.wages_owed + s.kiwisaver_owed)
+                    .sum(),
             })
             .collect();
         let mut slips: Vec<_> = money

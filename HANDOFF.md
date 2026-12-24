@@ -1,5 +1,26 @@
 # Handoff
 
+## Paydays run by themselves — 2026-12-23
+
+Phase 4b is not finished: food and timber, rent and bills, home and business
+sales, staff cottages, hydro wear and soil nutrients are written and tested,
+but only tests switch them on. This is the first of them to run on the real
+island.
+
+Do not simply switch food and timber on. It now needs hours worked and takes
+its yield from real land, but `docs/ROADMAP_AUDIT.md` lists what is missing.
+
+Every business now pays its staff every 14 days, on new islands and on older
+saves. A business that is short pays what it can and owes the rest. The owner
+approves founders' money with `FundEnterprise` (`POST
+/api/world/enterprises/fund`, or Fund a Business on `/god`). The clinic and
+the school have no income yet, so without it they pay nobody. Late wages of
+someone who died go to their estate or its heirs.
+
+Evidence: `island_payday` (7 tests), the API and console tests, and the
+release week. WEEK_DIGEST moved from `62ecd2b8`; clearing the next-payday field
+gives that value again.
+
 ## Rolling back the island under a newer gateway — 2026-12-23
 
 `island rollback` puts an earlier save in place and cuts the command log back
@@ -56,7 +77,7 @@ one seed gave different weeks on different Linux images. `mk_core::portable_math
 now supplies those functions at link time, from the `libm` crate pinned to an
 exact version. No call site or imported human code changed.
 
-The current WEEK_DIGEST is `62ecd2b8b67281c96dde5f1456c2692d93cfda195c681fbbaabb79229691c009`.
+The current WEEK_DIGEST is `ab1e328a26ef5e4c3cb23414ec842f95d9c12be8a39a4caa10f3ba58e75a5101`.
 It is the same with glibc's FMA and AVX2 paths on and off, which previously
 gave two values. All printed week figures are unchanged and the year-weather
 test passed. The week took 175 s against 147 s before, run side by side.
@@ -358,7 +379,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`62ecd2b8b67281c96dde5f1456c2692d93cfda195c681fbbaabb79229691c009`) pins one simulated week. Any change to what the founders or their world do
+  (`ab1e328a26ef5e4c3cb23414ec842f95d9c12be8a39a4caa10f3ba58e75a5101`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move
