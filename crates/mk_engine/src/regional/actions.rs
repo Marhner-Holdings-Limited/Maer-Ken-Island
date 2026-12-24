@@ -113,6 +113,10 @@ pub enum TimedActionRequest {
         enterprise: String,
         hours: f64,
     },
+    /// Work out and pay a business's wages once payday has come.
+    ProcessPayroll {
+        enterprise: String,
+    },
 }
 
 /// Command submitting a timed action for a native inhabitant.
@@ -209,6 +213,10 @@ pub enum ActiveTimedActionKind {
         enterprise: String,
         hours: f64,
     },
+    /// Work out and pay a business's wages once payday has come.
+    ProcessPayroll {
+        enterprise: String,
+    },
 }
 
 impl ActiveTimedActionKind {
@@ -225,6 +233,7 @@ impl ActiveTimedActionKind {
             Self::ConsumeFood { .. } => "ConsumeFood",
             Self::ConsumeWater { .. } => "ConsumeWater",
             Self::WorkEnterpriseShift { .. } => "WorkEnterpriseShift",
+            Self::ProcessPayroll { .. } => "ProcessPayroll",
         }
     }
 }
@@ -312,6 +321,20 @@ impl TimedActionState {
 
     pub fn has_active(&self, inhabitant_id: &str) -> bool {
         self.active.contains_key(inhabitant_id)
+    }
+
+    /// Whether `inhabitant_id` is processing a business's pay.
+    pub fn is_processing_pay(&self, inhabitant_id: &str) -> bool {
+        self.active
+            .get(inhabitant_id)
+            .is_some_and(|a| matches!(a.kind, ActiveTimedActionKind::ProcessPayroll { .. }))
+    }
+
+    /// Whether somebody is already processing `name`'s pay.
+    pub fn pay_in_hand(&self, name: &str) -> bool {
+        self.active.values().any(|a| {
+            matches!(&a.kind, ActiveTimedActionKind::ProcessPayroll { enterprise } if enterprise == name)
+        })
     }
 
     /// Override autonomous movement/seeking while a human has an active timed
@@ -518,6 +541,16 @@ pub enum TimedActionError {
         enterprise: String,
         inhabitant_id: String,
     },
+    /// No payday is waiting at this business.
+    PayrollNotDue(String),
+    /// Somebody is already processing this business's pay.
+    PayrollInHand(String),
+    /// Only the administration team may process pay, or the owners until
+    /// there is one.
+    NotPayrollProcessor {
+        enterprise: String,
+        inhabitant_id: String,
+    },
     Labour(LabourError),
     Audit(String),
     InvalidSnapshot(String),
@@ -613,6 +646,18 @@ impl std::fmt::Display for TimedActionError {
             } => write!(
                 f,
                 "inhabitant '{inhabitant_id}' is not employed by '{enterprise}'"
+            ),
+            Self::PayrollNotDue(name) => write!(f, "no pay is waiting at '{name}'"),
+            Self::PayrollInHand(name) => {
+                write!(f, "somebody is already processing the pay at '{name}'")
+            }
+            Self::NotPayrollProcessor {
+                enterprise,
+                inhabitant_id,
+            } => write!(
+                f,
+                "'{inhabitant_id}' may not process the pay at '{enterprise}': its administration \
+                 team does, or its owners until it has one"
             ),
             Self::Labour(e) => write!(f, "{e}"),
             Self::Audit(why) => write!(f, "ledger audit failed: {why}"),
@@ -1372,6 +1417,38 @@ impl IslandLife {
                     0.0,
                 )
             }
+            TimedActionRequest::ProcessPayroll { enterprise } => {
+                let ent = self
+                    .money
+                    .as_ref()
+                    .and_then(|m| m.enterprise(&enterprise))
+                    .ok_or_else(|| TimedActionError::EnterpriseUnavailable(enterprise.clone()))?;
+                if ent.payroll_due_s.is_none() {
+                    return Err(TimedActionError::PayrollNotDue(enterprise));
+                }
+                if self.actions.pay_in_hand(&enterprise) {
+                    return Err(TimedActionError::PayrollInHand(enterprise));
+                }
+                if !self
+                    .payroll_processors(&enterprise)
+                    .iter()
+                    .any(|id| id == inhabitant_id)
+                {
+                    return Err(TimedActionError::NotPayrollProcessor {
+                        enterprise,
+                        inhabitant_id: inhabitant_id.to_string(),
+                    });
+                }
+                let pay = PayReference::from_reference(self.labour.library())
+                    .map_err(|e| TimedActionError::Audit(e.to_string()))?;
+                let met = self.labour.met(AWAKE_AT_HOME_ACTIVITY)?;
+                (
+                    ActiveTimedActionKind::ProcessPayroll { enterprise },
+                    pay.pay_run_hours * 3_600.0,
+                    met,
+                    0.0,
+                )
+            }
         };
 
         let label = kind.label().to_string();
@@ -1771,6 +1848,9 @@ impl IslandLife {
                         }
                     }
                     amount = hours;
+                }
+                ActiveTimedActionKind::ProcessPayroll { enterprise } => {
+                    amount = self.pay_staff(&enterprise, &id, action.duration_s)? as f64;
                 }
             }
 

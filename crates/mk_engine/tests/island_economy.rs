@@ -57,7 +57,16 @@ fn island_economy_runs_fortnightly_payroll_and_bills_household_utilities() {
     power.record_hours(&pay, "worker-1", 40.0).unwrap();
 
     // Advance one fortnightly pay period: worker-1 is paid and receives a payslip.
-    let (slips, _) = economy.advance_with_payroll(PAY_PERIOD_S, &pay).unwrap();
+    economy.call_scheduled_paydays(PAY_PERIOD_S - 1);
+    let waiting = |e: &IslandEconomy| e.enterprise(town::POWER).unwrap().payroll_due_s;
+    assert_eq!(waiting(&economy), None);
+    economy.call_scheduled_paydays(PAY_PERIOD_S);
+    assert_eq!(waiting(&economy), Some(PAY_PERIOD_S));
+    let slips = economy
+        .pay_staff_of(town::POWER, &pay, PAY_PERIOD_S, "Gem-D")
+        .unwrap();
+    assert_eq!(waiting(&economy), None);
+    assert_eq!(slips[0].processed_by.as_deref(), Some("Gem-D"));
     assert_eq!(slips.len(), 1);
     assert!(slips[0].paid > 0);
     assert!(economy.ledger.balance(&Holder::Person("worker-1".into())) > 0);
@@ -438,7 +447,9 @@ fn multi_enterprise_local_year_conserves_money_food_timber_and_hydro() {
                 None,
             )
             .unwrap();
-        let _ = economy.advance_with_payroll(t, &pay).unwrap();
+        economy.call_scheduled_paydays(t);
+        economy.run_all_payrolls(&pay, t).unwrap();
+        economy.advance(t).unwrap();
     }
 
     economy.ledger.audit().unwrap();

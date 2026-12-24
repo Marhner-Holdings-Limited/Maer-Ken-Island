@@ -1,5 +1,24 @@
 # Handoff
 
+## Somebody has to process the pay — 2026-12-24
+
+Payday still comes every 14 days, but nobody is paid until somebody has done
+the work of it (`TimedActionRequest::ProcessPayroll`, 1.5 hours a business by
+hand, `pay_run_hours_by_hand`). That is the business's administration team, or
+its owners until it has one (`IslandLife::payroll_processors`). The founders do
+it as a duty, after food, water, shelter and rest; someone an external agent
+acts for has to choose it (`process_payroll`). `HireAdministrator` (`POST
+/api/world/enterprises/admin`, or Hire an Administrator on `/god`) offers the
+job to townspeople without one, and each decides by their own will. External
+owners offer it with `admin: true` on `offer_employment`. `RunEnterprisePayroll`
+now only calls payday early.
+
+If every owner is dead and there is no administrator, the pay waits: shares do
+not pass to heirs yet.
+
+Evidence: `island_payday` (12 tests), `hybrid_society`, `hybrid_industry_town`,
+`island_economy`, `portal_security` and the console tests.
+
 ## Paydays run by themselves — 2026-12-23
 
 Phase 4b is not finished: food and timber, rent and bills, home and business

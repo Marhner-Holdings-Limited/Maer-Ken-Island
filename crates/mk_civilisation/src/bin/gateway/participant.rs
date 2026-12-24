@@ -111,6 +111,7 @@ fn translate(
                     "consume_food" => "ConsumeFood",
                     "consume_water" => "ConsumeWater",
                     "work_enterprise_shift" => "WorkEnterpriseShift",
+                    "process_payroll" => "ProcessPayroll",
                     _ => return None,
                 }
             };

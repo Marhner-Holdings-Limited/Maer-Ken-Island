@@ -61,11 +61,15 @@ pub enum IslandCommand {
     /// Atomically reconcile gateway citizen balances, open jobs, and land parcels
     /// into the canonical island economy.
     ReconcileGatewayLedger(Box<super::society::GatewayReconciliationImport>),
-    /// Run fortnightly payroll across all staffed enterprises immediately.
+    /// Call payday now. The pay still has to be processed by each business's
+    /// administration team, or its owners until it has one.
     RunEnterprisePayroll,
     /// The owner approves moving `cents` from the founders, half each, into a
     /// business the founders own, so that it can pay its staff.
     FundEnterprise { enterprise: String, cents: i64 },
+    /// The owner approves the founders offering an administrator's job at a
+    /// business they own to the townspeople without one.
+    HireAdministrator { enterprise: String },
     /// Execute a canonical adult courtship, consent, or intimacy command (Hybrid Gate 5).
     SocialLifecycle(super::social_lifecycle::SocialLifecycleCommand),
     /// Execute a social lifecycle command for an autonomous native inhabitant.
@@ -165,8 +169,12 @@ pub enum Applied {
     TimedActionStarted(super::actions::TimedActionStarted),
     SocietyApplied(super::society::SocietyActionOutcome),
     GatewayReconciled(super::society::ReconciliationReport),
-    PayrollRun {
-        payslips: usize,
+    PaydayCalled {
+        businesses: usize,
+    },
+    AdministratorHired {
+        enterprise: String,
+        person: String,
     },
     EnterpriseFunded {
         enterprise: String,

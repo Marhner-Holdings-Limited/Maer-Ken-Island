@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import {
   buildAdmitEmbodimentPayload,
   buildFisheryPayload,
+  buildAdminPayload,
   buildFundingPayload,
   buildInterventionPayload,
   buildModerationPayload,
@@ -99,6 +100,14 @@ test("buildInterventionPayload builds all supported interventions and validates 
     structure: "Storage",
   });
   assert.equal(missingPlace.ok, false);
+});
+
+test("buildAdminPayload names the business and refuses none", () => {
+  assert.deepEqual(buildAdminPayload({ enterprise: " Gem Health " }), {
+    ok: true,
+    body: { enterprise: "Gem Health" },
+  });
+  assert.equal(buildAdminPayload({ enterprise: " " }).ok, false);
 });
 
 test("buildFundingPayload sends whole cents and refuses what cannot be paid", () => {

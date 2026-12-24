@@ -2004,6 +2004,22 @@ pub fn routes_with_config(
 
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
+    struct HireAdministratorRequest {
+        enterprise: String,
+    }
+
+    let post_world_admin = queue_world_command_route(
+        warp::path!("api" / "world" / "enterprises" / "admin").boxed(),
+        world.clone(),
+        auth.clone(),
+        "hire an administrator",
+        |req: HireAdministratorRequest| IslandCommand::HireAdministrator {
+            enterprise: req.enterprise,
+        },
+    );
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
     struct EnableCoastalFisheryRequest {
         resilience: mk_engine::regional::industry::fishery::Resilience,
         carrying_capacity_t: f64,
@@ -2079,7 +2095,7 @@ pub fn routes_with_config(
              world: Option<SimHandle>,
              auth: ControlAuth| {
                 if !auth.permits(authorization.as_deref()) {
-                    return may_not_write(&auth, "run enterprise payroll");
+                    return may_not_write(&auth, "call payday");
                 }
                 let Some(world) = world else {
                     return json(
@@ -2273,6 +2289,7 @@ pub fn routes_with_config(
         .or(post_world_fishery)
         .or(post_world_payroll)
         .or(post_world_fund)
+        .or(post_world_admin)
         .or(get_world_operator)
         .or(get_world_provenance)
         .or(get_world_human)

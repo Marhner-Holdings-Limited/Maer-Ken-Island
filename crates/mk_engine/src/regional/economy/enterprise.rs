@@ -3,7 +3,9 @@
 //! An [`Enterprise`] is a business with an account in the [`MoneyLedger`],
 //! shareholders (Gem-D and Gem-K, half each, by default), staff and a
 //! month's takings and costs. It pays its staff **every 14 roster days**
-//! (the plan; a roster day is 24 hours, not the island's 36-hour sun) and
+//! (the plan; a roster day is 24 hours, not the island's 36-hour sun), once
+//! somebody has processed the pay: its administration team, or its owners
+//! until it has one ([`Enterprise::payroll_due_s`]). It
 //! closes each month by paying out half its profit ([`pay_dividends`]).
 //!
 //! **Pay** is a sourced hourly rate, never below the adult minimum wage
@@ -41,6 +43,8 @@ pub struct PayReference {
     pub minimum_hourly_cents: Cents,
     pub kiwisaver_employer_rate: f64,
     pub annual_leave_weeks: f64,
+    /// How long one business's pay run takes whoever does it.
+    pub pay_run_hours: f64,
     /// Median ordinary-time hourly earnings by industry (Stats NZ QES).
     pub hourly_by_industry_cents: BTreeMap<String, Cents>,
     /// Median hourly earnings by ANZSCO major occupation group (Stats NZ HLFS).
@@ -77,6 +81,9 @@ impl PayReference {
             minimum_hourly_cents: dollars_to_cents(point("minimum_wage_adult_2026")?),
             kiwisaver_employer_rate: point("kiwisaver_employer_min_rate")?,
             annual_leave_weeks: point("annual_leave_weeks")?,
+            pay_run_hours: item("pay_run_hours_by_hand")?.central().ok_or_else(|| {
+                MoneyError::Reference("industry/wages.json: pay_run_hours_by_hand".into())
+            })?,
             hourly_by_industry_cents: column("qes_ordinary_hourly_by_industry_2026q2")?,
             hourly_by_occupation_cents: column("median_hourly_by_occupation_2026")?,
         })
@@ -114,6 +121,9 @@ pub struct Employee {
     /// not cover.
     pub wages_owed: Cents,
     pub kiwisaver_owed: Cents,
+    /// On the administration team, which processes the business's pay.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub admin: bool,
 }
 
 impl Employee {
@@ -145,6 +155,9 @@ pub struct Payslip {
     /// Still owed to the worker after this run.
     pub owed: Cents,
     pub leave_balance_hours: f64,
+    /// Who processed the pay run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processed_by: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -190,6 +203,9 @@ pub struct Enterprise {
     pub month_costs: Cents,
     pub payslips: Vec<Payslip>,
     pub closes: Vec<MonthClose>,
+    /// The payday whose pay is still waiting for somebody to process it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payroll_due_s: Option<u64>,
 }
 
 impl Enterprise {
@@ -202,6 +218,7 @@ impl Enterprise {
             month_costs: 0,
             payslips: Vec::new(),
             closes: Vec::new(),
+            payroll_due_s: None,
         }
     }
 
@@ -248,7 +265,20 @@ impl Enterprise {
             leave_balance_hours: 0.0,
             wages_owed: 0,
             kiwisaver_owed: 0,
+            admin: false,
         });
+        Ok(())
+    }
+
+    /// Take `person` on as a member of the administration team.
+    pub fn hire_admin(
+        &mut self,
+        pay: &PayReference,
+        person: &str,
+        hourly_cents: Cents,
+    ) -> Result<(), EnterpriseError> {
+        self.hire(pay, person, hourly_cents)?;
+        self.employee_mut(person)?.admin = true;
         Ok(())
     }
 
@@ -394,12 +424,14 @@ impl Enterprise {
                 kiwisaver_paid,
                 owed: employee.wages_owed + employee.kiwisaver_owed,
                 leave_balance_hours: employee.leave_balance_hours,
+                processed_by: None,
             };
             employee.hours_unpaid = 0.0;
             employee.leave_hours_unpaid = 0.0;
             slips.push(slip);
         }
         self.payslips.extend(slips.iter().cloned());
+        self.payroll_due_s = None;
         Ok(slips)
     }
 

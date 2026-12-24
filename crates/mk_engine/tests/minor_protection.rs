@@ -221,6 +221,7 @@ fn adult_only_society_contracts_and_enterprise_shifts_reject_native_and_external
                 enterprise: "Foundry".to_string(),
                 candidate_id: ext_minor_id.clone(),
                 hourly_cents: 2_500,
+                admin: false,
             },
         })),
         Err(CommandError::Society(

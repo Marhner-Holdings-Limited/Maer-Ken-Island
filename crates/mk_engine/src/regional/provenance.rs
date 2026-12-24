@@ -227,7 +227,13 @@ fn apply_result(record: &mut CausalProvenanceEntry, result: &super::commands::Ap
             a.heirs.len(),
             a.transferred_cents
         ),
-        Applied::PayrollRun { payslips } => format!("issued {payslips} payslips"),
+        Applied::PaydayCalled { businesses } => {
+            format!("pay is waiting to be processed at {businesses} businesses")
+        }
+        Applied::AdministratorHired { enterprise, person } => {
+            record.inhabitant_id = Some(person.clone());
+            format!("'{enterprise}' hired {person} as an administrator")
+        }
         Applied::EnterpriseFunded { enterprise, cents } => {
             format!("founders put {cents} cents into '{enterprise}'")
         }
@@ -747,7 +753,16 @@ fn build_provenance_entry(
             inhabitant_id: None,
             command_id: None,
             command_kind: "RunEnterprisePayroll".to_string(),
-            outcome: "ran enterprise payroll".to_string(),
+            outcome: "called payday".to_string(),
+        },
+        IslandCommand::HireAdministrator { enterprise } => CausalProvenanceEntry {
+            tick,
+            sequence,
+            account_id: None,
+            inhabitant_id: None,
+            command_id: None,
+            command_kind: "HireAdministrator".to_string(),
+            outcome: format!("founders offered an administrator's job at '{enterprise}'"),
         },
         IslandCommand::FundEnterprise { enterprise, cents } => CausalProvenanceEntry {
             tick,

@@ -13,6 +13,7 @@ use mk_core::human::HumanStatus;
 use mk_island::{DomainLevel, IslandDomain};
 use serde::{Deserialize, Serialize};
 
+use super::choice::{EnterpriseJob, JobDecision, Work};
 use super::economy::enterprise::{Enterprise, EnterpriseError, PayReference, Payslip};
 use super::economy::island::{IslandEconomy, IslandEconomyError, FOUNDERS};
 use super::economy::money::{founders_shares, Cents, Holder, MoneyError};
@@ -22,7 +23,13 @@ use super::embodiment::{
 use super::geophysics::RegionalGeophysics;
 use super::life::IslandLife;
 use super::materials::{Material, MaterialLedger, ALL_MATERIALS};
+use crate::humans::genetics::GeneticsSnapshot;
 use crate::humans::HumanSystem;
+
+/// Ordinary hours in a fortnight, for weighing an offered wage.
+const FORTNIGHT_HOURS: f64 = 80.0;
+/// How much of a day's effort desk work takes, 0 to 1. A modelling choice.
+const DESK_EFFORT: f64 = 0.2;
 
 /// Parcel registration fee (cents NZD) paid to `Holder::Bank` on land claim.
 pub const PARCEL_CLAIM_FEE_CENTS: Cents = 20_000;
@@ -85,6 +92,9 @@ pub struct EmploymentOffer {
     pub employer_id: String,
     pub candidate_id: String,
     pub hourly_cents: Cents,
+    /// Whether the job is on the administration team.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub admin: bool,
     pub offered_tick: u64,
     pub accepted: bool,
 }
@@ -160,6 +170,9 @@ pub enum SocietyAction {
         enterprise: String,
         candidate_id: String,
         hourly_cents: Cents,
+        /// On the administration team, which processes the pay.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        admin: bool,
     },
     AcceptEmployment {
         offer_id: String,
@@ -269,6 +282,8 @@ pub enum SocietyError {
         action: String,
     },
     EconomyNotOpened,
+    /// Nobody free in the town wanted the job offered at this business.
+    NobodyTookTheJob(String),
     Money(MoneyError),
     Enterprise(EnterpriseError),
     InvalidIdentifier(String),
@@ -331,6 +346,10 @@ pub enum SocietyError {
 impl std::fmt::Display for SocietyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::NobodyTookTheJob(name) => write!(
+                f,
+                "nobody free in the town took the administrator's job at '{name}'"
+            ),
             Self::Embodiment(e) => write!(f, "{e}"),
             Self::NotNativeInhabitant(id) => {
                 write!(f, "inhabitant '{id}' is externally controlled, not native")
@@ -1288,6 +1307,7 @@ impl IslandLife {
                 enterprise,
                 candidate_id,
                 hourly_cents,
+                admin,
             } => {
                 validate_society_id(&offer_id, "offer_id")?;
                 if self.society.employment_offers.contains_key(&offer_id) {
@@ -1327,6 +1347,7 @@ impl IslandLife {
                         employer_id: actor_id.to_string(),
                         candidate_id: candidate_id.clone(),
                         hourly_cents,
+                        admin,
                         offered_tick: tick,
                         accepted: false,
                     },
@@ -1358,7 +1379,11 @@ impl IslandLife {
                     .iter_mut()
                     .find(|e| e.name == offer.enterprise)
                     .ok_or_else(|| SocietyError::UnknownEnterprise(offer.enterprise.clone()))?;
-                ent.hire(&pay, actor_id, offer.hourly_cents)?;
+                if offer.admin {
+                    ent.hire_admin(&pay, actor_id, offer.hourly_cents)?;
+                } else {
+                    ent.hire(&pay, actor_id, offer.hourly_cents)?;
+                }
                 if let Some(o) = self.society.employment_offers.get_mut(&offer_id) {
                     o.accepted = true;
                 }
@@ -1374,20 +1399,80 @@ impl IslandLife {
         })
     }
 
-    /// Run fortnightly payroll across all staffed enterprises immediately and
-    /// audit the money ledger afterward.
-    pub fn run_enterprise_payroll_now(&mut self) -> Result<usize, SocietyError> {
+    /// Call payday now rather than at the end of the fortnight. The pay still
+    /// has to be processed (`IslandLife::payroll_processors`). Returns how
+    /// many businesses have pay waiting.
+    pub fn call_payday_now(&mut self) -> Result<usize, SocietyError> {
+        let now_s = self.sim_time_s;
+        let economy = self.money.as_mut().ok_or(SocietyError::EconomyNotOpened)?;
+        Ok(economy.call_payday(now_s))
+    }
+
+    /// On the owner's approval, the founders offer an administrator's job at
+    /// `enterprise`, a business of theirs, to every grown townsperson without
+    /// one. Each decides by their own will, and the keenest who would take it
+    /// is hired. Returns who.
+    pub fn hire_administrator(&mut self, enterprise: &str) -> Result<String, SocietyError> {
+        const JOB: &str = "Clerical and administrative workers";
+        if !FOUNDERS.iter().any(|founder| self.is_alive(founder)) {
+            return Err(SocietyError::InhabitantDeceased(FOUNDERS[0].to_string()));
+        }
         let pay = PayReference::from_reference(self.labour.library()).map_err(|e| {
             SocietyError::InvalidAmount(format!("pay reference unavailable: {e:?}"))
         })?;
-        let now_s = self.sim_time_s;
-        let slips = {
-            let economy = self.money.as_mut().ok_or(SocietyError::EconomyNotOpened)?;
-            economy.run_all_payrolls(&pay, now_s)?
-        };
-        self.file_payslips(&slips)?;
-        self.audit_society()?;
-        Ok(slips.len())
+        let rate = pay
+            .occupation_rate(JOB)
+            .ok_or_else(|| SocietyError::InvalidAmount(format!("no wage for {JOB}")))?;
+        let economy = self.money.as_ref().ok_or(SocietyError::EconomyNotOpened)?;
+        let business = economy
+            .enterprise(enterprise)
+            .ok_or_else(|| SocietyError::UnknownEnterprise(enterprise.to_string()))?;
+        if business.shareholders != founders_shares() {
+            return Err(SocietyError::NotEnterpriseOwner(enterprise.to_string()));
+        }
+        let fortnight_cents = rate as f64 * FORTNIGHT_HOURS;
+        let mut keenest: Option<(f64, String)> = None;
+        for id in &self.townsfolk {
+            let free = self.require_adult_for_contract(id, "HireAdmin").is_ok()
+                && matches!(self.cognition_provider(id), CognitionProvider::Native)
+                && !economy
+                    .enterprises
+                    .iter()
+                    .any(|e| e.staff.iter().any(|s| &s.person == id));
+            let Some(human) = self.humans.registry.get_human(id).filter(|_| free) else {
+                continue;
+            };
+            let savings = economy.ledger.balance(&Holder::Person(id.clone())).max(0) as f64;
+            let job = EnterpriseJob {
+                id: enterprise.to_string(),
+                work: Work::ServeTown,
+                // The less they have beside the pay, the more it answers.
+                wage_need: fortnight_cents / (fortnight_cents + savings),
+                effort: DESK_EFFORT,
+                is_current: false,
+            };
+            let openness = GeneticsSnapshot::from_profile(&human.profile).openness;
+            let fatigue = human.needs.fatigue;
+            let will = self.wills.view(&self.scenario.seed, id, openness);
+            // They take it if they want it at least as much as rest.
+            if !matches!(
+                will.choose_enterprise_job(std::slice::from_ref(&job), fatigue, fatigue, &[]),
+                JobDecision::Take(_)
+            ) {
+                continue;
+            }
+            let score = will.enterprise_job_score(&job, fatigue, 0.5);
+            if keenest.as_ref().is_none_or(|(best, _)| score > *best) {
+                keenest = Some((score, id.clone()));
+            }
+        }
+        let (_, person) =
+            keenest.ok_or_else(|| SocietyError::NobodyTookTheJob(enterprise.to_string()))?;
+        let economy = self.money.as_mut().ok_or(SocietyError::EconomyNotOpened)?;
+        economy
+            .register_enterprise(enterprise)
+            .hire_admin(&pay, &person, rate)?;
+        Ok(person)
     }
 
     /// After a pay run: each payslip goes into its worker's folder, and wages

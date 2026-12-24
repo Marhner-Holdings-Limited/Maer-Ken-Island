@@ -102,7 +102,8 @@ the full simulation with all these systems active remains open.
 Food and timber, rent and utility bills, home and business sales, staff
 cottages, hydro wear and soil nutrients are switched on only by tests. No
 code path on the running island reaches them, so gate 4b needs them wired in
-before that annual run can be written. Paydays now run by themselves.
+before that annual run can be written. Paydays now come by
+themselves, and somebody processes the pay.
 
 The food and timber chain made food from nothing and without workers. Since
 2026-12-23 `FoodTimberEstate::step_and_settle` goes only as far as the hours

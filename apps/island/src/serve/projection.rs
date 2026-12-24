@@ -328,7 +328,10 @@ fn describe(command: &mk_engine::regional::commands::IslandCommand) -> String {
         IslandCommand::ReconcileGatewayLedger(import) => {
             format!("reconciled gateway ledger {}", import.reconciliation_id)
         }
-        IslandCommand::RunEnterprisePayroll => "ran enterprise payroll".to_string(),
+        IslandCommand::RunEnterprisePayroll => "called payday".to_string(),
+        IslandCommand::HireAdministrator { enterprise } => {
+            format!("offered an administrator's job at {enterprise}")
+        }
         IslandCommand::FundEnterprise { enterprise, cents } => {
             format!("founders put {cents} cents into {enterprise}")
         }
@@ -1460,6 +1463,11 @@ pub struct Business {
     pub payslips: usize,
     /// Wages and KiwiSaver from past paydays the business could not cover.
     pub wages_owed_cents: i64,
+    /// Whether a payday is waiting for somebody to process it.
+    pub pay_waiting: bool,
+    /// Who processes the pay: the administration team, or the owners until
+    /// there is one.
+    pub pay_processed_by: Vec<String>,
 }
 
 fn account(holder: &mk_engine::regional::economy::money::Holder, cents: i64) -> Account {
@@ -1530,6 +1538,8 @@ fn industry(life: &IslandLife) -> Industry {
                     .iter()
                     .map(|s| s.wages_owed + s.kiwisaver_owed)
                     .sum(),
+                pay_waiting: e.payroll_due_s.is_some(),
+                pay_processed_by: life.payroll_processors(&e.name),
             })
             .collect();
         let mut slips: Vec<_> = money

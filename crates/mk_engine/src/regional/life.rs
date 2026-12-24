@@ -3703,6 +3703,8 @@ impl IslandLife {
             .humans
             .registry
             .iter()
+            // Processing the pay is booked when it is done (`pay_staff`).
+            .filter(|h| !self.actions.is_processing_pay(h.agent_id()))
             .filter(|h| {
                 self.townsfolk.contains(h.agent_id())
                     || (!self.actions.has_active(h.agent_id())
@@ -3733,31 +3735,131 @@ impl IslandLife {
 
     /// The month's money, once a month has ended: loan instalments, each
     /// business's close and dividends, and the money audit. Every 14 days the
-    /// staff are paid too, and their payslips filed.
+    /// staff's pay falls due, for somebody to process.
     fn economy_step(&mut self) -> Result<(), IslandLifeError> {
         let now_s = self.sim_time_s;
-        let payday = self
-            .money
-            .as_ref()
-            .and_then(|e| e.next_payroll_s)
-            .is_some_and(|at_s| now_s >= at_s);
-        if payday {
-            let pay = PayReference::from_reference(self.labour.library()).map_err(|e| {
-                IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
-            })?;
-            let slips = {
-                let economy = self.money.as_mut().expect("checked above");
-                economy
-                    .advance_with_payroll(now_s, &pay)
-                    .map_err(IslandLifeError::Economy)?
-                    .0
-            };
-            self.file_payslips(&slips)
-                .map_err(IslandLifeError::Society)?;
-        } else if let Some(economy) = self.money.as_mut() {
+        if let Some(economy) = self.money.as_mut() {
+            economy.call_scheduled_paydays(now_s);
+        }
+        self.take_up_payroll()?;
+        if let Some(economy) = self.money.as_mut() {
             economy.advance(now_s).map_err(IslandLifeError::Economy)?;
         }
         Ok(())
+    }
+
+    /// Who may process `name`'s pay: its living administration team, or its
+    /// living owners while it has none.
+    pub fn payroll_processors(&self, name: &str) -> Vec<String> {
+        let Some(enterprise) = self.money.as_ref().and_then(|m| m.enterprise(name)) else {
+            return Vec::new();
+        };
+        let able = |id: &str| {
+            self.humans.registry.get_human(id).is_some_and(|h| {
+                matches!(h.profile.status, mk_core::human::HumanStatus::Alive)
+                    && h.development.age_years >= super::embodiment::MINIMUM_ADULT_CONSENT_AGE_YEARS
+            })
+        };
+        let admins: Vec<String> = enterprise
+            .staff
+            .iter()
+            .filter(|s| s.admin && able(&s.person))
+            .map(|s| s.person.clone())
+            .collect();
+        if !admins.is_empty() {
+            return admins;
+        }
+        enterprise
+            .shareholders
+            .iter()
+            .filter_map(|(holder, _)| match holder {
+                super::economy::money::Holder::Person(id) if able(id) => Some(id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Where pay is waiting, the first of those who may process it, is awake
+    /// and is free sits down to it. It is a duty (owner, 2026-12-24), so it
+    /// comes before company, exploring and other work, but not before food,
+    /// water, shelter or rest. Someone an external agent acts for decides for
+    /// themselves (`ProcessPayroll`).
+    fn take_up_payroll(&mut self) -> Result<(), IslandLifeError> {
+        let waiting: Vec<String> = self.money.as_ref().map_or_else(Vec::new, |m| {
+            m.enterprises
+                .iter()
+                .filter(|e| e.payroll_due_s.is_some() && !self.actions.pay_in_hand(&e.name))
+                .map(|e| e.name.clone())
+                .collect()
+        });
+        for enterprise in waiting {
+            let taker = self.payroll_processors(&enterprise).into_iter().find(|id| {
+                matches!(
+                    self.embodiments.cognition_provider(id),
+                    super::embodiment::CognitionProvider::Native
+                ) && !self.actions.has_active(id)
+                    && !self.foraging.contains_key(id)
+                    && !self.water_trips.contains_key(id)
+                    && !self.is_on_a_saw_crew(id)
+                    && self.humans.registry.get_human(id).is_some_and(|h| {
+                        !h.circadian.asleep && !answers_the_body(h.economy_action.kind)
+                    })
+            });
+            if let Some(inhabitant_id) = taker {
+                self.submit_native_timed_action(super::actions::NativeTimedActionCommand {
+                    inhabitant_id,
+                    request: super::actions::TimedActionRequest::ProcessPayroll { enterprise },
+                })
+                .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `id` holds one end of a two-person saw just now.
+    fn is_on_a_saw_crew(&self, id: &str) -> bool {
+        self.hauling.iter().any(|(primary, job)| {
+            job.tasks.front().is_some_and(|task| match &task.action {
+                timber::HaulAction::CrossCutCrew { partner_id, .. } => {
+                    primary == id || partner_id == id
+                }
+                _ => false,
+            })
+        })
+    }
+
+    /// `processor` has finished `name`'s pay run after `worked_s`: their own
+    /// time goes on the books if they are on its staff, everyone is paid as
+    /// far as the business's money goes, and the payslips are filed. Returns
+    /// how many payslips there were.
+    pub(super) fn pay_staff(
+        &mut self,
+        name: &str,
+        processor: &str,
+        worked_s: f64,
+    ) -> Result<usize, IslandLifeError> {
+        let pay = PayReference::from_reference(self.labour.library()).map_err(|e| {
+            IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
+        })?;
+        let now_s = self.sim_time_s;
+        let Some(money) = self.money.as_mut() else {
+            return Ok(0);
+        };
+        if let Some(enterprise) = money
+            .enterprises
+            .iter_mut()
+            .find(|e| e.name == name && e.staff.iter().any(|s| s.person == processor))
+        {
+            enterprise
+                .record_hours(&pay, processor, worked_s / 3_600.0)
+                .map_err(|e| IslandLifeError::Economy(e.into()))?;
+        }
+        let slips = money
+            .pay_staff_of(name, &pay, now_s, processor)
+            .map_err(IslandLifeError::Economy)?;
+        self.file_payslips(&slips)
+            .map_err(IslandLifeError::Society)?;
+        Ok(slips.len())
     }
 
     /// Sell a town home from the founders to `buyer` using the island's bank
@@ -5228,6 +5330,17 @@ fn is_working(kind: crate::humans::ActionKind) -> bool {
             | crate::humans::ActionKind::Transfer
             | crate::humans::ActionKind::Code
             | crate::humans::ActionKind::Work
+    )
+}
+
+/// An action that answers a need of the body.
+fn answers_the_body(kind: crate::humans::ActionKind) -> bool {
+    matches!(
+        kind,
+        crate::humans::ActionKind::Rest
+            | crate::humans::ActionKind::SeekWater
+            | crate::humans::ActionKind::SeekFood
+            | crate::humans::ActionKind::SeekShelter
     )
 }
 

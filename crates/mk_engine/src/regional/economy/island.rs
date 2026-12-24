@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::enterprise::{
-    Enterprise, EnterpriseError, MonthClose, PayReference, Payslip, PAY_PERIOD_S,
+    Employee, Enterprise, EnterpriseError, MonthClose, PayReference, Payslip, PAY_PERIOD_S,
 };
 use super::market::{MeteredBill, Meters, Tariffs};
 use super::money::{
@@ -205,23 +205,48 @@ impl IslandEconomy {
         }
     }
 
-    /// Advance fortnightly payrolls (when enabled) and monthly loan/dividend
-    /// closes up to `now_s`, auditing the ledger after every step.
-    pub fn advance_with_payroll(
-        &mut self,
-        now_s: u64,
-        pay: &PayReference,
-    ) -> Result<(Vec<Payslip>, Vec<MonthClose>), IslandEconomyError> {
-        let mut slips = Vec::new();
-        while let Some(at_s) = self.next_payroll_s {
-            if now_s < at_s {
-                break;
+    /// A payday at `at_s`: every business that owes anybody pay has it
+    /// waiting to be processed. Returns how many businesses have pay waiting.
+    pub fn call_payday(&mut self, at_s: u64) -> usize {
+        for enterprise in &mut self.enterprises {
+            if enterprise.payroll_due_s.is_none() && enterprise.staff.iter().any(Employee::is_owed)
+            {
+                enterprise.payroll_due_s = Some(at_s);
             }
-            slips.extend(self.run_all_payrolls(pay, at_s)?);
+        }
+        self.enterprises
+            .iter()
+            .filter(|e| e.payroll_due_s.is_some())
+            .count()
+    }
+
+    /// Call each scheduled payday reached by `now_s`.
+    pub fn call_scheduled_paydays(&mut self, now_s: u64) {
+        while let Some(at_s) = self.next_payroll_s.filter(|at_s| *at_s <= now_s) {
+            self.call_payday(at_s);
             self.next_payroll_s = Some(at_s + PAY_PERIOD_S);
         }
-        let closes = self.advance(now_s)?;
-        Ok((slips, closes))
+    }
+
+    /// Pay `name`'s staff, once `processed_by` has done the work of it.
+    pub fn pay_staff_of(
+        &mut self,
+        name: &str,
+        pay: &PayReference,
+        at_s: u64,
+        processed_by: &str,
+    ) -> Result<Vec<Payslip>, IslandEconomyError> {
+        let Some(enterprise) = self.enterprises.iter_mut().find(|e| e.name == name) else {
+            return Ok(Vec::new());
+        };
+        let filed = enterprise.payslips.len();
+        enterprise.run_payroll(&mut self.ledger, pay, at_s)?;
+        for slip in &mut enterprise.payslips[filed..] {
+            slip.processed_by = Some(processed_by.to_string());
+        }
+        let slips = enterprise.payslips[filed..].to_vec();
+        self.ledger.audit()?;
+        Ok(slips)
     }
 
     /// Read `meters`, bill `power_billing` and `water_billing`, pay up to

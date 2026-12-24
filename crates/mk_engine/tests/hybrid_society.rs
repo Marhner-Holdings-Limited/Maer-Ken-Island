@@ -444,6 +444,7 @@ fn escrowed_jobs_land_parcels_and_enterprise_payroll_work_across_providers() {
             enterprise: "AriaCo".to_string(),
             candidate_id: aria_id.clone(),
             hourly_cents: 2_500,
+            admin: false,
         },
     }))
     .expect("employment offered");
@@ -483,8 +484,16 @@ fn escrowed_jobs_land_parcels_and_enterprise_payroll_work_across_providers() {
         .expect("payroll runs");
     assert!(matches!(
         payroll_applied,
-        Applied::PayrollRun { payslips } if payslips >= 1
+        Applied::PaydayCalled { businesses: 1 }
     ));
+    // The owner processes the pay: it is their work, and takes time.
+    for _ in 0..4_320 {
+        let business = life.money.as_ref().unwrap().enterprise("AriaCo").unwrap();
+        if business.payroll_due_s.is_none() {
+            break;
+        }
+        life.advance(STEP).expect("advance succeeds");
+    }
     assert!(
         life.money
             .as_ref()

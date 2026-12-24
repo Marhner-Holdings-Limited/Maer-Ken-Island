@@ -33,7 +33,8 @@ When binding `island serve` to a non-loopback address (such as `ISLAND_BIND=0.0.
 - **Scrubbed causal provenance:** `GET /api/world/provenance` returns `{ entries, tick, secret_free: true }` (`404` if no island is running), scrubbing `ISLAND_CONTROL_TOKEN` and `ISLAND_READ_TOKEN` from timeline entries via `mk_engine::regional::provenance::scrub_secrets`.
 - **Hybrid `/api/world/*` command routes:** All mutating hybrid endpoints require control-token authorization, queue a deterministic `IslandCommand` onto the simulation thread, and return `202 Accepted` with `{ command, poll: "/api/world/commands/{id}", audit }` (or `409 Conflict` if the island has stopped):
   - `POST /api/world/fishery` — enable coastal Schaefer fishery (`EnableCoastalFishery`)
-  - `POST /api/world/payroll` — run enterprise payroll now (`RunEnterprisePayroll`); staff are paid every 14 days without it
+  - `POST /api/world/payroll` — call payday now (`RunEnterprisePayroll`); it comes every 14 days without it. The pay then has to be processed by the business's administration team, or its owners until it has one; `pay_waiting` and `pay_processed_by` on `/api/industry` show where that stands
+  - `POST /api/world/enterprises/admin` — offer an administrator's job at a business the founders own to townspeople without one (`HireAdministrator`, `{ enterprise }`); refused if nobody free wants it
   - `POST /api/world/enterprises/fund` — approve founders' money, half each, for a business they own (`FundEnterprise`, `{ enterprise, cents }`). A business that cannot cover a payday owes the rest; `wages_owed_cents` on `/api/industry` shows it
   - `POST /api/world/embodiments/admit` — admit external account (`AdmitExternalAccount`)
   - `POST /api/world/embodiments/lifecycle` — update embodiment lifecycle (`ExternalAccountLifecycle`)

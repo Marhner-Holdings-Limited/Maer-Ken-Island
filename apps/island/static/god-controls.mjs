@@ -232,6 +232,14 @@ export function buildFundingPayload({ enterprise, dollars }) {
   return { ok: true, body: { enterprise: name, cents } };
 }
 
+export function buildAdminPayload({ enterprise }) {
+  const name = String(enterprise || "").trim();
+  if (!name) {
+    return { ok: false, error: "Enter the business that needs an administrator, as the Industry page names it." };
+  }
+  return { ok: true, body: { enterprise: name } };
+}
+
 export function buildModerationPayload({ accountId, operatorId, reason, revoke, nowMs = Date.now() }) {
   const acct = String(accountId || "").trim();
   const oper = String(operatorId || "").trim();

@@ -34,6 +34,11 @@
       "key": "ird_ks",
       "citation": "Inland Revenue. 'Employer contributions to KiwiSaver schemes and complying funds', ird.govt.nz/kiwisaver/kiwisaver-employers/contributions-and-deductions/employer-contributions-to-kiwisaver-and-complying-funds, retrieved 2026-10-14.",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "xero_nz_payroll",
+      "citation": "Xero New Zealand. 'Small business payroll' guide, xero.com/nz/guides/small-business-payroll, retrieved 2026-12-24.",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -316,6 +321,20 @@
         "point": 0.03
       },
       "note": "\"If you have an employee with a temporary rate reduction, you can choose to lower your employer contribution to 3% as well.\""
+    },
+    {
+      "key": "pay_run_hours_by_hand",
+      "description": "Time a small business takes to work out one pay run by hand or in a spreadsheet",
+      "unit": "hours per pay run",
+      "source": "xero_nz_payroll",
+      "confidence": "low",
+      "value": {
+        "range": {
+          "min": 1.0,
+          "max": 2.0
+        }
+      },
+      "note": "\"Spreadsheets or manual methods: Suitable for one or two employees with simple pay arrangements. Takes one to two hours per pay run.\" A payroll software vendor's estimate, not a measurement; the same page gives 10 to 15 minutes with its software, which the island does not have."
     }
   ]
 }
