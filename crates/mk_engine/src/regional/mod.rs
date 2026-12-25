@@ -42,6 +42,7 @@ pub mod ocean;
 pub mod par;
 pub mod physical;
 pub mod physique;
+pub mod place_memory;
 pub mod property;
 pub mod provenance;
 pub mod replay;

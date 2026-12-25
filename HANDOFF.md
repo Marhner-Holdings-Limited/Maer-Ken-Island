@@ -1,5 +1,33 @@
 # Handoff
 
+## People remember where food is — 2026-12-26
+
+People used to know of every bite within a day's walk, seen or not, and always
+took the nearest, however picked over. Now each person knows only the ground
+they have seen (`regional/place_memory.rs`, `IslandLife::known_places`):
+
+- They go where they expect to be done soonest, walking and picking included,
+  so a full patch next door beats a picked-over one underfoot.
+- What they remember can be out of date. Whoever walks to a patch that has gone
+  finds it bare, remembers that, and does not go back for it.
+- Whoever knows of nothing in reach walks to the nearest ground they have not
+  seen, to look. Someone in the middle of a task comes back to it.
+- With no water in sight, they walk to the nearest water they remember before
+  digging.
+
+Nobody tells anybody else what they know, and nothing is forgotten: no
+forgetting rate for places was found to cite. See D47. Old saves load; people
+in them learn by looking.
+
+`WEEK_DIGEST` moved to
+`ac2f97a2e6e72a75f99e603c5b59c7795c056602fb7b609be83b84669c35e05f`
+because the founders now choose where to gather this way; everything else in
+the week passed first.
+
+Evidence: `island_place_memory` (5 tests, of which three fail with the old
+search put back). `island_stall::nobody_buys_without_money` now checks only
+those without money: the founders have some, and may go shopping.
+
 ## Wages can buy food — 2026-12-25
 
 A new town has a one-hectare potato garden and a stall beside it
@@ -515,7 +543,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`4cfe562f28ddf93b8dc43d620b7e62193b589e3e5cf91a308ace6748cc303c70`) pins one simulated week. Any change to what the founders or their world do
+  (`ac2f97a2e6e72a75f99e603c5b59c7795c056602fb7b609be83b84669c35e05f`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

@@ -172,7 +172,11 @@ fn nobody_buys_without_money() {
     life.advance(6 * HOUR).unwrap();
     assert!(life.stall_kg() >= before, "food left the stall unpaid");
     assert_eq!(life.society.holding(&id, Material::PlantFood), 0.0);
-    assert!(!life.foraging.values().any(|t| t.buying));
+    // The founders have money, and may go shopping.
+    assert!(!life
+        .foraging
+        .iter()
+        .any(|(id, t)| t.buying && everyone.contains(id)));
 }
 
 #[test]

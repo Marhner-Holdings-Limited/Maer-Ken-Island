@@ -100,6 +100,8 @@ type StandsAt = (
 const WATER_RADIUS_CELLS: usize = 2;
 /// Within this many cells of the household's stream a person also uses it (cells).
 const HOME_RANGE_CELLS: usize = 3;
+/// The random stream for which way someone goes to look for food ("LOOK").
+const LOOKING_EPOCH: u32 = 0x4C4F_4F4B;
 /// Hunger at which someone gathering eats of what they have picked, and
 /// someone at home stops waiting for whoever is out: a third of their
 /// glycogen is gone, about eight hours of an ordinary day. A choice, not a
@@ -415,6 +417,10 @@ pub struct IslandLifeSnapshot {
     /// Who has sat down at home to a meal they have not finished.
     #[serde(default)]
     pub at_table: BTreeSet<String>,
+    /// Where each person knows of food and water (R6). Empty in an island
+    /// saved before anyone remembered places: they learn by looking.
+    #[serde(default)]
+    pub known_places: super::place_memory::PlaceMemory,
     #[serde(default)]
     pub industry: Option<IndustryChain>,
     /// The town's medium cell (Task 8); none on an island without one yet.
@@ -609,6 +615,8 @@ pub struct IslandLife {
     /// Who is out gathering their next meal (realism programme R3).
     pub foraging: BTreeMap<String, ForageTrip>,
     pub at_table: BTreeSet<String>,
+    /// Where each person knows of food and water (realism programme R6).
+    pub known_places: super::place_memory::PlaceMemory,
     /// The oil fields and the refinery, run as one plant (Phase 4b Task 4,
     /// D58), and the models they run on (read from the reference packs, so
     /// not saved).
@@ -976,6 +984,7 @@ impl IslandLife {
             wood_burner: None,
             foraging: BTreeMap::new(),
             at_table: BTreeSet::new(),
+            known_places: Default::default(),
             industry: None,
             town_cell: None,
             townsfolk: Default::default(),
@@ -1111,6 +1120,7 @@ impl IslandLife {
             wood_burner: self.wood_burner.clone(),
             foraging: self.foraging.clone(),
             at_table: self.at_table.clone(),
+            known_places: self.known_places.clone(),
             industry: self.industry.clone(),
             town_cell: self.town_cell,
             townsfolk: self.townsfolk.clone(),
@@ -1341,6 +1351,7 @@ impl IslandLife {
             wood_burner: snapshot.wood_burner,
             foraging: snapshot.foraging,
             at_table: snapshot.at_table,
+            known_places: snapshot.known_places,
             industry: snapshot.industry,
             town_cell: snapshot.town_cell,
             townsfolk: snapshot.townsfolk,
@@ -1631,6 +1642,7 @@ impl IslandLife {
         self.water_drunk_kg.remove(id);
         self.sleep_seconds.remove(id);
         self.skills.0.remove(id);
+        self.known_places.0.remove(id);
         self.physiques.forget(id);
         self.wills.0.remove(id);
         self.actions.cancel_for(id);
@@ -2898,15 +2910,7 @@ impl IslandLife {
                 }
                 continue;
             }
-            let Some(cell) = self.nearest_food(stands, rows, cols) else {
-                match shop {
-                    Some(shop) => {
-                        self.foraging.insert(id.clone(), shop);
-                    }
-                    None => self.shortfalls.food += 1,
-                }
-                continue;
-            };
+            self.look_around(id);
             let wanted = if !at_home {
                 owed_kgc
             } else if someone_out {
@@ -2914,6 +2918,18 @@ impl IslandLife {
                 owed_kgc + self.quiet_day_kgc(id)?
             } else {
                 self.household_owed_kgc(rows, cols) + self.household_day_kgc(rows, cols)?
+            };
+            let Some(cell) = self.quickest_known_food(id, stands, wanted)? else {
+                match shop {
+                    Some(shop) => {
+                        self.foraging.insert(id.clone(), shop);
+                    }
+                    None => {
+                        self.shortfalls.food += 1;
+                        self.go_looking_for_food(id, stands)?;
+                    }
+                }
+                continue;
             };
             self.plan_forage(id, stands, cell, wanted)?;
             if let (Some(shop), Some(gather)) = (shop, self.foraging.get(id)) {
@@ -2980,7 +2996,10 @@ impl IslandLife {
                     life.water_trips.remove(id);
                 } else if life.water_trips.contains_key(id) {
                     continue;
-                } else if let Some(source) = life.water_source_near(stands, rows, cols, area) {
+                } else if let Some(source) = life
+                    .water_source_near(stands, rows, cols, area)
+                    .or_else(|| life.nearest_known_water(id, stands))
+                {
                     if life.plan_water_trip(id, stands, source).is_some() {
                         continue;
                     }
@@ -3032,21 +3051,171 @@ impl IslandLife {
         }
     }
 
-    /// The nearest cell with something to eat that someone on foot at
-    /// `stands` can walk to and back from in a day (half of
-    /// `WALKING_KM_PER_DAY` away), or the next cell where cells are wider
-    /// than that. Someone out at sea goes ashore for it, as for water.
-    fn nearest_food(
-        &self,
+    /// Everyone alive and awake takes in what is around them.
+    fn everyone_looks_around(&mut self) {
+        let awake: Vec<String> = self
+            .humans
+            .registry
+            .iter()
+            .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
+            .filter(|h| !h.circadian.asleep)
+            .map(|h| h.agent_id().to_string())
+            .collect();
+        for id in awake {
+            self.look_around(&id);
+        }
+    }
+
+    /// `id` sees the food and water around where they stand.
+    fn look_around(&mut self, id: &str) {
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
+        self.see_from(id, self.standing_cell(id, rows, cols));
+    }
+
+    /// `id` sees the food and water around `at`, as far as each can be
+    /// noticed (`FORAGE_RADIUS_CELLS`, `WATER_RADIUS_CELLS`), and will
+    /// remember it.
+    fn see_from(&mut self, id: &str, at: (usize, usize)) {
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
+        let area = self.domain.cell_area_m2(DomainLevel::Medium);
+        let food: Vec<(usize, Option<f64>)> = cells_around(at, FORAGE_RADIUS_CELLS, rows, cols)
+            .into_iter()
+            .map(|c| (c.0 * cols + c.1, self.food_seen_at(c)))
+            .collect();
+        let water: Vec<(usize, bool)> = cells_around(at, WATER_RADIUS_CELLS, rows, cols)
+            .into_iter()
+            .map(|c| {
+                let kg = super::materials::water_available_kg(&self.physical.hydrology, c, area);
+                (c.0 * cols + c.1, kg > 0.0)
+            })
+            .collect();
+        let known = self.known_places.0.entry(id.to_string()).or_default();
+        for (cell, scarcity) in food {
+            known.food.insert(cell, scarcity);
+        }
+        for (cell, wet) in water {
+            known.see_water(cell, wet);
+        }
+    }
+
+    /// How picked over `cell` looks to someone there, or `None` where there
+    /// is nothing to eat.
+    fn food_seen_at(&self, cell: (usize, usize)) -> Option<f64> {
+        (self.ecology.edible_kgc_m2(cell) > 0.0).then(|| self.forage_scarcity(cell))
+    }
+
+    /// The places `id` knows with something to eat that they can walk to and
+    /// back from in a day (half of `WALKING_KM_PER_DAY` away), or the next
+    /// cell where cells are wider than that, with how picked over each was
+    /// when they last saw it.
+    fn known_food<'a>(
+        &'a self,
+        id: &str,
         stands: (usize, usize),
-        rows: usize,
-        cols: usize,
-    ) -> Option<(usize, usize)> {
+    ) -> impl Iterator<Item = ((usize, usize), f64)> + 'a {
+        let cols = self.domain.cols(DomainLevel::Medium);
+        self.known_places
+            .0
+            .get(id)
+            .into_iter()
+            .flat_map(|known| &known.food)
+            .filter_map(move |(i, scarcity)| Some(((i / cols, i % cols), (*scarcity)?)))
+            .filter(move |(cell, _)| self.within_a_days_walk(stands, *cell))
+    }
+
+    /// Of the places `id` knows, the one where they expect to be done
+    /// soonest with gathering `owed_kgc`, the walk included.
+    fn quickest_known_food(
+        &self,
+        id: &str,
+        stands: (usize, usize),
+        owed_kgc: f64,
+    ) -> Result<Option<(usize, usize)>, IslandLifeError> {
+        let mut best: Option<(f64, (usize, usize))> = None;
+        for (cell, scarcity) in self.known_food(id, stands) {
+            let Some(trip) = self.forage_trip(id, stands, cell, owed_kgc, scarcity)? else {
+                continue;
+            };
+            let takes_s = trip.out_s + trip.forage_s + trip.back_s;
+            if best.is_none_or(|(s, _)| takes_s < s) {
+                best = Some((takes_s, cell));
+            }
+        }
+        Ok(best.map(|(_, cell)| cell))
+    }
+
+    /// The land `id` has not seen that is nearest to `stands`, of what is
+    /// within a day's walk there and back.
+    fn nearest_unseen_land(&self, id: &str, stands: (usize, usize)) -> Vec<(usize, usize)> {
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
+        let known = self.known_places.0.get(id);
         let radius = (self.half_a_days_walk_cells() as usize).max(FORAGE_RADIUS_CELLS);
-        cells_around(stands, radius, rows, cols)
+        let away2 =
+            |c: &(usize, usize)| c.0.abs_diff(stands.0).pow(2) + c.1.abs_diff(stands.1).pow(2);
+        let mut unseen: Vec<(usize, usize)> = cells_around(stands, radius, rows, cols)
             .into_iter()
             .filter(|c| self.within_a_days_walk(stands, *c))
-            .find(|c| self.ecology.edible_kgc_m2(*c) > 0.0)
+            .filter(|c| *self.physical.geophysics.land_mask.get(c.0, c.1))
+            .filter(|c| known.is_none_or(|k| !k.food.contains_key(&(c.0 * cols + c.1))))
+            .collect();
+        let nearest = unseen.iter().map(away2).min();
+        unseen.retain(|c| Some(away2(c)) == nearest);
+        unseen
+    }
+
+    /// `id` knows of nothing to eat within reach: they walk to the nearest
+    /// ground they have not seen, to look there. Of several as near, one at
+    /// random. That people try the nearest new ground first is a choice, not
+    /// a measurement.
+    fn go_looking_for_food(
+        &mut self,
+        id: &str,
+        stands: (usize, usize),
+    ) -> Result<(), IslandLifeError> {
+        let unseen = self.nearest_unseen_land(id, stands);
+        let human = self.humans.registry.get_human(id);
+        let (Some(human), false) = (human, unseen.is_empty()) else {
+            return Ok(());
+        };
+        let pick = self.rng.gen_f64_01(mk_core::rng::RngKey::new(
+            mk_core::rng::SubsystemId::Humans,
+            human.profile.human_id.0 as u32,
+            LOOKING_EPOCH,
+            self.sim_time_s,
+        ));
+        let cell = unseen[((pick * unseen.len() as f64) as usize).min(unseen.len() - 1)];
+        if let Some(mut trip) = self.forage_trip(id, stands, cell, 0.0, 1.0)? {
+            // They are going there, whatever they left behind.
+            (trip.from_home, trip.back_s) = (false, 0.0);
+            self.foraging.insert(id.to_string(), trip);
+        }
+        Ok(())
+    }
+
+    /// The nearest water `id` remembers within a day's walk there and back,
+    /// for when there is none in sight.
+    fn nearest_known_water(&self, id: &str, stands: (usize, usize)) -> Option<(usize, usize)> {
+        let cols = self.domain.cols(DomainLevel::Medium);
+        let away = |c: &(usize, usize)| {
+            (c.0.abs_diff(stands.0) as f64).hypot(c.1.abs_diff(stands.1) as f64)
+        };
+        self.known_places
+            .0
+            .get(id)?
+            .water
+            .iter()
+            .map(|i| (i / cols, i % cols))
+            .filter(|c| *c != stands && self.within_a_days_walk(stands, *c))
+            .min_by(|a, b| away(a).total_cmp(&away(b)).then(a.cmp(b)))
     }
 
     fn half_a_days_walk_cells(&self) -> f64 {
@@ -3075,18 +3244,14 @@ impl IslandLife {
         }
     }
 
-    /// Where everyone in the middle of a timed task, or out gathering for the
-    /// household, stands: a trip from home ends at home.
+    /// Where everyone in the middle of a timed task, or on a trip for food,
+    /// stands: the trip moves them, not a passing whim.
     fn at_tasks(&self) -> Vec<StandsAt> {
         self.humans
             .registry
             .iter()
             .filter(|h| {
-                self.actions.has_active(h.agent_id())
-                    || self
-                        .foraging
-                        .get(h.agent_id())
-                        .is_some_and(|trip| trip.from_home || trip.buying)
+                self.actions.has_active(h.agent_id()) || self.foraging.contains_key(h.agent_id())
             })
             .map(|h| {
                 let id = h.agent_id().to_string();
@@ -3099,7 +3264,7 @@ impl IslandLife {
     /// Whoever is in the middle of a timed task stays where it is, however
     /// their feet would have wandered: they go out for food and water from
     /// it and come back. Only someone with nothing to eat or drink within
-    /// reach walks off to look for it.
+    /// reach, and nowhere near left to look, walks off.
     fn stay_with_tasks(&mut self, stood: Vec<StandsAt>) {
         let (rows, cols) = (
             self.domain.rows(DomainLevel::Medium),
@@ -3123,9 +3288,11 @@ impl IslandLife {
                 continue;
             }
             let stranded = (crate::humans::lifecycle::is_eating(kind)
-                && self.nearest_food(from, rows, cols).is_none())
+                && self.known_food(&id, from).next().is_none()
+                && self.nearest_unseen_land(&id, from).is_empty())
                 || (crate::humans::lifecycle::is_drinking(kind)
-                    && self.water_source_near(from, rows, cols, area).is_none());
+                    && self.water_source_near(from, rows, cols, area).is_none()
+                    && self.nearest_known_water(&id, from).is_none());
             if stranded {
                 continue;
             }
@@ -3258,8 +3425,25 @@ impl IslandLife {
         cell: (usize, usize),
         owed_kgc: f64,
     ) -> Result<(), IslandLifeError> {
+        let scarcity = self.forage_scarcity(cell);
+        if let Some(trip) = self.forage_trip(id, stands, cell, owed_kgc, scarcity)? {
+            self.foraging.insert(id.to_string(), trip);
+        }
+        Ok(())
+    }
+
+    /// The trip [`Self::plan_forage`] plans, were `cell` as picked over as
+    /// `scarcity` says.
+    fn forage_trip(
+        &self,
+        id: &str,
+        stands: (usize, usize),
+        cell: (usize, usize),
+        owed_kgc: f64,
+        scarcity: f64,
+    ) -> Result<Option<ForageTrip>, IslandLifeError> {
         let Some(human) = self.humans.registry.get_human(id) else {
-            return Ok(());
+            return Ok(None);
         };
         let body = LabourBody::from_human(human);
         let from_home = self.is_at_home(id, stands);
@@ -3313,7 +3497,6 @@ impl IslandLife {
         // proportion to how much there is, so as the cell is picked over
         // each kilogram takes longer to find: search scales with a full
         // crop over what is left (R3).
-        let scarcity = self.forage_scarcity(cell);
         // Kelly's return rates are practised foragers'; a beginner takes
         // longer (R11).
         let skill =
@@ -3353,23 +3536,19 @@ impl IslandLife {
         } else {
             owed_kgc / self.eats_kgc(id, 1.0)?.max(f64::MIN_POSITIVE)
         };
-        self.foraging.insert(
-            id.to_string(),
-            ForageTrip {
-                cell,
-                kgc: owed_kgc,
-                out_s,
-                forage_s: owed_kgc * pick_s_per_kgc + meal_s,
-                back_s,
-                worked_s: 0.0,
-                from_home,
-                load_kg,
-                eaten_kgc: 0.0,
-                eating: false,
-                buying: false,
-            },
-        );
-        Ok(())
+        Ok(Some(ForageTrip {
+            cell,
+            kgc: owed_kgc,
+            out_s,
+            forage_s: owed_kgc * pick_s_per_kgc + meal_s,
+            back_s,
+            worked_s: 0.0,
+            from_home,
+            load_kg,
+            eaten_kgc: 0.0,
+            eating: false,
+            buying: false,
+        }))
     }
 
     /// Move everyone gathering food along by `dt_s`: walking out, picking
@@ -3391,6 +3570,14 @@ impl IslandLife {
         let mut fed: Vec<(String, ForageTrip)> = Vec::new();
         // Who is hungry, and the carbon they have picked and not eaten.
         let mut hungry_pickers: Vec<(String, f64)> = Vec::new();
+        // Who has walked to where they remembered food and found none.
+        let mut found_bare: Vec<(String, (usize, usize))> = Vec::new();
+        // Who has got to where they were going, and looks around there.
+        let mut seen: Vec<(String, (usize, usize))> = Vec::new();
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
         for id in ids {
             let Some(human) = self.humans.registry.get_human(&id) else {
                 self.foraging.remove(&id);
@@ -3408,6 +3595,8 @@ impl IslandLife {
                 continue;
             }
             let hungry = human.needs.hunger >= HUNGRY;
+            let on_task = self.actions.has_active(&id);
+            let stands = self.standing_cell(&id, rows, cols);
             let body = LabourBody::from_human(human);
             let trip = self.foraging.get_mut(&id).expect("listed");
             let picking = (trip.out_s..trip.out_s + trip.forage_s).contains(&trip.worked_s);
@@ -3431,7 +3620,30 @@ impl IslandLife {
             // and gathering do not count as loaded strength training.
             let carried_kg = if carried_on_return { trip.load_kg } else { 0.0 };
             let trip = self.foraging.get_mut(&id).expect("listed");
+            let set_out = trip.worked_s <= 0.0;
+            let on_the_way = trip.worked_s < trip.out_s;
             trip.worked_s += dt_s;
+            if !trip.buying && (set_out || on_the_way) && trip.worked_s >= trip.out_s {
+                if trip.kgc > 0.0 && self.ecology.edible_kgc_m2(trip.cell) <= 0.0 {
+                    found_bare.push((id.clone(), trip.cell));
+                } else {
+                    seen.push((id.clone(), trip.cell));
+                }
+                // Whoever took up a task since they set out goes back to it.
+                if on_task && !trip.from_home && trip.back_s <= 0.0 {
+                    trip.back_s = trip.out_s;
+                    if trip.kgc <= 0.0 {
+                        trip.cell = stands;
+                    }
+                }
+            }
+            // Someone away from home who is not coming back is where the
+            // food is once they have walked there.
+            let arrived = (!trip.from_home
+                && !trip.buying
+                && trip.back_s <= 0.0
+                && trip.worked_s >= trip.out_s)
+                .then_some(trip.cell);
             if picking && !trip.buying && (hungry || trip.eating) {
                 let share = ((trip.worked_s - trip.out_s) / trip.forage_s).min(1.0);
                 hungry_pickers.push((id.clone(), trip.kgc * share - trip.eaten_kgc));
@@ -3452,7 +3664,17 @@ impl IslandLife {
                 .record(&self.physique_models, &id, met, dt_s, carried_kg);
             if let Some(h) = self.humans.registry.get_human_mut(&id) {
                 h.labour_met = Some(met);
+                if let Some(cell) = arrived {
+                    h.position.row = cell.0 as i32;
+                    h.position.col = cell.1 as i32;
+                }
             }
+        }
+        for (id, cell) in seen {
+            self.see_from(&id, cell);
+        }
+        for (id, cell) in found_bare {
+            self.find_patch_bare(&id, cell);
         }
         for (id, picked_kgc) in hungry_pickers {
             self.eat_while_picking(&id, picked_kgc, dt_s)?;
@@ -3539,7 +3761,35 @@ impl IslandLife {
                 life.skills
                     .practise(&life.learning, id, Task::Foraging, *meals, now_s);
             }
-        })
+        })?;
+        // They saw what they left behind them.
+        for (id, trip) in fed.iter().filter(|(_, trip)| trip.kgc > 0.0) {
+            self.see_from(id, trip.cell);
+        }
+        Ok(())
+    }
+
+    /// `id` has walked to `cell` for food and there is none left. They
+    /// remember that, and whoever was to come back from there turns round
+    /// with nothing; anyone else is there now, and looks again from there.
+    fn find_patch_bare(&mut self, id: &str, cell: (usize, usize)) {
+        self.shortfalls.food += 1;
+        self.see_from(id, cell);
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
+        let stands = self.standing_cell(id, rows, cols);
+        let Some(trip) = self.foraging.get_mut(id) else {
+            return;
+        };
+        if !trip.from_home && trip.back_s <= 0.0 {
+            self.foraging.remove(id);
+            return;
+        }
+        // A trip for nothing ends where they set out from.
+        (trip.kgc, trip.load_kg, trip.forage_s) = (0.0, 0.0, 0.0);
+        trip.cell = stands;
     }
 
     /// `id` eats `kgc` of plant carbon straight from `cell`, or what is left
@@ -5660,6 +5910,7 @@ impl IslandLife {
                 self.foraging.remove(&id);
                 self.labour_kcal.remove(&id);
                 self.skills.0.remove(&id);
+                self.known_places.0.remove(&id);
                 self.physiques.forget(&id);
                 self.wills.0.remove(&id);
                 self.actions.cancel_for(&id);
@@ -5675,6 +5926,7 @@ impl IslandLife {
             self.town_work(human_s as f64)?;
             self.garden_step(human_s)?;
             self.economy_step()?;
+            self.everyone_looks_around();
             self.meals(human_s as f64)?;
             self.water_trips_step(human_s as f64)?;
             // After the water: a trip that ends at a source moves its
@@ -5789,6 +6041,7 @@ impl IslandLife {
         h.update(canonical(&self.water_trips).as_bytes());
         h.update(canonical(&self.foraging).as_bytes());
         h.update(canonical(&self.at_table).as_bytes());
+        h.update(canonical(&self.known_places).as_bytes());
         h.update(canonical(&self.industry).as_bytes());
         h.update(canonical(&self.money).as_bytes());
         h.update(canonical(&self.town_cell).as_bytes());

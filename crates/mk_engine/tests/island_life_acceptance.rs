@@ -260,7 +260,7 @@ const DAY: u64 = 86_400;
 /// water shortfalls, Gem-D body carbon 12.9/13.0 kg, 89 minutes a day eating,
 /// asleep at home 52/52 h; Gem-K 10.4/10.4 kg, 74 minutes, 53/54 h; glycogen
 /// never below 0.30 for either; NPP 471 g C/m2/yr.
-const WEEK_DIGEST: &str = "4cfe562f28ddf93b8dc43d620b7e62193b589e3e5cf91a308ace6748cc303c70";
+const WEEK_DIGEST: &str = "ac2f97a2e6e72a75f99e603c5b59c7795c056602fb7b609be83b84669c35e05f";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
