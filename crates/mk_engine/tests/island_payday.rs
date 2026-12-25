@@ -359,7 +359,9 @@ fn wages_that_arrive_after_an_estate_is_settled_follow_it() {
     let called = life
         .apply_command(IslandCommand::RunEnterprisePayroll)
         .unwrap();
-    assert!(matches!(called, Applied::PaydayCalled { businesses: 1 }));
+    // The school may owe wages too: its teacher works when they choose to.
+    assert!(matches!(called, Applied::PaydayCalled { businesses } if businesses >= 1));
+    assert!(pay_waiting(&life), "the clinic's pay is called");
     assert_eq!(
         balance(&life, &Holder::Bank),
         bank,

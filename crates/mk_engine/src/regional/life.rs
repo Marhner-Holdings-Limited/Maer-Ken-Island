@@ -5587,6 +5587,8 @@ impl IslandLife {
             // After the water: a trip that ends at a source moves its
             // walker, and a meal is picked around where they end up.
             self.foraging_step(human_s as f64)?;
+            // A mother who has just walked somewhere to eat took them along.
+            self.keep_children_with_mothers();
             // A death is written at once: every other record can lag a
             // cadence and catch up, but a dead person's folder never will.
             for id in died {
