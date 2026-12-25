@@ -33,14 +33,18 @@ town (seed 16, one run each), nobody dying in either:
 | Stall sales | $219 | $511 |
 
 Sales include the founders'. `Buy` is still not something a native mind
-chooses by name: people shop because they are hungry. An external agent's person
-who chooses `Buy` does go shopping.
+chooses by name: people shop because they are hungry. An external agent's money
+is spent only when the agent chooses `Buy`. Nobody under 18 shops.
 
 Towns founded before this have no garden and load unchanged. Choices, not
 measurements: one hectare, three days' shopping, an hour's work before the
 grower goes in. See D69 for what is simplified.
 
-Evidence: `island_stall` (4 tests), `island_work_and_food`.
+`WEEK_DIGEST` moved to
+`4cfe562f28ddf93b8dc43d620b7e62193b589e3e5cf91a308ace6748cc303c70`;
+everything else in the week passed first.
+
+Evidence: `island_stall` (5 tests), `island_work_and_food`, `minor_protection`.
 
 ## Nobody is paid without working, and nobody is fed without food — 2026-12-24
 
@@ -511,7 +515,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`5db239f4f9b316aa2c35cc335c6b10032dfd32fd4af07915cc9b3e8699caa42f`) pins one simulated week. Any change to what the founders or their world do
+  (`4cfe562f28ddf93b8dc43d620b7e62193b589e3e5cf91a308ace6748cc303c70`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

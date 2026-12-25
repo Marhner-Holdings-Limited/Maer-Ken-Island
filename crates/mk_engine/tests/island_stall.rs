@@ -5,7 +5,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use mk_core::canon::CanonLocked;
+use mk_core::human::BiologicalSex;
+use mk_engine::regional::commands::{Applied, IslandCommand};
+use mk_engine::regional::create_human::{CreateLocation, IslandCreateHuman};
 use mk_engine::regional::economy::money::Holder;
+use mk_engine::regional::embodiment::{
+    AdmitExternalAccountRequest, DisconnectFallbackPolicy, ExternalActionIntent,
+    ExternalIntentionCommand,
+};
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::materials::Material;
 use mk_engine::regional::town::{household_of, ESTATE_FARM};
@@ -253,4 +260,81 @@ fn a_town_founded_before_the_stall_still_loads() {
     assert!(life.stall.is_none());
     life.advance(HOUR).unwrap();
     assert_eq!(life.stall_kg(), 0.0);
+}
+
+fn newcomer(life: &IslandLife, name: &str, age_years: f64) -> IslandCreateHuman {
+    let space = life.placed.layout.spaces_outside_house().next().unwrap().id;
+    IslandCreateHuman {
+        name: name.to_string(),
+        biological_sex: BiologicalSex::Female,
+        birth_timestamp: "1990-01-01T00:00:00Z".to_string(),
+        age_years,
+        height_cm: 168.0,
+        build: "average".to_string(),
+        hair_color: "black".to_string(),
+        eye_color: "brown".to_string(),
+        skin_tone: "medium".to_string(),
+        location: CreateLocation::EstateSpace(space),
+        birthplace_here: true,
+        birth_latitude: 0.0,
+        birth_longitude: 0.0,
+    }
+}
+
+#[test]
+fn nobody_under_age_spends_and_an_agents_money_waits_for_its_word() {
+    let mut life = island();
+    stock_the_stall(&mut life);
+    strip_the_island_of_food(&mut life);
+    let minor = newcomer(&life, "Minor", 16.0);
+    let minor = match life.apply_command(IslandCommand::CreateHuman(Box::new(minor))) {
+        Ok(Applied::Created(c)) => c.agent_id,
+        other => panic!("{other:?}"),
+    };
+    let human = newcomer(&life, "Guest", 30.0);
+    let request = AdmitExternalAccountRequest {
+        account_id: "acct-guest".to_string(),
+        provider_kind: "external.llm-v1".to_string(),
+        fallback_policy: DisconnectFallbackPolicy::SafeSurvival,
+        minor_parent_placement: None,
+        human,
+    };
+    let guest = match life.apply_command(IslandCommand::AdmitExternalAccount(Box::new(request))) {
+        Ok(Applied::ExternalAdmitted(a)) => a.created.agent_id,
+        other => panic!("{other:?}"),
+    };
+    for id in [&minor, &guest] {
+        give_money(&mut life, id, 2_000);
+        let needs = &mut life.humans.registry.get_human_mut(id).unwrap().needs;
+        needs.glucose = 0.2;
+        needs.hunger = 0.9;
+    }
+    let cash = |l: &IslandLife, id: &str| balance(l, Holder::Person(id.to_string()));
+    let had = (cash(&life, &minor), cash(&life, &guest));
+    let mut choose = |life: &mut IslandLife, n: u64, intent| {
+        life.apply_command(IslandCommand::ExternalIntention(ExternalIntentionCommand {
+            account_id: "acct-guest".to_string(),
+            command_id: format!("choice-{n}"),
+            intent,
+            intensity: 1.0,
+        }))
+        .unwrap();
+        life.advance(STEP).unwrap();
+    };
+    for n in 0..90 {
+        choose(&mut life, n, ExternalActionIntent::SeekFood);
+        for id in [&minor, &guest] {
+            let trip = life.foraging.get(id);
+            assert!(!trip.is_some_and(|t| t.buying), "{id} went shopping");
+        }
+    }
+    assert_eq!((cash(&life, &minor), cash(&life, &guest)), had);
+
+    life.foraging.remove(&guest);
+    choose(&mut life, 90, ExternalActionIntent::Buy);
+    assert!(life.foraging.get(&guest).is_some_and(|t| t.buying));
+    advance_until(&mut life, DAY, |l| !l.foraging.contains_key(&guest));
+    assert!(cash(&life, &guest) < had.1, "the agent said buy");
+    assert_eq!(cash(&life, &minor), had.0);
+    life.audit_society().unwrap();
 }

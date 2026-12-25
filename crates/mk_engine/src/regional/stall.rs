@@ -25,6 +25,7 @@ use mk_island::DomainLevel;
 use serde::{Deserialize, Serialize};
 
 use super::economy::money::{Cents, Holder, CENTS_PER_DOLLAR};
+use super::embodiment::{CognitionProvider, MINIMUM_ADULT_CONSENT_AGE_YEARS};
 use super::industry::farm::{Crop, CROPS};
 use super::industry::food_processing::Product;
 use super::industry::food_timber_estate::{
@@ -299,8 +300,15 @@ impl IslandLife {
         self.stall_kg().min(cents as f64 / models.cents_per_kg)
     }
 
+    /// Whether `id` may go shopping and can pay for something. Minors do not
+    /// move money, and an external agent's is spent only when it chooses to
+    /// buy.
     pub(super) fn can_buy_food(&self, id: &str) -> bool {
-        self.can_afford_kg(id) >= SMALLEST_SALE_KG
+        self.humans.registry.get_human(id).is_some_and(|h| {
+            h.development.age_years >= MINIMUM_ADULT_CONSENT_AGE_YEARS
+                && (matches!(self.cognition_provider(id), CognitionProvider::Native)
+                    || h.economy_action.kind == crate::humans::ActionKind::Buy)
+        }) && self.can_afford_kg(id) >= SMALLEST_SALE_KG
     }
 
     /// The townspeople who can count on a meal in the town.
