@@ -850,6 +850,25 @@ mod tests {
     }
 
     #[test]
+    fn someone_dying_of_thirst_is_shown_to_be_and_someone_well_is_not() {
+        let (population, id) = founder();
+        let mut human = population.get(&id).unwrap().clone();
+        let shown = |human: &HumanBeing, label: &str| {
+            sections(human, &summarize(human), None)
+                .into_iter()
+                .flat_map(|s| s.fields)
+                .find(|f| f.label == label)
+                .unwrap_or_else(|| panic!("no {label}"))
+        };
+        assert_eq!(shown(&human, "In danger").value, "No");
+        assert_eq!(shown(&human, "Nearness to death").meter, Some(0.0));
+
+        human.needs.hydration = 0.01;
+        assert_eq!(shown(&human, "In danger").value, "Thirst");
+        assert!(shown(&human, "Nearness to death").meter.unwrap() > 0.5);
+    }
+
+    #[test]
     fn standout_emotions_are_the_ones_furthest_from_baseline() {
         let (population, id) = founder();
         let mut human = population.get(&id).unwrap().clone();

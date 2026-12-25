@@ -60,10 +60,13 @@ Reverence Veto (`governance`) protects them.
 **Tasks.** Someone in the middle of a timed task goes out for food and water
 and comes back to it, and the task stops while they are out.
 
-In a two-week run (seed 16, small test island) everyone lived, and the four
-clinic and school staff worked 72 hours between them, two thirds of it in the
-first two days; before, they worked 0.2. That is still far from the 320 hours
-of four full-time jobs.
+In a two-week run (seed 16, small test island) everyone lived and the four
+clinic and school staff worked 113 hours between them, 49 of those in the first
+two days; before, they worked 0.2. That is still far from the 320 hours of four
+full-time jobs: gathering and eating take most of the day. Three of the nine
+townspeople were at the starvation level of glycogen (0.15) at the end of some
+day, four times in all, and recovered. This is one run: seed 16 is the only one
+of 1 to 40 that makes a valid island at that size.
 
 Water still has the old shortcut: wet ground quenches whoever drinks there.
 Evidence: `island_work_and_food` (6 tests),
