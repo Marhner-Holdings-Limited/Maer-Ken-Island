@@ -34,6 +34,18 @@ replaced what they owed and what the trip itself burned. Foraging skill counts
 meals gathered, not trips: a day in the bush used to teach no more than a
 snack.
 
+**Bed and board.** Someone who sits down to eat finishes the meal
+(`IslandLife::at_table`) and does not fall asleep over it. Hunger wakes a
+sleeper who has had some rest (`too_hungry_to_sleep`; the two thirds of their
+glycogen gone is a choice). Going home for shelter or bed is a walk at walking
+pace: it used to burn that much energy while covering ground six times slower,
+so people starved one cell from their own larder. These last two are in the
+shared human code (`humans::step_on_with_decisions`).
+
+**The founders' week.** `WEEK_DIGEST` moved to
+`5db239f4f9b316aa2c35cc335c6b10032dfd32fd4af07915cc9b3e8699caa42f`.
+Everything else in the test passed first, with the same digest on two machines.
+
 **Feeling it.** `humans::dying` senses, from the real body, which of thirst,
 starvation, cold, heat and wounds is nearest to killing somebody and how near
 it is. It is zero in ordinary life. It drives their pain (which used to ignore
@@ -153,8 +165,7 @@ one seed gave different weeks on different Linux images. `mk_core::portable_math
 now supplies those functions at link time, from the `libm` crate pinned to an
 exact version. No call site or imported human code changed.
 
-The current WEEK_DIGEST is `ab1e328a26ef5e4c3cb23414ec842f95d9c12be8a39a4caa10f3ba58e75a5101`.
-It is the same with glibc's FMA and AVX2 paths on and off, which previously
+The WEEK_DIGEST of that change was `62ecd2b8…`. It was the same with glibc's FMA and AVX2 paths on and off, which previously
 gave two values. All printed week figures are unchanged and the year-weather
 test passed. The week took 175 s against 147 s before, run side by side.
 
@@ -455,7 +466,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`ab1e328a26ef5e4c3cb23414ec842f95d9c12be8a39a4caa10f3ba58e75a5101`) pins one simulated week. Any change to what the founders or their world do
+  (`5db239f4f9b316aa2c35cc335c6b10032dfd32fd4af07915cc9b3e8699caa42f`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move
