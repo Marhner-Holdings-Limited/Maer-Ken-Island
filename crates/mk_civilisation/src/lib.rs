@@ -382,3 +382,38 @@ pub use physical::{
 
 mod terrain_bridge;
 pub use terrain_bridge::{LocatedParcel, TerrainOverlay};
+
+#[cfg(test)]
+mod escrow_atomicity_tests {
+    use super::*;
+
+    #[test]
+    fn rejected_escrow_actions_preserve_world_and_journal() {
+        let mut world = World::new(1000, 100);
+        world.admit("owner_a", "a").unwrap();
+        world.admit("owner_b", "b").unwrap();
+        world.post_job("a", "job", 40).unwrap();
+        let before = serde_json::to_vec(&world).unwrap();
+        let journal = serde_json::to_vec(world.journal()).unwrap();
+        assert_eq!(world.settle_job("a", "job"), Err(Error::State));
+        assert_eq!(world.claim_job("a", "job"), Err(Error::Forbidden));
+        assert_eq!(world.post_job("a", "job", 40), Err(Error::Duplicate));
+        assert_eq!(serde_json::to_vec(&world).unwrap(), before);
+        assert_eq!(serde_json::to_vec(world.journal()).unwrap(), journal);
+        world.claim_job("b", "job").unwrap();
+        let before = serde_json::to_vec(&world).unwrap();
+        let journal = serde_json::to_vec(world.journal()).unwrap();
+        assert_eq!(world.settle_job("b", "job"), Err(Error::Forbidden));
+        assert_eq!(serde_json::to_vec(&world).unwrap(), before);
+        assert_eq!(serde_json::to_vec(world.journal()).unwrap(), journal);
+        world.settle_job("a", "job").unwrap();
+        assert_eq!(world.balance("a"), Some(60));
+        assert_eq!(world.balance("b"), Some(140));
+        assert!(world.conserved());
+        let before = serde_json::to_vec(&world).unwrap();
+        let journal = serde_json::to_vec(world.journal()).unwrap();
+        assert_eq!(world.settle_job("a", "job"), Err(Error::State));
+        assert_eq!(serde_json::to_vec(&world).unwrap(), before);
+        assert_eq!(serde_json::to_vec(world.journal()).unwrap(), journal);
+    }
+}
