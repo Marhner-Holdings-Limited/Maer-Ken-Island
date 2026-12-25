@@ -388,6 +388,7 @@ pub fn step_lifecycle(
     // The body clock and sleep pressure run first: whether this human is
     // asleep this step decides what light reaches their eyes and whether
     // their sleep pressure builds or dissipates.
+    let was_awake = !human.circadian.asleep;
     human.needs.fatigue = human.circadian.step(
         super::circadian::Light {
             daylight_fraction: observation.daylight_fraction,
@@ -400,6 +401,12 @@ pub fn step_lifecycle(
         human.needs.sleep_pressure_rate_factor(),
         observation.shelter_quality,
     );
+    if human.circadian.asleep
+        && observation.meals_are_counted
+        && too_hungry_to_sleep(was_awake, observation.at_a_meal, &human.needs)
+    {
+        human.circadian.asleep = false;
+    }
     human.needs = human.needs.step(
         observation,
         human.physical_capacity.effectiveness,
@@ -629,6 +636,32 @@ pub fn meals_for(action: ActionKind, dt_hours: f64) -> super::needs::Meals {
         Meals::Eating
     } else {
         Meals::NotEating
+    }
+}
+
+/// Hunger that keeps someone awake, or wakes them: two thirds of their
+/// glycogen is gone. A choice, not a measurement.
+const HUNGER_KEEPS_AWAKE: f64 = 2.0 / 3.0;
+
+/// Whether food comes before sleep. Nobody nods off over their plate, short
+/// of sleep they cannot resist. Hunger wakes a sleeper who has had some rest
+/// and keeps them up until they are properly tired again, so the starving
+/// sleep in short stretches.
+fn too_hungry_to_sleep(
+    was_awake: bool,
+    at_a_meal: bool,
+    needs: &super::needs::NeedsSnapshot,
+) -> bool {
+    use super::circadian::{
+        DAY_MEAN_SLEEP_PRESSURE, INVOLUNTARY_SLEEP_PRESSURE, NORMAL_WAKING_SLEEP_PRESSURE,
+    };
+    let hungry = needs.hunger >= HUNGER_KEEPS_AWAKE;
+    let pressure = needs.fatigue;
+    if was_awake {
+        (at_a_meal && pressure < INVOLUNTARY_SLEEP_PRESSURE)
+            || (hungry && pressure < NORMAL_WAKING_SLEEP_PRESSURE)
+    } else {
+        hungry && pressure < DAY_MEAN_SLEEP_PRESSURE
     }
 }
 
@@ -2321,5 +2354,25 @@ mod tests {
             "{infant} of {} infant",
             causes.len()
         );
+    }
+
+    #[test]
+    fn hunger_and_a_meal_come_before_sleep_but_not_before_exhaustion() {
+        let needs = |hunger: f64, fatigue: f64| {
+            let mut n = HumanBeing::new("sleeper".to_string(), BiologicalSex::Female).needs;
+            n.hunger = hunger;
+            n.fatigue = fatigue;
+            n
+        };
+        let up = |was_awake, at_a_meal, hunger, fatigue| {
+            too_hungry_to_sleep(was_awake, at_a_meal, &needs(hunger, fatigue))
+        };
+        // Fed people sleep as their clocks say.
+        assert!(!up(true, false, 0.3, 0.6) && !up(false, false, 0.3, 0.1));
+        // A meal is finished, until sleep cannot be resisted.
+        assert!(up(true, true, 0.3, 0.8) && !up(true, true, 0.3, 0.95));
+        // Hunger wakes the rested, not the exhausted.
+        assert!(up(false, false, 0.8, 0.2) && !up(false, false, 0.8, 0.5));
+        assert!(up(true, false, 0.8, 0.5) && !up(true, false, 0.8, 0.7));
     }
 }

@@ -379,7 +379,10 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
             // Out gathering, they are eating only while they stop to eat:
             // the walk and the picking are work.
             let eating = w.foraging.get(id).map_or_else(
-                || mk_engine::humans::lifecycle::is_eating(h.economy_action.kind),
+                || {
+                    w.at_table.contains(id)
+                        || mk_engine::humans::lifecycle::is_eating(h.economy_action.kind)
+                },
                 |trip| trip.eating,
             );
             meals.0 += u32::from(eating);

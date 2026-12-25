@@ -97,5 +97,6 @@ pub fn build_observation(f: &ObservationFacts) -> AgentWorldObservation {
         wage_need: 0.0,
         way_to_work: None,
         meals_are_counted: false,
+        at_a_meal: false,
     }
 }

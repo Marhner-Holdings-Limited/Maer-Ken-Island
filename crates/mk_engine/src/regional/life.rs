@@ -16,7 +16,7 @@
 //! in those stocks, or the step fails.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -408,6 +408,9 @@ pub struct IslandLifeSnapshot {
     pub wood_burner: Option<WoodBurner>,
     #[serde(default)]
     pub foraging: BTreeMap<String, ForageTrip>,
+    /// Who has sat down at home to a meal they have not finished.
+    #[serde(default)]
+    pub at_table: BTreeSet<String>,
     #[serde(default)]
     pub industry: Option<IndustryChain>,
     /// The town's medium cell (Task 8); none on an island without one yet.
@@ -597,6 +600,7 @@ pub struct IslandLife {
     pub wood_burner: Option<WoodBurner>,
     /// Who is out gathering their next meal (realism programme R3).
     pub foraging: BTreeMap<String, ForageTrip>,
+    pub at_table: BTreeSet<String>,
     /// The oil fields and the refinery, run as one plant (Phase 4b Task 4,
     /// D58), and the models they run on (read from the reference packs, so
     /// not saved).
@@ -959,6 +963,7 @@ impl IslandLife {
             social_lifecycle: super::social_lifecycle::SocialLifecycleState::default(),
             wood_burner: None,
             foraging: BTreeMap::new(),
+            at_table: BTreeSet::new(),
             industry: None,
             town_cell: None,
             townsfolk: Default::default(),
@@ -1091,6 +1096,7 @@ impl IslandLife {
             social_lifecycle: self.social_lifecycle.clone(),
             wood_burner: self.wood_burner.clone(),
             foraging: self.foraging.clone(),
+            at_table: self.at_table.clone(),
             industry: self.industry.clone(),
             town_cell: self.town_cell,
             townsfolk: self.townsfolk.clone(),
@@ -1319,6 +1325,7 @@ impl IslandLife {
             social_lifecycle: snapshot.social_lifecycle,
             wood_burner: snapshot.wood_burner,
             foraging: snapshot.foraging,
+            at_table: snapshot.at_table,
             industry: snapshot.industry,
             town_cell: snapshot.town_cell,
             townsfolk: snapshot.townsfolk,
@@ -2720,7 +2727,12 @@ impl IslandLife {
             .iter()
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
             .filter(|h| !self.foraging.contains_key(h.agent_id()))
-            .filter(|h| crate::humans::lifecycle::is_eating(h.economy_action.kind))
+            .filter(|h| {
+                crate::humans::lifecycle::is_eating(h.economy_action.kind)
+                    || (self.at_table.contains(h.agent_id())
+                        && !h.circadian.asleep
+                        && !self.water_trips.contains_key(h.agent_id()))
+            })
             .filter_map(|h| {
                 let owed = self.respired_since_meal.get(h.agent_id()).copied()?;
                 (owed > 0.0).then(|| (h.agent_id().to_string(), owed))
@@ -2750,6 +2762,12 @@ impl IslandLife {
             let stands = self.standing_cell(id, rows, cols);
             let mut owed_kgc = *owed_kgc;
             let at_home = self.is_at_home(id, stands);
+            let chose_to_eat = self
+                .humans
+                .registry
+                .get_human(id)
+                .is_some_and(|h| crate::humans::lifecycle::is_eating(h.economy_action.kind));
+            let was_at_table = self.at_table.remove(id);
             if at_home && self.materials.stock_kg(Material::PlantFood) > 0.0 {
                 // A meal takes the time a meal takes.
                 let kg = owed_kgc.min(self.eats_kgc(id, dt_s)?) / carbon_per_kg;
@@ -2770,6 +2788,11 @@ impl IslandLife {
                     owed_kgc = 0.0;
                 }
                 self.respired_since_meal.insert(id.clone(), owed_kgc);
+                // Whoever sits down to a meal finishes it, whatever else
+                // crosses their mind meanwhile.
+                if owed_kgc > 0.0 {
+                    self.at_table.insert(id.clone());
+                }
                 let left_kgc = self.materials.stock_kg(Material::PlantFood) * carbon_per_kg;
                 if owed_kgc > 0.0
                     || left_kgc >= STORE_LOW_DAYS * self.household_day_kgc(rows, cols)?
@@ -2777,6 +2800,9 @@ impl IslandLife {
                 {
                     continue;
                 }
+            } else if was_at_table && !chose_to_eat {
+                // They got up, or the food ran out.
+                continue;
             }
             let hungry = self
                 .humans
@@ -5408,12 +5434,21 @@ impl IslandLife {
                 let energy = self.energy.clone();
                 at_tasks = self.at_tasks();
                 let jobs = self.open_jobs();
+                let at_a_meal: BTreeSet<String> = self
+                    .foraging
+                    .iter()
+                    .filter(|(_, trip)| trip.eating)
+                    .map(|(id, _)| id)
+                    .chain(&self.at_table)
+                    .cloned()
+                    .collect();
                 let ctx = RegionalHumanContext {
                     jobs: &jobs,
                     counted_food: Some(super::humans::CountedFood {
                         pantry: (self.materials.stock_kg(Material::PlantFood) > 0.0)
                             .then_some(self.placed.location),
                         townsfolk: &self.townsfolk,
+                        at_a_meal: &at_a_meal,
                     }),
                     computer_bridge: self.computer_bridge.as_ref().map(|h| h.as_bridge()),
                     property: &self.placed.property,
@@ -5651,6 +5686,7 @@ impl IslandLife {
         h.update(canonical(&self.wood_burner).as_bytes());
         h.update(canonical(&self.water_trips).as_bytes());
         h.update(canonical(&self.foraging).as_bytes());
+        h.update(canonical(&self.at_table).as_bytes());
         h.update(canonical(&self.industry).as_bytes());
         h.update(canonical(&self.money).as_bytes());
         h.update(canonical(&self.town_cell).as_bytes());

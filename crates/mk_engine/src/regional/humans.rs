@@ -117,6 +117,8 @@ pub struct CountedFood<'a> {
     pub pantry: Option<(usize, usize)>,
     /// Those whose pantry it is not.
     pub townsfolk: &'a std::collections::BTreeSet<String>,
+    /// Those in the middle of a meal.
+    pub at_a_meal: &'a std::collections::BTreeSet<String>,
 }
 
 impl CountedFood<'_> {
@@ -447,6 +449,7 @@ pub fn observe(
         .map(|w| (w.0 as i32, w.1 as i32));
     if let Some(food) = &ctx.counted_food {
         observation.meals_are_counted = true;
+        observation.at_a_meal = food.at_a_meal.contains(agent_id);
         observation.caloric_access = food.access(ctx.ecology, agent_id, (r, c), abundance);
     }
     observation
