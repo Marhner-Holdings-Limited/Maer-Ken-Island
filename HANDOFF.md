@@ -1,5 +1,51 @@
 # Handoff
 
+## Wages can buy food — 2026-12-25
+
+A new town has a one-hectare potato garden and a stall beside it
+(`regional/stall.rs`), run by the founders' Gem Estate Farm with one grower.
+
+**Growing.** The stall opens empty. The crop comes only from the grower's
+worked hours, at the yield and labour of people who farm by hand, less the
+seed kept back, and it leaves the living biomass of the town's cell. The grower
+is paid for garden work there is to do, not for standing in it.
+
+**Buying.** Hungry people see the stall as food if they can pay. They choose
+the quicker of shopping and gathering. Shopping takes 42 minutes, the money
+goes from the shopper to the farm, and the potatoes go home with the shopper.
+Anyone living in the same household eats them. The founders shop there too.
+Nobody minds the stall: it has an honesty box, and nobody steals.
+
+**Whose food is whose.** All plant food is still one stock in the ledger. The
+farm's and each buyer's share is recorded in `SocietyState::holdings`, and the
+founders' pantry is what nobody holds. The founders used to be able to eat food
+that belonged to somebody else.
+
+**Not everyone gets paid yet.** The clinic and the school still earn nothing,
+so unless the owner approves founders' money (`FundEnterprise`) their staff get
+payslips and no wages, and only the grower can shop. Three weeks of the test
+town (seed 16, one run each), nobody dying in either:
+
+| | Clinic and school unfunded | Funded with $20,000 each |
+|---|---|---|
+| Households with a wage that bought food | 1 of 5 | 5 of 5 |
+| Potatoes grown | 241 kg | 217 kg |
+| Stall sales | $219 | $511 |
+
+Sales include the founders'. `Buy` is still not something a native mind
+chooses by name: people shop because they are hungry. An external agent's money
+is spent only when the agent chooses `Buy`. Nobody under 18 shops.
+
+Towns founded before this have no garden and load unchanged. Choices, not
+measurements: one hectare, three days' shopping, an hour's work before the
+grower goes in. See D69 for what is simplified.
+
+`WEEK_DIGEST` moved to
+`4cfe562f28ddf93b8dc43d620b7e62193b589e3e5cf91a308ace6748cc303c70`;
+everything else in the week passed first.
+
+Evidence: `island_stall` (5 tests), `island_work_and_food`, `minor_protection`.
+
 ## Nobody is paid without working, and nobody is fed without food — 2026-12-24
 
 **Work.** `ActionKind::Work` was never in the list a human mind chooses from,
@@ -469,7 +515,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`5db239f4f9b316aa2c35cc335c6b10032dfd32fd4af07915cc9b3e8699caa42f`) pins one simulated week. Any change to what the founders or their world do
+  (`4cfe562f28ddf93b8dc43d620b7e62193b589e3e5cf91a308ace6748cc303c70`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

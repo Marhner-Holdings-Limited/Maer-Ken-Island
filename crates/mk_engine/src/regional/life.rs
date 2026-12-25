@@ -156,7 +156,7 @@ fn father_of(human: &crate::humans::HumanBeing) -> Option<String> {
         .filter(|f| !f.is_empty())
 }
 
-fn mother_of(human: &crate::humans::HumanBeing) -> Option<String> {
+pub(super) fn mother_of(human: &crate::humans::HumanBeing) -> Option<String> {
     human
         .profile
         .canonical_schema
@@ -282,6 +282,10 @@ pub struct ForageTrip {
     /// They have stopped picking to eat.
     #[serde(default)]
     pub eating: bool,
+    /// They are going to the stall for `load_kg` of food, not gathering
+    /// (`regional::stall`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub buying: bool,
 }
 
 /// A tree a founder is felling: which, and the seconds of work put in.
@@ -424,6 +428,10 @@ pub struct IslandLifeSnapshot {
     /// Opt-in food and timber enterprise chain (Task 7b).
     #[serde(default)]
     pub food_timber: Option<super::industry::food_timber_estate::FoodTimberEstate>,
+    /// The potato garden behind the town's stall; none on an island whose
+    /// town was founded before it had one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stall: Option<super::stall::Stall>,
     /// Opt-in mass-based personal inventories per human (R2).
     #[serde(default)]
     pub inventories: BTreeMap<String, super::inventory::PersonalInventory>,
@@ -617,6 +625,10 @@ pub struct IslandLife {
     pub food_timber: Option<super::industry::food_timber_estate::FoodTimberEstate>,
     /// Cached reference models for `food_timber`.
     enterprise_models: Option<super::industry::food_timber_estate::EnterpriseModels>,
+    /// The potato garden behind the town's stall.
+    pub stall: Option<super::stall::Stall>,
+    /// Its reference models and prices (read from the packs, not saved).
+    pub(super) stall_models: Option<super::stall::StallModels>,
     /// Opt-in mass-based personal inventories per human (R2).
     pub inventories: BTreeMap<String, super::inventory::PersonalInventory>,
     /// Opt-in wetback hot-water cylinder (R4).
@@ -970,6 +982,8 @@ impl IslandLife {
             chain_models: None,
             money: None,
             food_timber: None,
+            stall: None,
+            stall_models: None,
             enterprise_models: None,
             inventories: BTreeMap::new(),
             hot_water: None,
@@ -1102,6 +1116,7 @@ impl IslandLife {
             townsfolk: self.townsfolk.clone(),
             money: self.money.clone(),
             food_timber: self.food_timber.clone(),
+            stall: self.stall.clone(),
             inventories: self.inventories.clone(),
             hot_water: self.hot_water.clone(),
             soil_nutrients: self.soil_nutrients.clone(),
@@ -1332,6 +1347,8 @@ impl IslandLife {
             chain_models: None,
             money: snapshot.money,
             food_timber: snapshot.food_timber,
+            stall: snapshot.stall,
+            stall_models: None,
             enterprise_models: None,
             inventories: snapshot.inventories,
             hot_water: snapshot.hot_water,
@@ -1374,6 +1391,7 @@ impl IslandLife {
             // Saved before the island had soil carbon.
             life.install_soil()?;
         }
+        life.load_stall_models()?;
         if life.food_timber.is_some() {
             let models = super::industry::food_timber_estate::EnterpriseModels::from_reference(
                 life.labour.library(),
@@ -2729,6 +2747,7 @@ impl IslandLife {
             .filter(|h| !self.foraging.contains_key(h.agent_id()))
             .filter(|h| {
                 crate::humans::lifecycle::is_eating(h.economy_action.kind)
+                    || h.economy_action.kind == crate::humans::ActionKind::Buy
                     || (self.at_table.contains(h.agent_id())
                         && !h.circadian.asleep
                         && !self.water_trips.contains_key(h.agent_id()))
@@ -2767,11 +2786,34 @@ impl IslandLife {
                 .registry
                 .get_human(id)
                 .is_some_and(|h| crate::humans::lifecycle::is_eating(h.economy_action.kind));
+            // An external agent's person can go shopping without being asked
+            // whether they are hungry.
+            let shopping_only = self
+                .humans
+                .registry
+                .get_human(id)
+                .is_some_and(|h| h.economy_action.kind == crate::humans::ActionKind::Buy);
             let was_at_table = self.at_table.remove(id);
-            if at_home && self.materials.stock_kg(Material::PlantFood) > 0.0 {
+            // The townspeople's own larders are at their homes in the town.
+            let townsperson = self.townsfolk.contains(id);
+            let in_town = townsperson && self.town_cell == Some(stands);
+            let larder = if townsperson {
+                self.larder_for(id)
+            } else {
+                None
+            };
+            let store_kg = match &larder {
+                _ if at_home => self.pantry_kg(),
+                Some(owner) if in_town => self
+                    .society
+                    .holding(owner, Material::PlantFood)
+                    .min(self.materials.stock_kg(Material::PlantFood)),
+                _ => 0.0,
+            };
+            if store_kg > 0.0 && !shopping_only {
                 // A meal takes the time a meal takes.
                 let kg = owed_kgc.min(self.eats_kgc(id, dt_s)?) / carbon_per_kg;
-                let kg = kg.min(self.materials.stock_kg(Material::PlantFood));
+                let kg = kg.min(store_kg);
                 let mut eaten = 0.0;
                 self.audited(|life, ledger| {
                     if life
@@ -2782,6 +2824,11 @@ impl IslandLife {
                         eaten = kg;
                     }
                 })?;
+                if let Some(owner) = &larder {
+                    self.society
+                        .debit_holding(owner, Material::PlantFood, eaten)
+                        .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
+                }
                 self.feed_body(id, eaten * carbon_per_kg, owed_kgc);
                 owed_kgc = (owed_kgc - eaten * carbon_per_kg).max(0.0);
                 if owed_kgc <= FOOD_NEED_ROUNDING_EPSILON_KGC {
@@ -2793,14 +2840,15 @@ impl IslandLife {
                 if owed_kgc > 0.0 {
                     self.at_table.insert(id.clone());
                 }
-                let left_kgc = self.materials.stock_kg(Material::PlantFood) * carbon_per_kg;
-                if owed_kgc > 0.0
+                let left_kgc = self.pantry_kg() * carbon_per_kg;
+                if in_town
+                    || owed_kgc > 0.0
                     || left_kgc >= STORE_LOW_DAYS * self.household_day_kgc(rows, cols)?
                     || self.actions.has_active(id)
                 {
                     continue;
                 }
-            } else if was_at_table && !chose_to_eat {
+            } else if was_at_table && !chose_to_eat && !shopping_only {
                 // They got up, or the food ran out.
                 continue;
             }
@@ -2817,15 +2865,46 @@ impl IslandLife {
             let home = self.placed.location;
             if !at_home
                 && self.is_at_home(id, home)
-                && self.materials.stock_kg(Material::PlantFood) > 0.0
+                && self.pantry_kg() > 0.0
                 && !self.actions.has_active(id)
                 && self.within_a_days_walk(stands, home)
             {
                 self.plan_forage(id, stands, home, 0.0)?;
                 continue;
             }
+            // So does someone from the town with food there, or the money for
+            // it.
+            let can_buy = self.can_buy_food(id);
+            if let Some(town) = self.town_cell.filter(|town| {
+                townsperson
+                    && !in_town
+                    && (larder.is_some() || can_buy)
+                    && !self.actions.has_active(id)
+                    && self.within_a_days_walk(stands, *town)
+            }) {
+                self.plan_forage(id, stands, town, 0.0)?;
+                continue;
+            }
+            // Where there is a choice, they take the quicker way to a meal.
+            let shop = if can_buy && (in_town || at_home) && !self.actions.has_active(id) {
+                self.shopping_trip(id, stands)?
+            } else {
+                None
+            };
+            let trip_s = |t: &ForageTrip| t.out_s + t.forage_s + t.back_s;
+            if shopping_only {
+                if let Some(shop) = shop {
+                    self.foraging.insert(id.clone(), shop);
+                }
+                continue;
+            }
             let Some(cell) = self.nearest_food(stands, rows, cols) else {
-                self.shortfalls.food += 1;
+                match shop {
+                    Some(shop) => {
+                        self.foraging.insert(id.clone(), shop);
+                    }
+                    None => self.shortfalls.food += 1,
+                }
                 continue;
             };
             let wanted = if !at_home {
@@ -2837,6 +2916,11 @@ impl IslandLife {
                 self.household_owed_kgc(rows, cols) + self.household_day_kgc(rows, cols)?
             };
             self.plan_forage(id, stands, cell, wanted)?;
+            if let (Some(shop), Some(gather)) = (shop, self.foraging.get(id)) {
+                if trip_s(&shop) < trip_s(gather) {
+                    self.foraging.insert(id.clone(), shop);
+                }
+            }
         }
         if drinkers.is_empty() {
             return Ok(());
@@ -2973,7 +3057,7 @@ impl IslandLife {
 
     /// Whether someone on foot can go from `a` to `b` and back in a day, or
     /// it is the next cell.
-    fn within_a_days_walk(&self, a: (usize, usize), b: (usize, usize)) -> bool {
+    pub(super) fn within_a_days_walk(&self, a: (usize, usize), b: (usize, usize)) -> bool {
         let (rows, cols) = (a.0.abs_diff(b.0), a.1.abs_diff(b.1));
         rows.max(cols) <= FORAGE_RADIUS_CELLS
             || (rows as f64).hypot(cols as f64) <= self.half_a_days_walk_cells()
@@ -3002,7 +3086,7 @@ impl IslandLife {
                     || self
                         .foraging
                         .get(h.agent_id())
-                        .is_some_and(|trip| trip.from_home)
+                        .is_some_and(|trip| trip.from_home || trip.buying)
             })
             .map(|h| {
                 let id = h.agent_id().to_string();
@@ -3116,7 +3200,7 @@ impl IslandLife {
 
     /// Plant carbon `id` burns in a quiet day (kg C): awake at home around
     /// the clock, which stands in for a day's sleep and a day's work.
-    fn quiet_day_kgc(&self, id: &str) -> Result<f64, IslandLifeError> {
+    pub(super) fn quiet_day_kgc(&self, id: &str) -> Result<f64, IslandLifeError> {
         let Some(human) = self.humans.registry.get_human(id) else {
             return Ok(0.0);
         };
@@ -3282,6 +3366,7 @@ impl IslandLife {
                 load_kg,
                 eaten_kgc: 0.0,
                 eating: false,
+                buying: false,
             },
         );
         Ok(())
@@ -3333,7 +3418,7 @@ impl IslandLife {
             let carried_on_return = return_end > return_start
                 && trip.worked_s < return_end
                 && trip.worked_s + dt_s > return_start;
-            let met = if picking {
+            let met = if picking && !trip.buying {
                 foraging_met
             } else if carried_on_return && trip.load_kg > 0.0 {
                 self.labour
@@ -3347,7 +3432,7 @@ impl IslandLife {
             let carried_kg = if carried_on_return { trip.load_kg } else { 0.0 };
             let trip = self.foraging.get_mut(&id).expect("listed");
             trip.worked_s += dt_s;
-            if picking && (hungry || trip.eating) {
+            if picking && !trip.buying && (hungry || trip.eating) {
                 let share = ((trip.worked_s - trip.out_s) / trip.forage_s).min(1.0);
                 hungry_pickers.push((id.clone(), trip.kgc * share - trip.eaten_kgc));
             }
@@ -3371,6 +3456,10 @@ impl IslandLife {
         }
         for (id, picked_kgc) in hungry_pickers {
             self.eat_while_picking(&id, picked_kgc, dt_s)?;
+        }
+        let (shopped, fed): (Vec<_>, Vec<_>) = fed.into_iter().partition(|(_, t)| t.buying);
+        for (id, trip) in shopped {
+            self.buy_food(&id, trip.load_kg)?;
         }
         if fed.is_empty() {
             return Ok(());
@@ -3752,7 +3841,7 @@ impl IslandLife {
 
     /// Where a walk from `stands` starts (island metres): the house, for
     /// someone at home; otherwise the cell's centre.
-    fn place_m(&self, stands: (usize, usize)) -> (f64, f64) {
+    pub(super) fn place_m(&self, stands: (usize, usize)) -> (f64, f64) {
         let house = self
             .placed
             .layout
@@ -4003,7 +4092,8 @@ impl IslandLife {
         let missing = |e: String| IslandLifeError::Labour(LabourError::MissingReference(e));
         let library = self.labour.library();
         let founded =
-            town::found_from_reference(library, &[], &self.scenario.seed).map_err(missing)?;
+            town::found_from_reference(library, &super::stall::openings(), &self.scenario.seed)
+                .map_err(missing)?;
         let pay = PayReference::from_reference(library).map_err(|e| missing(format!("{e:?}")))?;
         let newcomers: Vec<Newcomer> = founded
             .people
@@ -4050,7 +4140,7 @@ impl IslandLife {
             _ => None,
         };
         let money = self.money.as_mut().expect("checked above");
-        for name in [town::HEALTH, town::SCHOOL] {
+        for name in [town::HEALTH, town::SCHOOL, town::ESTATE_FARM] {
             money
                 .enterprises
                 .push(Enterprise::new(name, founders_shares()));
@@ -4061,6 +4151,11 @@ impl IslandLife {
             };
             let rate = industry(enterprise)
                 .and_then(|i| pay.industry_rate(i))
+                .or_else(|| {
+                    (enterprise == town::ESTATE_FARM)
+                        .then(|| pay.occupation_rate("Labourers"))
+                        .flatten()
+                })
                 .ok_or_else(|| missing(format!("no wage for {enterprise}")))?;
             money
                 .enterprises
@@ -4071,7 +4166,7 @@ impl IslandLife {
                 .map_err(|e| missing(format!("{e:?}")))?;
         }
         self.town_cell = Some(cell);
-        Ok(())
+        self.open_stall()
     }
 
     /// Who has a job in the town they could go and work at now: grown, not
@@ -4083,7 +4178,9 @@ impl IslandLife {
         let mut jobs = BTreeMap::new();
         for staff in money.enterprises.iter().flat_map(|e| &e.staff) {
             let id = &staff.person;
+            // There is only so much to do in a garden.
             if staff.hours_unpaid >= super::society::FORTNIGHT_HOURS
+                || self.garden_is_tended(id)
                 || !self.townsfolk.contains(id)
                 || self.is_on_an_errand(id)
                 || !self.humans.registry.get_human(id).is_some_and(|h| {
@@ -4162,11 +4259,19 @@ impl IslandLife {
         for id in at_work {
             for enterprise in &mut money.enterprises {
                 if enterprise.staff.iter().any(|s| s.person == id) {
-                    enterprise
-                        .record_hours(&pay, &id, dt_s / 3_600.0)
-                        .map_err(|e| {
-                            IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
-                        })?;
+                    let mut hours = dt_s / 3_600.0;
+                    if let (town::ESTATE_FARM, Some(stall), Some(models)) = (
+                        enterprise.name.as_str(),
+                        self.stall.as_mut(),
+                        self.stall_models.as_ref(),
+                    ) {
+                        // Paid for the garden's work, not for standing in it.
+                        hours = hours.min(stall.garden.hours_due(&models.garden));
+                        stall.garden.record_work(hours);
+                    }
+                    enterprise.record_hours(&pay, &id, hours).map_err(|e| {
+                        IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
+                    })?;
                 }
             }
         }
@@ -4554,22 +4659,7 @@ impl IslandLife {
             }
         }
         if self.food_timber.is_some() && self.enterprise_models.is_some() {
-            let soil_modifier = self
-                .soil_nutrients
-                .as_ref()
-                .and_then(|nutrients| {
-                    let cols = self.domain.cols(DomainLevel::Medium);
-                    let cell = self.placed.location.0 * cols + self.placed.location.1;
-                    self.ecology
-                        .soil
-                        .as_ref()
-                        .filter(|soil| {
-                            cell < soil.pools.len()
-                                && nutrients.reference_soc_kgc_m2.len() == soil.pools.len()
-                        })
-                        .map(|soil| nutrients.npp_nutrient_modifier(soil, cell))
-                })
-                .unwrap_or(1.0);
+            let soil_modifier = self.soil_growth_modifier(self.placed.location);
             let cell_area_m2 = self.domain.cell_area_m2(DomainLevel::Medium);
             let mut step_result: Result<(), IslandLifeError> = Ok(());
             self.audited(|life, ledger| {
@@ -5449,11 +5539,13 @@ impl IslandLife {
                     .chain(&self.at_table)
                     .cloned()
                     .collect();
+                let provided = self.provided_for();
                 let ctx = RegionalHumanContext {
                     jobs: &jobs,
                     counted_food: Some(super::humans::CountedFood {
-                        pantry: (self.materials.stock_kg(Material::PlantFood) > 0.0)
-                            .then_some(self.placed.location),
+                        pantry: (self.pantry_kg() > 0.0).then_some(self.placed.location),
+                        town: self.town_cell,
+                        provided: &provided,
                         townsfolk: &self.townsfolk,
                         at_a_meal: &at_a_meal,
                     }),
@@ -5581,6 +5673,7 @@ impl IslandLife {
             self.close_physique_days();
             self.industry_step(human_s as f64)?;
             self.town_work(human_s as f64)?;
+            self.garden_step(human_s)?;
             self.economy_step()?;
             self.meals(human_s as f64)?;
             self.water_trips_step(human_s as f64)?;
@@ -5700,6 +5793,9 @@ impl IslandLife {
         h.update(canonical(&self.money).as_bytes());
         h.update(canonical(&self.town_cell).as_bytes());
         h.update(canonical(&self.townsfolk).as_bytes());
+        if let Some(stall) = &self.stall {
+            h.update(canonical(stall).as_bytes());
+        }
         if let Some(food_timber) = &self.food_timber {
             h.update(canonical(food_timber).as_bytes());
         }

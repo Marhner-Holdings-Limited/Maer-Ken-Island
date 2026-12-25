@@ -253,7 +253,14 @@ const DAY: u64 = 86_400;
 /// Gem-D body carbon 12.9/13.0 kg, 91 minutes a day eating, asleep at home
 /// 53/54 h; Gem-K 10.4/10.4 kg, 75 minutes, 52/52 h; glycogen never below
 /// 0.33 for either; NPP 471 g C/m2/yr; and the year-weather test passed.
-const WEEK_DIGEST: &str = "5db239f4f9b316aa2c35cc335c6b10032dfd32fd4af07915cc9b3e8699caa42f";
+///
+/// Re-pinned again on 2026-12-25 when new towns got a potato garden, its
+/// grower and a stall the founders can shop at too. The rest of the test
+/// passed first: 65,525 ledger audits (167 hourly water audits), 0 food and
+/// water shortfalls, Gem-D body carbon 12.9/13.0 kg, 89 minutes a day eating,
+/// asleep at home 52/52 h; Gem-K 10.4/10.4 kg, 74 minutes, 53/54 h; glycogen
+/// never below 0.30 for either; NPP 471 g C/m2/yr.
+const WEEK_DIGEST: &str = "4cfe562f28ddf93b8dc43d620b7e62193b589e3e5cf91a308ace6748cc303c70";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

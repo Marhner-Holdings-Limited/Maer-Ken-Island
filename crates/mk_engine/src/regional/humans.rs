@@ -117,13 +117,18 @@ pub struct CountedFood<'a> {
     pub pantry: Option<(usize, usize)>,
     /// Those whose pantry it is not.
     pub townsfolk: &'a std::collections::BTreeSet<String>,
+    /// The town's cell, and those with food in their household's larder
+    /// there or the money for what its stall has.
+    pub town: Option<(usize, usize)>,
+    pub provided: &'a std::collections::BTreeSet<String>,
     /// Those in the middle of a meal.
     pub at_a_meal: &'a std::collections::BTreeSet<String>,
 }
 
 impl CountedFood<'_> {
     /// How easily `agent_id` gets food at `cell`, whose greenery alone would
-    /// give `abundance`: plenty at their own pantry, and none where nothing
+    /// give `abundance`: plenty at their own pantry or larder, or where they
+    /// can buy it, and none where nothing
     /// that can be eaten is left, however green it is.
     fn access(
         &self,
@@ -135,7 +140,10 @@ impl CountedFood<'_> {
         let in_house = self.pantry.is_some_and(|(row, col)| {
             (row..=row + 1).contains(&cell.0) && (col..=col + 1).contains(&cell.1)
         });
-        if in_house && !self.townsfolk.contains(agent_id) {
+        let townsperson = self.townsfolk.contains(agent_id);
+        if (in_house && !townsperson)
+            || (townsperson && self.town == Some(cell) && self.provided.contains(agent_id))
+        {
             1.0
         } else if ecology.edible_kgc_m2(cell) > 0.0 {
             abundance.clamp(0.0, 1.0)

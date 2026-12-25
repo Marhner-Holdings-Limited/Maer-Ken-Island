@@ -10,6 +10,7 @@
 - **Release, Slow, Render, Benchmark & Audit Verification (2026-12-03, `48c1798` + `WEEK_DIGEST` re-pin):**
   - `--release` `slow_a_year_of_island_weather_matches_the_reference_packs`: **1/1 passed** (`62.78s`).
   - `--release` `slow_a_week_on_the_island_matches_the_reference_packs`: **1/1 passed** (`92.70s`), owner-approved re-pin to `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5` (`28,563` audits, `0` shortfalls, `108` economy events, `200,000` trees, `471 g C/m²/yr`).
+  - Re-pinned 2026-12-25 to `4cfe562f28ddf93b8dc43d620b7e62193b589e3e5cf91a308ace6748cc303c70`: new towns grow potatoes and sell them, and the founders shop there too.
   - Re-pinned 2026-12-25 to `5db239f4f9b316aa2c35cc335c6b10032dfd32fd4af07915cc9b3e8699caa42f`: the founders live on food they gather and eat, and walk home to bed.
   - Re-pinned 2026-12-23 to `ab1e328a26ef5e4c3cb23414ec842f95d9c12be8a39a4caa10f3ba58e75a5101`: paydays are scheduled from the start.
   - Re-pinned 2026-12-22 (owner-approved) to `62ecd2b8…`: the engine now carries its own maths functions, so the digest no longer depends on the system. Every figure the week prints is unchanged.

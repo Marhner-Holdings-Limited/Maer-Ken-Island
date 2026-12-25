@@ -19,6 +19,16 @@
       "key": "mbie_weekly_fuel_2026_10",
       "citation": "Ministry of Business, Innovation and Employment (2026). Weekly fuel price monitoring, adjusted retail prices, week of 16 October 2026, via Figure.NZ, Weekly adjusted retail fuel prices in New Zealand, figure.nz/chart/lSYJzICrinllOY7p, retrieved 2026-10-22.",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "statsnz_food_prices_2026_06",
+      "citation": "Stats NZ (2026). Food Price Index: Selected Monthly Weighted Average Prices for New Zealand, June 2026, via Figure.NZ, Retail price of potatoes in New Zealand, figure.nz/chart/WNZOpEoBKRyz4hBh-ke17xHkve98VAlzi, retrieved 2026-12-25.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "ers_atus_2005",
+      "citation": "USDA Economic Research Service (2005). Data Feature, Amber Waves, November 2005 (American Time Use Survey 2003), ers.usda.gov/amber-waves/2005/november/data-feature, retrieved 2026-12-25.",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -87,6 +97,32 @@
         "point": 3.217
       },
       "note": "Table row \"16 Oct 2026 | Diesel | 321.7\" (NZ cents per litre). Prices rose from 187 c/L in February with the 2026 Middle East conflict, peaked at 381 c/L in April and stood at 267-322 c/L from August to October; the latest week is used."
+    },
+    {
+      "key": "potatoes_retail_nz_2026_06",
+      "description": "Weighted average retail price of potatoes in New Zealand, June 2026, including GST",
+      "unit": "NZD/kg",
+      "source": "statsnz_food_prices_2026_06",
+      "confidence": "high",
+      "value": {
+        "point": 2.88
+      },
+      "note": "Table row \"Jun 2026 | 2.88\" (weighted average per 1 kg); March to May 2026 were 2.90, 2.83 and 2.76."
+    },
+    {
+      "key": "grocery_shopping_minutes_per_trip",
+      "description": "Minutes spent grocery shopping on a day someone shops",
+      "unit": "minutes",
+      "source": "ers_atus_2005",
+      "confidence": "medium",
+      "value": {
+        "range": {
+          "min": 39,
+          "max": 45,
+          "typical": 42
+        }
+      },
+      "note": "\"About 18 percent of women grocery shop on a given day for an average of 45 minutes compared with 11 percent of men who averaged 39 minutes.\" United States, for a supermarket; the typical value is the midpoint. No New Zealand figure was found."
     }
   ]
 }

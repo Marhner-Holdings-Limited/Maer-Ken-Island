@@ -653,7 +653,9 @@ impl SocietyState {
         geophysics: &RegionalGeophysics,
     ) -> Result<(), SocietyError> {
         for (owner, map) in &self.holdings {
-            if humans.registry.get_human(owner).is_none() {
+            if humans.registry.get_human(owner).is_none()
+                && money.is_none_or(|m| m.enterprise(owner).is_none())
+            {
                 return Err(SocietyError::InvalidSnapshot(format!(
                     "holding owner '{owner}' missing from human registry"
                 )));

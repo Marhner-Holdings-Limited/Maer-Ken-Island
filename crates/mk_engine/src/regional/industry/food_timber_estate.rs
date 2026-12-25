@@ -408,6 +408,11 @@ impl FoodTimberEstate {
         self.hours_worked += hours;
     }
 
+    /// Hours of farm work waiting to be done now.
+    pub fn hours_due(&self, models: &EnterpriseModels) -> f64 {
+        (self.behind_s / YEAR_S * self.hours_per_year(models) - self.hours_worked).max(0.0)
+    }
+
     /// Use up the hours worked: how much of the time behind them, now
     /// `dt_s` longer, they cover. Hours past what there was to do are gone.
     fn work_through(&mut self, models: &EnterpriseModels, dt_s: f64) -> f64 {

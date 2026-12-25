@@ -242,8 +242,8 @@ pub fn found_from_reference(
     seed: &[u8; 32],
 ) -> Result<Town, String> {
     let demography = Demography::from_reference(library)?;
-    let mut all = openings.to_vec();
-    all.extend(general_practice(library, HEALTH)?);
+    let mut all = general_practice(library, HEALTH)?;
+    all.extend_from_slice(openings);
     let mut town = found(&all, &demography, seed);
     let students = library
         .item(
@@ -267,6 +267,14 @@ pub const STORE: &str = "Gem Store";
 pub const ESTATE_FARM: &str = "Gem Estate Farm";
 pub const FORESTRY: &str = "Gem Forestry";
 pub const FISHERY: &str = "Gem Fishery";
+
+/// The household of a founding townsperson, from their id
+/// (`town-<household>-<member>`).
+pub fn household_of(id: &str) -> Option<&str> {
+    id.starts_with("town-")
+        .then(|| id.rsplit_once('-').map(|(household, _)| household))
+        .flatten()
+}
 
 /// A town house assigned to one founding or growing household.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
