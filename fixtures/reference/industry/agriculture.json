@@ -84,6 +84,11 @@
       "key": "defra_slr2024",
       "citation": "Defra (2025). Changes to Standard Labour Requirement Coefficients, dataset 2024_SLR_update_dataset_20250714.ods, Table 1: 2009 and 2024 Standard Labour Requirement coefficients for England, from the 2019/20 to 2022/23 Farm Business Survey (retrieved 2026-12-23 from gov.uk).",
       "licence": "Open Government Licence v3.0; facts cited with attribution"
+    },
+    {
+      "key": "obare_2010_nyandarua",
+      "citation": "Obare GA, Nyagaka DO, Nguyo W, Mwakubo SM. Assessing allocative efficiency among Kenyan smallholder farmers: a case study of Irish potato producers in Nyandarua North District. African Journal of Agricultural Economics and Rural Development 12(3), 001-008, internationalscholarsjournals.org/articles/pdf/855506052024, retrieved 2026-12-25.",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -1407,6 +1412,42 @@
         }
       },
       "note": "Table 1, column '2024 SLR'. Hours include direct, overhead and contract labour under typical conditions for average-sized enterprises. England, not New Zealand: no New Zealand table covering crops was found. Beef cows and lowland ewes are from the John Nix Pocketbook (the table's note 1)."
+    },
+    {
+      "key": "hand_grown_potatoes",
+      "description": "Potatoes grown by hand by 127 smallholders: yield, seed and labour per hectare",
+      "unit": "kg/ha; kg/ha; 8-hour days/ha",
+      "source": "obare_2010_nyandarua",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "quantity",
+          "columns": [
+            "per_ha"
+          ],
+          "rows": [
+            {
+              "label": "yield_kg",
+              "values": [
+                10730
+              ]
+            },
+            {
+              "label": "seed_kg",
+              "values": [
+                1592.1
+              ]
+            },
+            {
+              "label": "labour_man_days",
+              "values": [
+                154.19
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Table 1 means: \"Potato yield, tones/ha, 10.73\", \"Seed, Kilograms/ha, 1592.10\", \"Labour, Man-days/ha, 154.19\". The text gives 150.5 man-days; the table is used. A man-day is taken as 8 hours. Kenyan highland land, fertilised (238 kg/ha), not New Zealand; used because New Zealand figures assume machinery the town has not got."
     }
   ]
 }

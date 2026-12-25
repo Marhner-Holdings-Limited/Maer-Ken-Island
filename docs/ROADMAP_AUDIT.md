@@ -109,10 +109,11 @@ are paid only for the time they worked, and people live on food they really ate.
 The food and timber chain made food from nothing and without workers. Since
 2026-12-23 `FoodTimberEstate::step_and_settle` goes only as far as the hours
 booked with `record_work` take it (Defra 2024 labour requirements), and what it
-yields leaves its land's living biomass. Still to do before it runs on the
-island: nobody is employed to work it, animals do not eat, the opening herd is
+yields leaves its land's living biomass. Since 2026-12-25 a potato garden runs
+on new islands this way, with a paid grower and a stall that sells what they
+grow (`regional/stall.rs`). Still to do before the rest of the chain does: nobody is employed to work it, animals do not eat, the opening herd is
 two of each rather than a cited minimum, felling needs no labour and comes from
-a plantation rather than the island's own forest, and the food is not sold.
+a plantation rather than the island's own forest, and only potatoes are sold.
 
 ## Baseline findings
 

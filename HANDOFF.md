@@ -1,5 +1,47 @@
 # Handoff
 
+## Wages can buy food — 2026-12-25
+
+A new town has a one-hectare potato garden and a stall beside it
+(`regional/stall.rs`), run by the founders' Gem Estate Farm with one grower.
+
+**Growing.** The stall opens empty. The crop comes only from the grower's
+worked hours, at the yield and labour of people who farm by hand, less the
+seed kept back, and it leaves the living biomass of the town's cell. The grower
+is paid for garden work there is to do, not for standing in it.
+
+**Buying.** Hungry people see the stall as food if they can pay. They choose
+the quicker of shopping and gathering. Shopping takes 42 minutes, the money
+goes from the shopper to the farm, and the potatoes go home with the shopper.
+Anyone living in the same household eats them. The founders shop there too.
+Nobody minds the stall: it has an honesty box, and nobody steals.
+
+**Whose food is whose.** All plant food is still one stock in the ledger. The
+farm's and each buyer's share is recorded in `SocietyState::holdings`, and the
+founders' pantry is what nobody holds. The founders used to be able to eat food
+that belonged to somebody else.
+
+**Not everyone gets paid yet.** The clinic and the school still earn nothing,
+so unless the owner approves founders' money (`FundEnterprise`) their staff get
+payslips and no wages, and only the grower can shop. Three weeks of the test
+town (seed 16, one run each), nobody dying in either:
+
+| | Clinic and school unfunded | Funded with $20,000 each |
+|---|---|---|
+| Households with a wage that bought food | 1 of 5 | 5 of 5 |
+| Potatoes grown | 241 kg | 217 kg |
+| Stall sales | $219 | $511 |
+
+Sales include the founders'. `Buy` is still not something a native mind
+chooses by name: people shop because they are hungry. An external agent's person
+who chooses `Buy` does go shopping.
+
+Towns founded before this have no garden and load unchanged. Choices, not
+measurements: one hectare, three days' shopping, an hour's work before the
+grower goes in. See D69 for what is simplified.
+
+Evidence: `island_stall` (4 tests), `island_work_and_food`.
+
 ## Nobody is paid without working, and nobody is fed without food — 2026-12-24
 
 **Work.** `ActionKind::Work` was never in the list a human mind chooses from,
