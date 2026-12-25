@@ -988,7 +988,9 @@ impl HumanSystem {
             if observation.shelter_quality >= autonomy::SEEK_SATISFIED_ACCESS {
                 human.home = Some(human.position);
             }
+            let mut chose_freely = true;
             if let Some(mut action) = external_decision_for(human, &observation, tick) {
+                chose_freely = false;
                 if human.circadian.asleep {
                     action = AgentAction {
                         kind: ActionKind::Rest,
@@ -1021,6 +1023,21 @@ impl HumanSystem {
                 human.autonomous_mind.last_action.kind = kind;
             }
             let position_before_movement = human.position;
+            // Home, when it is somewhere else and they are not under a roof.
+            let homeward = human
+                .home
+                .filter(|_| observation.shelter_quality < autonomy::SEEK_SATISFIED_ACCESS)
+                .filter(|home| *home != human.position);
+            // Tired out near home, they go home to bed.
+            if chose_freely
+                && human.economy_action.kind == ActionKind::Rest
+                && !human.circadian.asleep
+                && human.circadian.is_bedtime(human.needs.fatigue)
+                && homeward.is_some_and(|home| near_enough_for_bed(human.position, home, topology))
+            {
+                human.economy_action.kind = ActionKind::SeekShelter;
+                human.autonomous_mind.last_action.kind = ActionKind::SeekShelter;
+            }
             // Walking covers only part of a grid cell in one step: the
             // chance of reaching a neighbouring cell is the distance walked
             // over the cell's width.
@@ -1031,13 +1048,15 @@ impl HumanSystem {
                 tick,
             ));
             let crossing = cell_crossing_probability(human.position, dt_years, topology);
-            // Going to work is a walk with somewhere to be, not a day's
-            // travel spread over the day.
-            if let Some((row, col)) = observation
-                .way_to_work
-                .filter(|_| human.economy_action.kind == ActionKind::Work)
-            {
-                if crossing_roll < crossing * WALK_TO_WORK_KM_PER_DAY / WALKING_KM_PER_DAY {
+            // Going to work, or home for shelter, is a walk with somewhere to
+            // be, not a day's travel spread over the day.
+            let bound_for = match human.economy_action.kind {
+                ActionKind::Work => observation.way_to_work,
+                ActionKind::SeekShelter => homeward.map(|home| (home.row, home.col)),
+                _ => None,
+            };
+            if let Some((row, col)) = bound_for {
+                if crossing_roll < crossing * PURPOSEFUL_WALK_KM_PER_DAY / WALKING_KM_PER_DAY {
                     if let Some(next) =
                         step_toward(human.position, GridPosition::new(row, col), topology)
                     {
@@ -1074,17 +1093,6 @@ impl HumanSystem {
                     |candidate| observation_for(candidate, human.agent_id()),
                 ) {
                     human.position = next;
-                }
-                // Poorly sheltered and seeking shelter: go home if there is one.
-                if human.economy_action.kind == ActionKind::SeekShelter
-                    && observation.shelter_quality < autonomy::SEEK_SATISFIED_ACCESS
-                {
-                    if let Some(next) = human
-                        .home
-                        .and_then(|home| step_toward(position_before_movement, home, topology))
-                    {
-                        human.position = next;
-                    }
                 }
             }
             // Humans walk; they cannot step from land onto open ocean. (One
@@ -1448,9 +1456,23 @@ fn apply_harm(target: &mut HumanBeing, severity: f64) -> Option<(String, u32)> {
 /// Distance a human covers on foot in a day of travel (km): sustained
 /// walking with loads, as foragers and migrants manage over weeks.
 pub const WALKING_KM_PER_DAY: f64 = 20.0;
-/// Pace of someone walking to work: the Compendium's 4.8 km/h (the packs'
+/// Pace of someone walking to work or home: the Compendium's 4.8 km/h (the packs'
 /// `walking_4_8_kmh_level`, [`lifecycle::WALKING_MET`]), as km in a day.
-const WALK_TO_WORK_KM_PER_DAY: f64 = 4.8 * 24.0;
+const PURPOSEFUL_WALK_KM_PER_DAY: f64 = 4.8 * 24.0;
+
+/// Whether `home` is a short enough walk from `here` to go back to for the
+/// night: within half a day's travel.
+fn near_enough_for_bed(
+    here: GridPosition,
+    home: GridPosition,
+    topology: &crate::topology::GridTopology,
+) -> bool {
+    let cell_km = topology.cell_width_m(topology.clamp_row(here.row)) / 1000.0;
+    let cells =
+        f64::from(home.row - here.row).hypot(f64::from(topology.col_delta(here.col, home.col)));
+    cells * cell_km <= WALKING_KM_PER_DAY / 2.0
+}
+
 /// Keyed-RNG epoch for the cell-crossing roll.
 const CELL_CROSSING_EPOCH: u32 = 0x5741_4C4B;
 

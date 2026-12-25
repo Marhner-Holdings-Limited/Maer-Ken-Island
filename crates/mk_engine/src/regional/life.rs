@@ -2991,12 +2991,19 @@ impl IslandLife {
         }
     }
 
-    /// Where everyone in the middle of a timed task stands.
+    /// Where everyone in the middle of a timed task, or out gathering for the
+    /// household, stands: a trip from home ends at home.
     fn at_tasks(&self) -> Vec<StandsAt> {
         self.humans
             .registry
             .iter()
-            .filter(|h| self.actions.has_active(h.agent_id()))
+            .filter(|h| {
+                self.actions.has_active(h.agent_id())
+                    || self
+                        .foraging
+                        .get(h.agent_id())
+                        .is_some_and(|trip| trip.from_home)
+            })
             .map(|h| {
                 let id = h.agent_id().to_string();
                 let estate = self.positions.0.get(&id).copied();
