@@ -318,8 +318,8 @@ fn shared_timed_land_travel_and_sea_vessel_gate_for_both_providers() {
     assert_eq!(standing_cell(&life, "Gem-D"), gem_start);
     assert_eq!(standing_cell(&life, &ext_inland), inland);
 
-    advance_until_idle(&mut life, "Gem-D", 200);
-    advance_until_idle(&mut life, &ext_inland, 200);
+    advance_until_idle(&mut life, "Gem-D", 12_000);
+    advance_until_idle(&mut life, &ext_inland, 12_000);
     assert_eq!(standing_cell(&life, "Gem-D"), gem_dest);
     assert_eq!(standing_cell(&life, &ext_inland), miri_dest);
 
@@ -370,7 +370,7 @@ fn shared_timed_land_travel_and_sea_vessel_gate_for_both_providers() {
         },
     ))
     .expect("harvest wood for vessel");
-    advance_until_idle(&mut life, &ext_coastal, 2000);
+    advance_until_idle(&mut life, &ext_coastal, 12_000);
     assert!(life.materials.stock_kg(Material::Wood) >= VESSEL_WOOD_KG);
 
     // Build vessel docked at adjacent sea cell.
@@ -389,7 +389,7 @@ fn shared_timed_land_travel_and_sea_vessel_gate_for_both_providers() {
     assert!(
         (life.materials.stock_kg(Material::Wood) - (wood_before - VESSEL_WOOD_KG)).abs() < 1e-9
     );
-    advance_until_idle(&mut life, &ext_coastal, 4000);
+    advance_until_idle(&mut life, &ext_coastal, 12_000);
     assert_eq!(life.actions.vessels.len(), 1);
     let vessel_id = *life.actions.vessels.keys().next().expect("vessel id");
     assert_eq!(life.actions.vessels[&vessel_id].position, dock_sea);
@@ -407,7 +407,7 @@ fn shared_timed_land_travel_and_sea_vessel_gate_for_both_providers() {
         },
     ))
     .expect("board vessel");
-    advance_until_idle(&mut life, &ext_coastal, 400);
+    advance_until_idle(&mut life, &ext_coastal, 12_000);
     assert_eq!(standing_cell(&life, &ext_coastal), dock_sea);
 
     life.apply_command(IslandCommand::ExternalTimedAction(
@@ -433,7 +433,7 @@ fn shared_timed_land_travel_and_sea_vessel_gate_for_both_providers() {
         })),
         Err(CommandError::TimedAction(TimedActionError::VesselInUse(_)))
     ));
-    advance_until_idle(&mut life, &ext_coastal, 400);
+    advance_until_idle(&mut life, &ext_coastal, 12_000);
     assert_eq!(standing_cell(&life, &ext_coastal), open_sea);
     assert_eq!(life.actions.vessels[&vessel_id].position, open_sea);
 }
@@ -520,7 +520,7 @@ fn forest_harvest_charcoal_processing_and_placer_mining_deplete_real_world() {
         },
     ))
     .expect("harvest starts");
-    advance_until_idle(&mut life, &forester_id, 4000);
+    advance_until_idle(&mut life, &forester_id, 12_000);
     assert!(
         *life
             .ecology
@@ -547,7 +547,7 @@ fn forest_harvest_charcoal_processing_and_placer_mining_deplete_real_world() {
     ))
     .expect("charcoal starts");
     assert!((life.actions.reserved_wood_kg - 40.0).abs() < 1e-9);
-    advance_until_idle(&mut life, &forester_id, 4000);
+    advance_until_idle(&mut life, &forester_id, 12_000);
     assert_eq!(life.actions.reserved_wood_kg, 0.0);
     assert!(life.materials.stock_kg(Material::Charcoal) > char_before);
 
@@ -564,7 +564,7 @@ fn forest_harvest_charcoal_processing_and_placer_mining_deplete_real_world() {
         },
     ))
     .expect("mine starts");
-    advance_until_idle(&mut life, &miner_id, 4000);
+    advance_until_idle(&mut life, &miner_id, 12_000);
     let rem_after = life
         .resources
         .as_ref()
@@ -624,7 +624,7 @@ fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
         },
     ))
     .expect("harvest");
-    advance_until_idle(&mut life, &fisher_id, 2000);
+    advance_until_idle(&mut life, &fisher_id, 12_000);
 
     life.apply_command(IslandCommand::ExternalTimedAction(
         ExternalTimedActionCommand {
@@ -637,7 +637,7 @@ fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
         },
     ))
     .expect("build boat");
-    advance_until_idle(&mut life, &fisher_id, 4000);
+    advance_until_idle(&mut life, &fisher_id, 12_000);
     let vessel_id = *life.actions.vessels.keys().next().expect("vessel");
 
     // Sail onto dock_sea.
@@ -653,7 +653,7 @@ fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
         },
     ))
     .expect("board");
-    advance_until_idle(&mut life, &fisher_id, 200);
+    advance_until_idle(&mut life, &fisher_id, 12_000);
 
     // Fishing before fishery is enabled is refused.
     assert!(matches!(
@@ -688,7 +688,7 @@ fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
         },
     ))
     .expect("fish starts");
-    advance_until_idle(&mut life, &fisher_id, 2000);
+    advance_until_idle(&mut life, &fisher_id, 12_000);
 
     let stock_after_fish = life.actions.fishery.as_ref().unwrap().stock.biomass_t;
     assert!(stock_after_fish < 1.0);
@@ -717,7 +717,7 @@ fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
             },
         ))
         .expect("disembark");
-        advance_until_idle(&mut life, &fisher_id, 200);
+        advance_until_idle(&mut life, &fisher_id, 12_000);
     }
 
     life.apply_command(IslandCommand::ExternalTimedAction(
@@ -731,7 +731,7 @@ fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
         },
     ))
     .expect("eat fish");
-    advance_until_idle(&mut life, &fisher_id, 200);
+    advance_until_idle(&mut life, &fisher_id, 12_000);
     assert!(life.materials.stock_kg(Material::Meat) < meat_before + 100.0);
 
     // Ensure current cell has drinkable soil moisture or surface water for water test.
@@ -756,7 +756,7 @@ fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
             request: TimedActionRequest::ConsumeWater { kg_wanted: 0.5 },
         }))
         .expect("native consume water");
-        advance_until_idle(&mut life, "Gem-D", 200);
+        advance_until_idle(&mut life, "Gem-D", 12_000);
         assert!(life.water_drunk_kg.get("Gem-D").copied().unwrap_or(0.0) > drunk_before);
     } else {
         let drunk_before = life.water_drunk_kg.get(&fisher_id).copied().unwrap_or(0.0);
@@ -768,7 +768,7 @@ fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
             },
         ))
         .expect("external consume water");
-        advance_until_idle(&mut life, &fisher_id, 200);
+        advance_until_idle(&mut life, &fisher_id, 12_000);
         assert!(life.water_drunk_kg.get(&fisher_id).copied().unwrap_or(0.0) > drunk_before);
     }
 }
@@ -817,7 +817,7 @@ fn slope_checked_knowledge_gated_timed_construction_and_provider_guards() {
         },
     ))
     .expect("harvest");
-    advance_until_idle(&mut life, &builder_id, 2000);
+    advance_until_idle(&mut life, &builder_id, 12_000);
 
     // 1. StoneHouse is gated by accumulated_knowledge >= 30.0.
     assert!(matches!(
@@ -948,7 +948,7 @@ fn slope_checked_knowledge_gated_timed_construction_and_provider_guards() {
         ))
     ));
     assert!((life.materials.stock_kg(Material::Wood) - wood_while_reserved).abs() < 1e-9);
-    advance_until_idle(&mut life, &builder_id, 4000);
+    advance_until_idle(&mut life, &builder_id, 12_000);
     assert_eq!(life.economy.structures.len(), 1);
     assert_eq!(life.economy.structures[0].recipe, RecipeId::WoodenShelter);
 

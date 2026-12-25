@@ -195,6 +195,10 @@ pub struct EmotionSnapshot {
     pub baseline: EmotionLevels,
     /// Real-time levels, stepped each tick.
     pub current: EmotionLevels,
+    /// The part of `current.fear` that is fear for their life. Every other
+    /// emotion here drifts over months; this comes at once.
+    #[serde(default)]
+    pub fright: f64,
 }
 
 impl EmotionSnapshot {
@@ -297,6 +301,7 @@ impl EmotionSnapshot {
         Self {
             current: baseline.clone(),
             baseline,
+            fright: 0.0,
         }
     }
 
@@ -467,12 +472,25 @@ impl EmotionSnapshot {
         Self {
             baseline: self.baseline.clone(),
             current,
+            fright: self.fright,
         }
+    }
+
+    /// Be as frightened as death is near (`dying::nearness`), at once; once
+    /// the danger has passed the fright wears off over about a day.
+    pub fn fear_for_their_life(&mut self, nearness: f64, dt_years: f64) {
+        let calm = (self.current.fear - self.fright).max(0.0);
+        let days = dt_years.max(0.0) * 365.25;
+        self.fright = nearness
+            .max(self.fright * (-days).exp())
+            .clamp(0.0, (1.0 - calm).max(0.0));
+        self.current.fear = calm + self.fright;
     }
 
     fn defaults() -> Self {
         Self {
             baseline: EmotionLevels::zero(),
+            fright: 0.0,
             current: EmotionLevels::zero(),
         }
     }
@@ -649,5 +667,20 @@ mod tests {
         // off baseline for that gating to ever fire.
         assert!(stepped.current.hate > stepped.baseline.hate + 0.05);
         assert!(stepped.current.resentment > stepped.baseline.resentment + 0.05);
+    }
+
+    #[test]
+    fn fear_of_dying_comes_at_once_and_wears_off_in_days() {
+        const MINUTE: f64 = 1.0 / (365.25 * 1_440.0);
+        let mut emotion = EmotionSnapshot::from_profile(&profile());
+        let calm = emotion.current.fear;
+        emotion.fear_for_their_life(0.0, MINUTE);
+        assert_eq!(emotion.current.fear, calm);
+        emotion.fear_for_their_life(0.6, MINUTE);
+        assert!((emotion.current.fear - (calm + 0.6)).abs() < 1e-9);
+        emotion.fear_for_their_life(0.0, MINUTE);
+        assert!(emotion.current.fear > calm + 0.59, "still shaken");
+        emotion.fear_for_their_life(0.0, 7.0 / 365.25);
+        assert!((emotion.current.fear - calm).abs() < 0.01, "over it");
     }
 }

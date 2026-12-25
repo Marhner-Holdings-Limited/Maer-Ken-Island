@@ -1,4 +1,6 @@
-//! Staff are paid every 14 days without anyone asking (Phase 4b Task 7, D62).
+//! Payday comes every 14 days without anyone asking (Phase 4b Task 7, D62), and
+//! somebody has to process it: the business's administration team, or its
+//! owners until it has one.
 //! A business that is short pays what it can and owes the rest until the owner
 //! approves money from the founders, and a worker who dies is still paid.
 
@@ -7,6 +9,9 @@ use std::sync::{Arc, OnceLock};
 
 use mk_core::canon::CanonLocked;
 use mk_core::human::{BiologicalSex, HumanStatus};
+use mk_engine::regional::actions::{
+    ExternalTimedActionCommand, NativeTimedActionCommand, TimedActionRequest,
+};
 use mk_engine::regional::commands::{Applied, IslandCommand};
 use mk_engine::regional::create_human::{CreateLocation, IslandCreateHuman};
 use mk_engine::regional::economy::enterprise::{Enterprise, PayReference, PAY_PERIOD_S};
@@ -162,9 +167,44 @@ fn clinic_with_a_nurse() -> (IslandLife, String) {
 }
 
 /// Bring the next payday to the coming tick, rather than run 14 days.
-fn reach_payday(life: &mut IslandLife) {
+fn call_payday(life: &mut IslandLife) {
     life.money.as_mut().unwrap().next_payroll_s = Some(life.sim_time_s + STEP);
     life.advance(STEP).unwrap();
+}
+
+fn pay_waiting(life: &IslandLife) -> bool {
+    clinic(life).payroll_due_s.is_some()
+}
+
+/// Run the island until the clinic's pay has been processed, at most three
+/// days. Nobody is told to do it.
+fn until_paid(life: &mut IslandLife) {
+    for _ in 0..3 * 86_400 / STEP {
+        if !pay_waiting(life) {
+            return;
+        }
+        life.advance(STEP).unwrap();
+    }
+    panic!("nobody processed the clinic's pay in three days");
+}
+
+/// Payday, and somebody processing it.
+fn reach_payday(life: &mut IslandLife) {
+    call_payday(life);
+    until_paid(life);
+}
+
+fn process_payroll(id: &str) -> IslandCommand {
+    IslandCommand::NativeTimedAction(NativeTimedActionCommand {
+        inhabitant_id: id.to_string(),
+        request: TimedActionRequest::ProcessPayroll {
+            enterprise: town::HEALTH.to_string(),
+        },
+    })
+}
+
+fn processed_by(life: &IslandLife) -> Option<String> {
+    clinic(life).payslips.last().unwrap().processed_by.clone()
 }
 
 fn fund(life: &mut IslandLife, cents: i64) -> Result<Applied, String> {
@@ -206,7 +246,7 @@ fn a_business_with_money_pays_its_staff_without_being_asked() {
 
     assert_eq!(balance(&life, &person(&nurse)) - before, 10 * RATE);
     let next = life.money.as_ref().unwrap().next_payroll_s.unwrap();
-    assert_eq!(next, life.sim_time_s + PAY_PERIOD_S);
+    assert!(next > life.sim_time_s && next <= life.sim_time_s + PAY_PERIOD_S);
     // The founders' money is capital, not takings.
     assert_eq!(clinic(&life).month_income, 0);
     life.audit_society().unwrap();
@@ -315,9 +355,19 @@ fn wages_that_arrive_after_an_estate_is_settled_follow_it() {
 
     fund(&mut life, 1_000_000).unwrap();
     let bank = balance(&life, &Holder::Bank);
-    // Paid by the operator's own pay run this time: the same rules hold.
-    life.apply_command(IslandCommand::RunEnterprisePayroll)
+    // Payday called early by the operator this time: the same rules hold.
+    let called = life
+        .apply_command(IslandCommand::RunEnterprisePayroll)
         .unwrap();
+    // The school may owe wages too: its teacher works when they choose to.
+    assert!(matches!(called, Applied::PaydayCalled { businesses } if businesses >= 1));
+    assert!(pay_waiting(&life), "the clinic's pay is called");
+    assert_eq!(
+        balance(&life, &Holder::Bank),
+        bank,
+        "calling it pays nobody"
+    );
+    until_paid(&mut life);
 
     assert_eq!(balance(&life, &person(&nurse)), 0, "no money is stranded");
     assert_eq!(balance(&life, &Holder::Bank) - bank, 10 * RATE, "no heirs");
@@ -328,7 +378,7 @@ fn wages_that_arrive_after_an_estate_is_settled_follow_it() {
 }
 
 #[test]
-fn funding_a_business_replays_to_the_same_island() {
+fn funding_hiring_and_paying_replay_to_the_same_island() {
     let mut life = island();
     let enterprise = life.money.as_ref().unwrap().enterprises[0].name.clone();
     life.advance(STEP).unwrap();
@@ -338,6 +388,170 @@ fn funding_a_business_replays_to_the_same_island() {
     })
     .unwrap();
     life.advance(STEP).unwrap();
+    let hired = life.apply_command(IslandCommand::HireAdministrator {
+        enterprise: town::HEALTH.to_string(),
+    });
+    let Ok(Applied::AdministratorHired { person: admin, .. }) = hired else {
+        panic!("somebody is hired: {hired:?}");
+    };
+    // A shift worked gives payday something to pay.
+    life.apply_command(IslandCommand::NativeTimedAction(NativeTimedActionCommand {
+        inhabitant_id: admin.clone(),
+        request: TimedActionRequest::WorkEnterpriseShift {
+            enterprise: town::HEALTH.to_string(),
+            hours: 1.0,
+        },
+    }))
+    .unwrap();
+    life.advance(3_600 + STEP).unwrap();
+    life.apply_command(IslandCommand::RunEnterprisePayroll)
+        .unwrap();
+    assert!(pay_waiting(&life));
+    until_paid(&mut life);
+    assert_eq!(processed_by(&life), Some(admin));
     let replayed = replay_island(canon(), scenario(), life.replay_log(), life.tick).unwrap();
     assert_eq!(replayed.state_digest(), life.state_digest());
+}
+
+#[test]
+fn an_owner_processes_the_pay_and_it_takes_their_time() {
+    let (mut life, nurse) = clinic_with_a_nurse();
+    fund(&mut life, 1_000_000).unwrap();
+    let before = balance(&life, &person(&nurse));
+    call_payday(&mut life);
+    assert!(pay_waiting(&life));
+    assert_eq!(
+        life.payroll_processors(town::HEALTH),
+        ["Gem-D".to_string(), "Gem-K".to_string()]
+    );
+
+    let started_s = life.sim_time_s;
+    until_paid(&mut life);
+
+    let hours = (life.sim_time_s - started_s) as f64 / 3_600.0;
+    assert!(hours >= pay().pay_run_hours, "took {hours} h");
+    assert!(balance(&life, &person(&nurse)) > before);
+    let by = processed_by(&life).unwrap();
+    assert!(by == "Gem-D" || by == "Gem-K", "{by}");
+}
+
+#[test]
+fn with_nobody_to_process_it_the_pay_waits() {
+    let (mut life, nurse) = clinic_with_a_nurse();
+    fund(&mut life, 1_000_000).unwrap();
+    let before = balance(&life, &person(&nurse));
+    // The nurse is no administrator and no owner.
+    kill(&mut life, "Gem-D");
+    kill(&mut life, "Gem-K");
+    call_payday(&mut life);
+    for _ in 0..240 {
+        life.advance(STEP).unwrap();
+    }
+    assert!(pay_waiting(&life));
+    assert!(life.payroll_processors(town::HEALTH).is_empty());
+    assert_eq!(balance(&life, &person(&nurse)), before);
+}
+
+#[test]
+fn an_administrator_takes_the_pay_over_from_the_owners() {
+    let (mut life, nurse) = clinic_with_a_nurse();
+    fund(&mut life, 1_000_000).unwrap();
+    let hire = || IslandCommand::HireAdministrator {
+        enterprise: town::HEALTH.to_string(),
+    };
+    let employed = |life: &IslandLife, id: &str| {
+        let businesses = &life.money.as_ref().unwrap().enterprises;
+        businesses
+            .iter()
+            .any(|e| e.staff.iter().any(|s| s.person == id))
+    };
+    let free: Vec<String> = life
+        .townsfolk
+        .iter()
+        .filter(|id| !employed(&life, id))
+        .cloned()
+        .collect();
+    let Applied::AdministratorHired { person: admin, .. } = life.apply_command(hire()).unwrap()
+    else {
+        panic!("somebody is hired");
+    };
+    assert!(free.contains(&admin));
+    assert!(employed(&life, &admin));
+    assert_eq!(
+        life.payroll_processors(town::HEALTH),
+        std::slice::from_ref(&admin)
+    );
+
+    assert!(
+        life.apply_command(process_payroll(&admin)).is_err(),
+        "no payday yet"
+    );
+    call_payday(&mut life);
+    for id in ["Gem-D", nurse.as_str()] {
+        assert!(
+            life.apply_command(process_payroll(id)).is_err(),
+            "{id} is not on the administration team"
+        );
+    }
+    until_paid(&mut life);
+    assert_eq!(processed_by(&life), Some(admin.clone()));
+    // The administrator is paid for the time it took.
+    let slips = &clinic(&life).payslips;
+    let own = slips.iter().find(|s| s.person == admin).unwrap();
+    assert!(own.hours_worked >= pay().pay_run_hours, "{own:?}");
+    assert!(own.paid > 0);
+
+    // An administrator who dies leaves it to the owners again.
+    kill(&mut life, &admin);
+    assert_eq!(
+        life.payroll_processors(town::HEALTH),
+        ["Gem-D".to_string(), "Gem-K".to_string()]
+    );
+}
+
+#[test]
+fn nobody_is_made_an_administrator_who_is_not_free_and_willing() {
+    let (mut life, _) = clinic_with_a_nurse();
+    let hire = |enterprise: &str| IslandCommand::HireAdministrator {
+        enterprise: enterprise.to_string(),
+    };
+    assert!(life.apply_command(hire("No Such Business")).is_err());
+    // Gem-K stands in for a townsperson who wants for nothing: beside their
+    // savings the wage is no reason to give up their rest.
+    life.townsfolk = std::iter::once("Gem-K".to_string()).collect();
+    let gem_k = life.humans.registry.get_human_mut("Gem-K").unwrap();
+    gem_k.needs.fatigue = 0.5;
+    let digest = life.state_digest();
+    assert!(life.apply_command(hire(town::HEALTH)).is_err());
+    assert_eq!(life.state_digest(), digest, "a refusal changes nothing");
+}
+
+#[test]
+fn an_outside_agent_decides_for_itself_when_to_process_the_pay() {
+    let (mut life, nurse) = clinic_with_a_nurse();
+    fund(&mut life, 1_000_000).unwrap();
+    let businesses = &mut life.money.as_mut().unwrap().enterprises;
+    let clinic = businesses.iter_mut().find(|e| e.name == town::HEALTH);
+    let staff = &mut clinic.unwrap().staff;
+    staff.iter_mut().find(|s| s.person == nurse).unwrap().admin = true;
+    call_payday(&mut life);
+    for _ in 0..240 {
+        life.advance(STEP).unwrap();
+    }
+    assert!(pay_waiting(&life), "nobody acts for {nurse}");
+
+    life.apply_command(IslandCommand::ExternalTimedAction(
+        ExternalTimedActionCommand {
+            account_id: "acct-nurse".to_string(),
+            command_id: "pay-1".to_string(),
+            request: TimedActionRequest::ProcessPayroll {
+                enterprise: town::HEALTH.to_string(),
+            },
+        },
+    ))
+    .unwrap();
+    let restored = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    assert_eq!(restored.state_digest(), life.state_digest());
+    until_paid(&mut life);
+    assert_eq!(processed_by(&life), Some(nurse));
 }

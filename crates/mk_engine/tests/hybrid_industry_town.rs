@@ -562,6 +562,7 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
                 enterprise: town::POWER.to_string(),
                 candidate_id: "Gem-K".to_string(),
                 hourly_cents: 3_500,
+                admin: false,
             },
         },
     ))
@@ -584,6 +585,7 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
                 enterprise: town::POWER.to_string(),
                 candidate_id: aria_id.clone(),
                 hourly_cents: 3_500,
+                admin: false,
             },
         },
     ))
@@ -637,10 +639,28 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
     let payroll = life
         .apply_command(IslandCommand::RunEnterprisePayroll)
         .expect("payroll runs");
-    assert!(matches!(
-        payroll,
-        Applied::PayrollRun { payslips } if payslips >= 2
-    ));
+    // The town's own staff may have worked too, so others can be due with it.
+    assert!(matches!(payroll, Applied::PaydayCalled { businesses } if businesses >= 1));
+    let business = life
+        .money
+        .as_ref()
+        .unwrap()
+        .enterprise(town::POWER)
+        .unwrap();
+    assert!(business.payroll_due_s.is_some());
+    // The owner processes the pay: it is their work, and takes time.
+    for _ in 0..4_320 {
+        let business = life
+            .money
+            .as_ref()
+            .unwrap()
+            .enterprise(town::POWER)
+            .unwrap();
+        if business.payroll_due_s.is_none() {
+            break;
+        }
+        life.advance(STEP).expect("advance succeeds");
+    }
 
     let money = life.money.as_ref().unwrap();
     assert_eq!(
@@ -685,9 +705,11 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
             .expect("utility bill settles");
         economy.enable_payroll(0);
         let month_end = economy.next_month_s;
-        let (_slips, closes) = economy
-            .advance_with_payroll(month_end, &pay)
-            .expect("month closes");
+        economy.call_scheduled_paydays(month_end);
+        economy
+            .run_all_payrolls(&pay, month_end)
+            .expect("staff are paid");
+        let closes = economy.advance(month_end).expect("month closes");
         assert!(!closes.is_empty());
         economy
             .ledger

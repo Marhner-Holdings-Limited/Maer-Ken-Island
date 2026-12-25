@@ -343,7 +343,13 @@ pub fn step_lifecycle(
     // water come only from choosing to eat and drink; a longer step has its
     // meals and drinks inside it.
     let dt_hours = dt_years.max(0.0) / super::rates::HOUR_YEARS;
-    let meals = meals_for(human.economy_action.kind, dt_hours);
+    // Small children are fed by whoever looks after them.
+    let meals = if observation.meals_are_counted && human.development.age_years >= FED_BY_HAND_YEARS
+    {
+        super::needs::Meals::NotEating
+    } else {
+        meals_for(human.economy_action.kind, dt_hours)
+    };
     let drinks = drinks_for(human.economy_action.kind, dt_hours);
     let effort = match human.economy_action.kind {
         super::ActionKind::SeekFood | super::ActionKind::Gather => super::needs::EffortFocus {
@@ -382,6 +388,7 @@ pub fn step_lifecycle(
     // The body clock and sleep pressure run first: whether this human is
     // asleep this step decides what light reaches their eyes and whether
     // their sleep pressure builds or dissipates.
+    let was_awake = !human.circadian.asleep;
     human.needs.fatigue = human.circadian.step(
         super::circadian::Light {
             daylight_fraction: observation.daylight_fraction,
@@ -394,6 +401,12 @@ pub fn step_lifecycle(
         human.needs.sleep_pressure_rate_factor(),
         observation.shelter_quality,
     );
+    if human.circadian.asleep
+        && observation.meals_are_counted
+        && too_hungry_to_sleep(was_awake, observation.at_a_meal, &human.needs)
+    {
+        human.circadian.asleep = false;
+    }
     human.needs = human.needs.step(
         observation,
         human.physical_capacity.effectiveness,
@@ -475,6 +488,8 @@ pub fn step_lifecycle(
         &human.immune,
         dt_years,
     );
+    let nearness = human.dying().map_or(0.0, |d| d.nearness);
+    human.emotion.fear_for_their_life(nearness, dt_years);
     human.advanced_memory = human.advanced_memory.step(
         &human.memory,
         &human.attention,
@@ -606,6 +621,9 @@ pub const HAND_MINING_MET: f64 = 6.75;
 pub const CARPENTRY_MET: f64 = 3.5;
 pub const SEXUAL_ACTIVITY_MET: f64 = 2.05;
 
+/// Below this age (years) a child does not find its own food.
+pub const FED_BY_HAND_YEARS: f64 = 5.0;
+
 /// How food reaches a human over a step of `dt_hours` while doing `action`
 /// (see [`super::needs::Meals`]). Steps longer than the body clock resolves
 /// keep their meals implicit; shorter ones feed only someone who chose to
@@ -618,6 +636,32 @@ pub fn meals_for(action: ActionKind, dt_hours: f64) -> super::needs::Meals {
         Meals::Eating
     } else {
         Meals::NotEating
+    }
+}
+
+/// Hunger that keeps someone awake, or wakes them: two thirds of their
+/// glycogen is gone. A choice, not a measurement.
+const HUNGER_KEEPS_AWAKE: f64 = 2.0 / 3.0;
+
+/// Whether food comes before sleep. Nobody nods off over their plate, short
+/// of sleep they cannot resist. Hunger wakes a sleeper who has had some rest
+/// and keeps them up until they are properly tired again, so the starving
+/// sleep in short stretches.
+fn too_hungry_to_sleep(
+    was_awake: bool,
+    at_a_meal: bool,
+    needs: &super::needs::NeedsSnapshot,
+) -> bool {
+    use super::circadian::{
+        DAY_MEAN_SLEEP_PRESSURE, INVOLUNTARY_SLEEP_PRESSURE, NORMAL_WAKING_SLEEP_PRESSURE,
+    };
+    let hungry = needs.hunger >= HUNGER_KEEPS_AWAKE;
+    let pressure = needs.fatigue;
+    if was_awake {
+        (at_a_meal && pressure < INVOLUNTARY_SLEEP_PRESSURE)
+            || (hungry && pressure < NORMAL_WAKING_SLEEP_PRESSURE)
+    } else {
+        hungry && pressure < DAY_MEAN_SLEEP_PRESSURE
     }
 }
 
@@ -667,6 +711,7 @@ fn activity_met_for(action: ActionKind, observation: &super::AgentWorldObservati
         | ActionKind::SeekWater
         | ActionKind::SeekShelter
         | ActionKind::Buy => Some(WALKING_MET),
+        ActionKind::Work if observation.way_to_work.is_some() => Some(WALKING_MET),
         // "hand_mining".
         ActionKind::Mine => Some(HAND_MINING_MET),
         // "carpentry_general": building and crafting are both working timber
@@ -2309,5 +2354,25 @@ mod tests {
             "{infant} of {} infant",
             causes.len()
         );
+    }
+
+    #[test]
+    fn hunger_and_a_meal_come_before_sleep_but_not_before_exhaustion() {
+        let needs = |hunger: f64, fatigue: f64| {
+            let mut n = HumanBeing::new("sleeper".to_string(), BiologicalSex::Female).needs;
+            n.hunger = hunger;
+            n.fatigue = fatigue;
+            n
+        };
+        let up = |was_awake, at_a_meal, hunger, fatigue| {
+            too_hungry_to_sleep(was_awake, at_a_meal, &needs(hunger, fatigue))
+        };
+        // Fed people sleep as their clocks say.
+        assert!(!up(true, false, 0.3, 0.6) && !up(false, false, 0.3, 0.1));
+        // A meal is finished, until sleep cannot be resisted.
+        assert!(up(true, true, 0.3, 0.8) && !up(true, true, 0.3, 0.95));
+        // Hunger wakes the rested, not the exhausted.
+        assert!(up(false, false, 0.8, 0.2) && !up(false, false, 0.8, 0.5));
+        assert!(up(true, false, 0.8, 0.5) && !up(true, false, 0.8, 0.7));
     }
 }

@@ -878,11 +878,17 @@ impl IslandLife {
                 Ok(Applied::GatewayReconciled(report))
             }
             IslandCommand::RunEnterprisePayroll => {
-                let payslips = self
-                    .run_enterprise_payroll_now()
+                let businesses = self.call_payday_now().map_err(CommandError::Society)?;
+                self.record_command(sequence, command);
+                Ok(Applied::PaydayCalled { businesses })
+            }
+            IslandCommand::HireAdministrator { enterprise } => {
+                let enterprise = enterprise.clone();
+                let person = self
+                    .hire_administrator(&enterprise)
                     .map_err(CommandError::Society)?;
                 self.record_command(sequence, command);
-                Ok(Applied::PayrollRun { payslips })
+                Ok(Applied::AdministratorHired { enterprise, person })
             }
             IslandCommand::FundEnterprise { enterprise, cents } => {
                 let (enterprise, cents) = (enterprise.clone(), *cents);

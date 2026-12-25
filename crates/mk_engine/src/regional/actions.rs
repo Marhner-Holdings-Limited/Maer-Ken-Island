@@ -113,6 +113,10 @@ pub enum TimedActionRequest {
         enterprise: String,
         hours: f64,
     },
+    /// Work out and pay a business's wages once payday has come.
+    ProcessPayroll {
+        enterprise: String,
+    },
 }
 
 /// Command submitting a timed action for a native inhabitant.
@@ -209,6 +213,10 @@ pub enum ActiveTimedActionKind {
         enterprise: String,
         hours: f64,
     },
+    /// Work out and pay a business's wages once payday has come.
+    ProcessPayroll {
+        enterprise: String,
+    },
 }
 
 impl ActiveTimedActionKind {
@@ -225,6 +233,7 @@ impl ActiveTimedActionKind {
             Self::ConsumeFood { .. } => "ConsumeFood",
             Self::ConsumeWater { .. } => "ConsumeWater",
             Self::WorkEnterpriseShift { .. } => "WorkEnterpriseShift",
+            Self::ProcessPayroll { .. } => "ProcessPayroll",
         }
     }
 }
@@ -314,12 +323,32 @@ impl TimedActionState {
         self.active.contains_key(inhabitant_id)
     }
 
+    /// Whether `inhabitant_id` is processing a business's pay.
+    pub fn is_processing_pay(&self, inhabitant_id: &str) -> bool {
+        self.active
+            .get(inhabitant_id)
+            .is_some_and(|a| matches!(a.kind, ActiveTimedActionKind::ProcessPayroll { .. }))
+    }
+
+    /// Whether somebody is already processing `name`'s pay.
+    pub fn pay_in_hand(&self, name: &str) -> bool {
+        self.active.values().any(|a| {
+            matches!(&a.kind, ActiveTimedActionKind::ProcessPayroll { enterprise } if enterprise == name)
+        })
+    }
+
     /// Override autonomous movement/seeking while a human has an active timed
     /// action so `apply_movement`/`directed_seek_step` cannot hijack them,
     /// while pausing for urgent hydration or food needs.
     pub fn decision_override(&self, human: &HumanBeing) -> Option<AgentAction> {
         if self.active.contains_key(human.agent_id()) {
-            if human.needs.thirst >= 0.65 {
+            if let Some(dying) = human.dying() {
+                // No job is worth dying for.
+                Some(AgentAction {
+                    kind: dying.remedy(),
+                    intensity: 1.0,
+                })
+            } else if human.needs.thirst >= 0.65 {
                 Some(AgentAction {
                     kind: ActionKind::SeekWater,
                     intensity: 0.8,
@@ -518,6 +547,16 @@ pub enum TimedActionError {
         enterprise: String,
         inhabitant_id: String,
     },
+    /// No payday is waiting at this business.
+    PayrollNotDue(String),
+    /// Somebody is already processing this business's pay.
+    PayrollInHand(String),
+    /// Only the administration team may process pay, or the owners until
+    /// there is one.
+    NotPayrollProcessor {
+        enterprise: String,
+        inhabitant_id: String,
+    },
     Labour(LabourError),
     Audit(String),
     InvalidSnapshot(String),
@@ -613,6 +652,18 @@ impl std::fmt::Display for TimedActionError {
             } => write!(
                 f,
                 "inhabitant '{inhabitant_id}' is not employed by '{enterprise}'"
+            ),
+            Self::PayrollNotDue(name) => write!(f, "no pay is waiting at '{name}'"),
+            Self::PayrollInHand(name) => {
+                write!(f, "somebody is already processing the pay at '{name}'")
+            }
+            Self::NotPayrollProcessor {
+                enterprise,
+                inhabitant_id,
+            } => write!(
+                f,
+                "'{inhabitant_id}' may not process the pay at '{enterprise}': its administration \
+                 team does, or its owners until it has one"
             ),
             Self::Labour(e) => write!(f, "{e}"),
             Self::Audit(why) => write!(f, "ledger audit failed: {why}"),
@@ -1300,7 +1351,7 @@ impl IslandLife {
                         "kg_wanted must be in (0, {MAX_CONSUME_KG:.1}]"
                     )));
                 }
-                let has_tank = self.at_home(cur_cell)
+                let has_tank = self.is_at_home(inhabitant_id, cur_cell)
                     && self
                         .household_water
                         .as_ref()
@@ -1372,6 +1423,38 @@ impl IslandLife {
                     0.0,
                 )
             }
+            TimedActionRequest::ProcessPayroll { enterprise } => {
+                let ent = self
+                    .money
+                    .as_ref()
+                    .and_then(|m| m.enterprise(&enterprise))
+                    .ok_or_else(|| TimedActionError::EnterpriseUnavailable(enterprise.clone()))?;
+                if ent.payroll_due_s.is_none() {
+                    return Err(TimedActionError::PayrollNotDue(enterprise));
+                }
+                if self.actions.pay_in_hand(&enterprise) {
+                    return Err(TimedActionError::PayrollInHand(enterprise));
+                }
+                if !self
+                    .payroll_processors(&enterprise)
+                    .iter()
+                    .any(|id| id == inhabitant_id)
+                {
+                    return Err(TimedActionError::NotPayrollProcessor {
+                        enterprise,
+                        inhabitant_id: inhabitant_id.to_string(),
+                    });
+                }
+                let pay = PayReference::from_reference(self.labour.library())
+                    .map_err(|e| TimedActionError::Audit(e.to_string()))?;
+                let met = self.labour.met(AWAKE_AT_HOME_ACTIVITY)?;
+                (
+                    ActiveTimedActionKind::ProcessPayroll { enterprise },
+                    pay.pay_run_hours * 3_600.0,
+                    met,
+                    0.0,
+                )
+            }
         };
 
         let label = kind.label().to_string();
@@ -1418,7 +1501,10 @@ impl IslandLife {
                 self.actions.cancel_for(&id);
                 continue;
             }
+            // Out for food or water, they are not at the task.
             if human.circadian.asleep
+                || self.foraging.contains_key(&id)
+                || self.water_trips.contains_key(&id)
                 || matches!(
                     human.economy_action.kind,
                     ActionKind::Rest | ActionKind::SeekWater | ActionKind::SeekFood
@@ -1678,12 +1764,10 @@ impl IslandLife {
                     if eaten > 0.0 {
                         self.consume_actor_material_attribution(&id, material, eaten);
                         let kgc = eaten * composition(material).carbon_per_kg;
-                        if let Some(owed) = self.respired_since_meal.get_mut(&id) {
-                            *owed = (*owed - kgc).max(0.0);
-                        }
-                        if let Some(h) = self.humans.registry.get_human_mut(&id) {
-                            h.needs.hunger = (h.needs.hunger - 0.5).clamp(0.0, 1.0);
-                        }
+                        let owed = self.respired_since_meal.get(&id).copied().unwrap_or(0.0);
+                        self.feed_body(&id, kgc, owed);
+                        self.respired_since_meal
+                            .insert(id.clone(), (owed - kgc).max(0.0));
                     }
                     amount = eaten;
                 }
@@ -1692,7 +1776,7 @@ impl IslandLife {
                     let mut drunk = 0.0;
                     self.audited(|life, ledger| {
                         let mut remaining = kg_wanted;
-                        if life.at_home(stands) && life.materials.is_registered(&id) {
+                        if life.is_at_home(&id, stands) && life.materials.is_registered(&id) {
                             if let Some(tank) = life.household_water.as_mut() {
                                 let from_tank = tank.draw(remaining);
                                 if from_tank > 0.0 && life.materials.drink(&id, from_tank).is_ok() {
@@ -1748,12 +1832,10 @@ impl IslandLife {
                     })?;
                     if drunk > 0.0 {
                         *self.water_drunk_kg.entry(id.clone()).or_insert(0.0) += drunk;
-                        if let Some(owed) = self.lost_since_drink.get_mut(&id) {
-                            *owed = (*owed - drunk).max(0.0);
-                        }
-                        if let Some(h) = self.humans.registry.get_human_mut(&id) {
-                            h.needs.thirst = (h.needs.thirst - 0.5).clamp(0.0, 1.0);
-                        }
+                        let owed = self.lost_since_drink.get(&id).copied().unwrap_or(0.0);
+                        self.water_body(&id, drunk, owed);
+                        self.lost_since_drink
+                            .insert(id.clone(), (owed - drunk).max(0.0));
                     }
                     amount = drunk;
                 }
@@ -1771,6 +1853,9 @@ impl IslandLife {
                         }
                     }
                     amount = hours;
+                }
+                ActiveTimedActionKind::ProcessPayroll { enterprise } => {
+                    amount = self.pay_staff(&enterprise, &id, action.duration_s)? as f64;
                 }
             }
 

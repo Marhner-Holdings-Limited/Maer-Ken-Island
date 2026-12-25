@@ -149,6 +149,8 @@ pub struct Mind {
     /// Already a whole clause, because it quotes a real query or
     /// recipient and there is nothing to vary in those.
     pub outcome: Option<String>,
+    /// What they feel killing them, however little they narrate otherwise.
+    pub dying: Option<super::dying::Dying>,
     /// The strongest unmet drive, if it is strong enough to mention.
     pub need: Option<(&'static str, f64)>,
     /// The dominant emotion, if it is strong enough to notice.
@@ -168,6 +170,7 @@ pub fn read(human: &HumanBeing) -> Mind {
     Mind {
         action: human.autonomous_mind.last_action.kind,
         outcome: computer_action_outcome_clause(human),
+        dying: human.dying(),
         need: (verbose && need_value >= 0.35).then_some((need_name, need_value)),
         emotion: (verbose && emotion_value.abs() >= 0.25)
             .then(|| (emotion_name.to_string(), emotion_value)),
@@ -187,7 +190,9 @@ pub fn generate_thought(human: &HumanBeing) -> String {
         Some(outcome) => clauses.push(outcome.clone()),
         None => clauses.push(action_phrase(mind.action).to_string()),
     }
-    if let Some((name, value)) = mind.need {
+    if let Some(dying) = mind.dying {
+        clauses.push(dying.felt().to_string());
+    } else if let Some((name, value)) = mind.need {
         if let Some(need) = need_clause(name, value) {
             clauses.push(need);
         }
@@ -223,6 +228,16 @@ mod tests {
         let thought = generate_thought(&human);
         assert!(thought.ends_with('.'));
         assert!(!thought.is_empty());
+    }
+
+    #[test]
+    fn someone_dying_thinks_and_speaks_of_it() {
+        let mut human = HumanBeing::new("thought-test-5".to_string(), BiologicalSex::Male);
+        human.consciousness.narrative_coherence = 0.0;
+        assert!(!generate_thought(&human).contains("dying"));
+        human.needs.hydration = 0.1;
+        let thought = generate_thought(&human);
+        assert!(thought.contains("I'm dying of thirst"), "{thought}");
     }
 
     #[test]

@@ -16,7 +16,7 @@
 //! in those stocks, or the step fails.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -87,13 +87,34 @@ const FORAGING_ACTIVITY: &str = "foraging_with_pack";
 pub const WATER_KG_PER_KCAL: f64 = 0.001;
 /// Children younger than this stay with their mother: they do not choose
 /// where to go (they are carried, then toddle behind her).
-const DEPENDENT_AGE_YEARS: f64 = 5.0;
+const DEPENDENT_AGE_YEARS: f64 = crate::humans::lifecycle::FED_BY_HAND_YEARS;
 /// How far from where they stand a person looks for plants to eat (cells).
 const FORAGE_RADIUS_CELLS: usize = 1;
+/// Somebody's id, cell and, on the estate, room.
+type StandsAt = (
+    String,
+    crate::humans::GridPosition,
+    Option<super::humans::EstatePosition>,
+);
 /// How far from where they stand a person looks for liquid water (cells).
 const WATER_RADIUS_CELLS: usize = 2;
 /// Within this many cells of the household's stream a person also uses it (cells).
 const HOME_RANGE_CELLS: usize = 3;
+/// Hunger at which someone gathering eats of what they have picked, and
+/// someone at home stops waiting for whoever is out: a third of their
+/// glycogen is gone, about eight hours of an ordinary day. A choice, not a
+/// measurement.
+const HUNGRY: f64 = 1.0 / 3.0;
+
+/// Meals in a day's food, for counting what a forager has practised.
+const MEALS_A_DAY: f64 = 3.0;
+
+/// Days of the household's food left in its store at which whoever has just
+/// eaten goes out for more: a gathering trip for a day's food takes most of
+/// a day's waking hours, and the others eat meanwhile. A choice, not a
+/// measurement.
+const STORE_LOW_DAYS: f64 = 0.5;
+
 /// Ignore sub-nanogram carbon remainders after a completed meal. Below this
 /// scale, binary64 subtraction can leave a positive balance that cannot
 /// produce a representable body/material transfer or a meaningful shortfall.
@@ -233,8 +254,9 @@ pub struct WaterTrip {
 /// A meal being gathered (realism programme R3): the walk to `cell`, the
 /// hours of picking and preparing there at the pack's return rate for the
 /// food energy owed when they set out, and, for someone who set out from
-/// home, the walk back. The meal is eaten when the work is done, not
-/// before. Someone away from home keeps moving as they gather, so their
+/// home, the walk back. The meal is eaten when the work is done, or as they
+/// pick once they are hungry ([`HUNGRY`]). Nobody walks or picks asleep.
+/// Someone away from home keeps moving as they gather, so their
 /// meal comes from the plants around wherever they are when it is done.
 /// Like a water trip, it is seen through once begun.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -254,6 +276,12 @@ pub struct ForageTrip {
     pub from_home: bool,
     #[serde(default)]
     pub load_kg: f64,
+    /// Plant carbon they have picked and already eaten (kg C).
+    #[serde(default)]
+    pub eaten_kgc: f64,
+    /// They have stopped picking to eat.
+    #[serde(default)]
+    pub eating: bool,
 }
 
 /// A tree a founder is felling: which, and the seconds of work put in.
@@ -380,6 +408,9 @@ pub struct IslandLifeSnapshot {
     pub wood_burner: Option<WoodBurner>,
     #[serde(default)]
     pub foraging: BTreeMap<String, ForageTrip>,
+    /// Who has sat down at home to a meal they have not finished.
+    #[serde(default)]
+    pub at_table: BTreeSet<String>,
     #[serde(default)]
     pub industry: Option<IndustryChain>,
     /// The town's medium cell (Task 8); none on an island without one yet.
@@ -569,6 +600,7 @@ pub struct IslandLife {
     pub wood_burner: Option<WoodBurner>,
     /// Who is out gathering their next meal (realism programme R3).
     pub foraging: BTreeMap<String, ForageTrip>,
+    pub at_table: BTreeSet<String>,
     /// The oil fields and the refinery, run as one plant (Phase 4b Task 4,
     /// D58), and the models they run on (read from the reference packs, so
     /// not saved).
@@ -931,6 +963,7 @@ impl IslandLife {
             social_lifecycle: super::social_lifecycle::SocialLifecycleState::default(),
             wood_burner: None,
             foraging: BTreeMap::new(),
+            at_table: BTreeSet::new(),
             industry: None,
             town_cell: None,
             townsfolk: Default::default(),
@@ -1063,6 +1096,7 @@ impl IslandLife {
             social_lifecycle: self.social_lifecycle.clone(),
             wood_burner: self.wood_burner.clone(),
             foraging: self.foraging.clone(),
+            at_table: self.at_table.clone(),
             industry: self.industry.clone(),
             town_cell: self.town_cell,
             townsfolk: self.townsfolk.clone(),
@@ -1291,6 +1325,7 @@ impl IslandLife {
             social_lifecycle: snapshot.social_lifecycle,
             wood_burner: snapshot.wood_burner,
             foraging: snapshot.foraging,
+            at_table: snapshot.at_table,
             industry: snapshot.industry,
             town_cell: snapshot.town_cell,
             townsfolk: snapshot.townsfolk,
@@ -1583,25 +1618,6 @@ impl IslandLife {
         self.actions.cancel_for(id);
     }
 
-    /// Every living human of the founders' household (everyone but the
-    /// townsfolk, who live in the town, owner 2026-10-13), with the body the
-    /// labour model costs work against and whether they are asleep right now.
-    fn founders(&self) -> Vec<(String, LabourBody, bool)> {
-        self.humans
-            .registry
-            .iter()
-            .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
-            .filter(|h| !self.townsfolk.contains(h.agent_id()))
-            .map(|h| {
-                (
-                    h.agent_id().to_string(),
-                    LabourBody::from_human(h),
-                    h.circadian.asleep,
-                )
-            })
-            .collect()
-    }
-
     fn hourly(&mut self) -> Result<(), IslandLifeError> {
         // The estate's plants take their water this hour at the flow they
         // last measured, returning it at their tailraces.
@@ -1674,7 +1690,6 @@ impl IslandLife {
             .iter()
             .map(|s| solar_output_kw(s.rated_kw, toa, cloud))
             .sum();
-        let founders = self.founders();
         // Lamps: a room is lit while someone in it wants light -- awake and
         // not yet at bedtime -- and less daylight comes through its windows
         // than the lamps give. Nobody deliberates over it; it is what people
@@ -1741,13 +1756,30 @@ impl IslandLife {
                 plant.river_m3_s = river;
             }
         }
+        // Everybody burns food and loses water, wherever they live.
+        let everyone: Vec<(String, LabourBody)> = self
+            .humans
+            .registry
+            .iter()
+            .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
+            .map(|h| (h.agent_id().to_string(), LabourBody::from_human(h)))
+            .collect();
         self.audited(|life, ledger| {
             life.energy.step(dt_physical as f64, solar_kw, ledger);
-            for (id, body, _) in &founders {
+            for (id, body) in &everyone {
                 // Every second is charged at the MET of the state it was
                 // actually spent in, not at whichever state the clock
                 // happened to be in when this hour's accounting ran.
-                let (asleep_s, awake_s) = life.sleep_seconds.remove(id).unwrap_or((0.0, 0.0));
+                let (mut asleep_s, mut awake_s) =
+                    life.sleep_seconds.remove(id).unwrap_or((0.0, 0.0));
+                // In saves from before the town's people were counted here,
+                // their hours had piled up since they arrived. They are
+                // charged for one hour, not for all of them at once.
+                let kept_s = asleep_s + awake_s;
+                if kept_s > dt_physical as f64 {
+                    asleep_s *= dt_physical as f64 / kept_s;
+                    awake_s *= dt_physical as f64 / kept_s;
+                }
                 let kcal = life
                     .labour
                     .energy_kcal(body, asleep_met, asleep_s)
@@ -2677,7 +2709,7 @@ impl IslandLife {
     /// one model, so an adult who eats holds steady by construction, and one
     /// who does not carries the debt until they do. A drink is the same for
     /// water, at [`WATER_KG_PER_KCAL`] of what was burned.
-    fn meals(&mut self) -> Result<(), IslandLifeError> {
+    fn meals(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
         let drinkers: Vec<(String, f64)> = self
             .humans
             .registry
@@ -2695,7 +2727,12 @@ impl IslandLife {
             .iter()
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
             .filter(|h| !self.foraging.contains_key(h.agent_id()))
-            .filter(|h| crate::humans::lifecycle::is_eating(h.economy_action.kind))
+            .filter(|h| {
+                crate::humans::lifecycle::is_eating(h.economy_action.kind)
+                    || (self.at_table.contains(h.agent_id())
+                        && !h.circadian.asleep
+                        && !self.water_trips.contains_key(h.agent_id()))
+            })
             .filter_map(|h| {
                 let owed = self.respired_since_meal.get(h.agent_id()).copied()?;
                 (owed > 0.0).then(|| (h.agent_id().to_string(), owed))
@@ -2716,16 +2753,25 @@ impl IslandLife {
         // At home the household eats from its store first, and when the
         // store is empty one of them goes out for everyone at home: foragers
         // "collect food for their family each day" (Kelly 2013, p.96), so
-        // the trip gathers what the household owes, carries it back and
-        // puts it in the store. While it is out, the others at home wait.
+        // the trip gathers what the household owes and a day's food besides,
+        // carries it back and puts it in the store. Whoever finishes a
+        // meal and leaves less than `STORE_LOW_DAYS` goes out for more.
+        // While a trip is out, the others at home eat what is there or wait.
         let carbon_per_kg = composition(Material::PlantFood).carbon_per_kg;
         for (id, owed_kgc) in &eaters {
             let stands = self.standing_cell(id, rows, cols);
             let mut owed_kgc = *owed_kgc;
-            let at_home = self.at_home(stands);
+            let at_home = self.is_at_home(id, stands);
+            let chose_to_eat = self
+                .humans
+                .registry
+                .get_human(id)
+                .is_some_and(|h| crate::humans::lifecycle::is_eating(h.economy_action.kind));
+            let was_at_table = self.at_table.remove(id);
             if at_home && self.materials.stock_kg(Material::PlantFood) > 0.0 {
-                let kg =
-                    (owed_kgc / carbon_per_kg).min(self.materials.stock_kg(Material::PlantFood));
+                // A meal takes the time a meal takes.
+                let kg = owed_kgc.min(self.eats_kgc(id, dt_s)?) / carbon_per_kg;
+                let kg = kg.min(self.materials.stock_kg(Material::PlantFood));
                 let mut eaten = 0.0;
                 self.audited(|life, ledger| {
                     if life
@@ -2736,26 +2782,59 @@ impl IslandLife {
                         eaten = kg;
                     }
                 })?;
+                self.feed_body(id, eaten * carbon_per_kg, owed_kgc);
                 owed_kgc = (owed_kgc - eaten * carbon_per_kg).max(0.0);
+                if owed_kgc <= FOOD_NEED_ROUNDING_EPSILON_KGC {
+                    owed_kgc = 0.0;
+                }
                 self.respired_since_meal.insert(id.clone(), owed_kgc);
-                if owed_kgc <= 0.0 {
+                // Whoever sits down to a meal finishes it, whatever else
+                // crosses their mind meanwhile.
+                if owed_kgc > 0.0 {
+                    self.at_table.insert(id.clone());
+                }
+                let left_kgc = self.materials.stock_kg(Material::PlantFood) * carbon_per_kg;
+                if owed_kgc > 0.0
+                    || left_kgc >= STORE_LOW_DAYS * self.household_day_kgc(rows, cols)?
+                    || self.actions.has_active(id)
+                {
                     continue;
                 }
-            }
-            if at_home && self.foraging.values().any(|t| t.from_home) {
+            } else if was_at_table && !chose_to_eat {
+                // They got up, or the food ran out.
                 continue;
             }
-            let cell = cells_around(stands, FORAGE_RADIUS_CELLS, rows, cols)
-                .into_iter()
-                .find(|c| self.edible_kgc_m2(*c) > 0.0);
-            let Some(cell) = cell else {
+            let hungry = self
+                .humans
+                .registry
+                .get_human(id)
+                .is_some_and(|h| h.needs.hunger >= HUNGRY);
+            let someone_out = self.foraging.values().any(|t| t.from_home);
+            if at_home && someone_out && !hungry {
+                continue;
+            }
+            // There is food at home, and home is near: they go and eat it.
+            let home = self.placed.location;
+            if !at_home
+                && self.is_at_home(id, home)
+                && self.materials.stock_kg(Material::PlantFood) > 0.0
+                && !self.actions.has_active(id)
+                && self.within_a_days_walk(stands, home)
+            {
+                self.plan_forage(id, stands, home, 0.0)?;
+                continue;
+            }
+            let Some(cell) = self.nearest_food(stands, rows, cols) else {
                 self.shortfalls.food += 1;
                 continue;
             };
-            let wanted = if at_home {
-                self.household_owed_kgc(rows, cols)
-            } else {
+            let wanted = if !at_home {
                 owed_kgc
+            } else if someone_out {
+                // Somebody is seeing to the others: theirs, and a day's.
+                owed_kgc + self.quiet_day_kgc(id)?
+            } else {
+                self.household_owed_kgc(rows, cols) + self.household_day_kgc(rows, cols)?
             };
             self.plan_forage(id, stands, cell, wanted)?;
         }
@@ -2772,7 +2851,7 @@ impl IslandLife {
                 // At home, the tap: the tank's water is already in the
                 // stock, so drinking it moves it from the tank into the body.
                 let mut from_tank = 0.0;
-                if life.at_home(stands) && life.materials.is_registered(id) {
+                if life.is_at_home(id, stands) && life.materials.is_registered(id) {
                     if let Some(tank) = life.household_water.as_mut() {
                         let kg = tank.draw(*owed_kg);
                         if kg > 0.0 && life.materials.drink(id, kg).is_ok() {
@@ -2802,7 +2881,7 @@ impl IslandLife {
                 let owed_kg = &(*owed_kg - from_tank);
                 // At home the estate's own cell is not the tap: its water is
                 // still a walk from the house.
-                let mut drawn = if life.at_home(stands) {
+                let mut drawn = if life.is_at_home(id, stands) {
                     Err(MaterialError::DryCell)
                 } else {
                     life.materials.gather_water(
@@ -2856,6 +2935,130 @@ impl IslandLife {
         })
     }
 
+    /// `id` has eaten `eaten_kgc` of carbon in food, of the `owed_kgc` they
+    /// burned since their last full meal: their body gets that share back.
+    /// Nothing else on the island feeds anyone who can feed themselves, so
+    /// whoever finds no food lives on their stores and then starves.
+    pub(super) fn feed_body(&mut self, id: &str, eaten_kgc: f64, owed_kgc: f64) {
+        if eaten_kgc <= 0.0 || owed_kgc <= 0.0 {
+            return;
+        }
+        if let Some(h) = self.humans.registry.get_human_mut(id) {
+            h.needs.take_meal(eaten_kgc / owed_kgc);
+        }
+    }
+
+    /// The nearest cell with something to eat that someone on foot at
+    /// `stands` can walk to and back from in a day (half of
+    /// `WALKING_KM_PER_DAY` away), or the next cell where cells are wider
+    /// than that. Someone out at sea goes ashore for it, as for water.
+    fn nearest_food(
+        &self,
+        stands: (usize, usize),
+        rows: usize,
+        cols: usize,
+    ) -> Option<(usize, usize)> {
+        let radius = (self.half_a_days_walk_cells() as usize).max(FORAGE_RADIUS_CELLS);
+        cells_around(stands, radius, rows, cols)
+            .into_iter()
+            .filter(|c| self.within_a_days_walk(stands, *c))
+            .find(|c| self.ecology.edible_kgc_m2(*c) > 0.0)
+    }
+
+    fn half_a_days_walk_cells(&self) -> f64 {
+        crate::humans::WALKING_KM_PER_DAY * 1_000.0
+            / 2.0
+            / self.domain.cell_size_m(DomainLevel::Medium)
+    }
+
+    /// Whether someone on foot can go from `a` to `b` and back in a day, or
+    /// it is the next cell.
+    fn within_a_days_walk(&self, a: (usize, usize), b: (usize, usize)) -> bool {
+        let (rows, cols) = (a.0.abs_diff(b.0), a.1.abs_diff(b.1));
+        rows.max(cols) <= FORAGE_RADIUS_CELLS
+            || (rows as f64).hypot(cols as f64) <= self.half_a_days_walk_cells()
+    }
+
+    /// `id` has drunk `drunk_kg` of the `owed_kg` of water they lost since
+    /// they last drank, somewhere other than where they stand: the ground
+    /// under them, which waters whoever drinks there, may be the open sea.
+    pub(super) fn water_body(&mut self, id: &str, drunk_kg: f64, owed_kg: f64) {
+        if drunk_kg <= 0.0 || owed_kg <= 0.0 {
+            return;
+        }
+        if let Some(h) = self.humans.registry.get_human_mut(id) {
+            h.needs.take_drink(drunk_kg / owed_kg);
+        }
+    }
+
+    /// Where everyone in the middle of a timed task, or out gathering for the
+    /// household, stands: a trip from home ends at home.
+    fn at_tasks(&self) -> Vec<StandsAt> {
+        self.humans
+            .registry
+            .iter()
+            .filter(|h| {
+                self.actions.has_active(h.agent_id())
+                    || self
+                        .foraging
+                        .get(h.agent_id())
+                        .is_some_and(|trip| trip.from_home)
+            })
+            .map(|h| {
+                let id = h.agent_id().to_string();
+                let estate = self.positions.0.get(&id).copied();
+                (id, h.position, estate)
+            })
+            .collect()
+    }
+
+    /// Whoever is in the middle of a timed task stays where it is, however
+    /// their feet would have wandered: they go out for food and water from
+    /// it and come back. Only someone with nothing to eat or drink within
+    /// reach walks off to look for it.
+    fn stay_with_tasks(&mut self, stood: Vec<StandsAt>) {
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
+        let area = self.domain.cell_area_m2(DomainLevel::Medium);
+        for (id, at, estate) in stood {
+            let Some(h) = self.humans.registry.get_human(&id) else {
+                continue;
+            };
+            let kind = h.economy_action.kind;
+            let cell = |p: crate::humans::GridPosition| {
+                (
+                    p.row.clamp(0, rows as i32 - 1) as usize,
+                    p.col.clamp(0, cols as i32 - 1) as usize,
+                )
+            };
+            let (from, to) = (cell(at), cell(h.position));
+            // From room to room is not leaving.
+            if from == to || (self.at_home(from) && self.at_home(to)) {
+                continue;
+            }
+            let stranded = (crate::humans::lifecycle::is_eating(kind)
+                && self.nearest_food(from, rows, cols).is_none())
+                || (crate::humans::lifecycle::is_drinking(kind)
+                    && self.water_source_near(from, rows, cols, area).is_none());
+            if stranded {
+                continue;
+            }
+            if let Some(h) = self.humans.registry.get_human_mut(&id) {
+                h.position = at;
+            }
+            match estate {
+                Some(estate) => {
+                    self.positions.0.insert(id, estate);
+                }
+                None => {
+                    self.positions.0.remove(&id);
+                }
+            }
+        }
+    }
+
     /// The nearest cell with liquid water within reach of `stands` (and,
     /// near home, the household's stream and the cells beside it), by the
     /// distance between cell centres.
@@ -2887,23 +3090,6 @@ impl IslandLife {
             })
     }
 
-    /// Plant food a person could gather on `cell` (kg C/m²): its edible
-    /// stock, or all its biomass for an ecology with no edible layer, as
-    /// `MaterialLedger::gather_edible` takes it.
-    fn edible_kgc_m2(&self, cell: (usize, usize)) -> f64 {
-        let biomass = *self.ecology.biomass_kgc_m2.get(cell.0, cell.1);
-        match self.ecology.edible.as_ref() {
-            Some(edible) => {
-                let i = self
-                    .ecology
-                    .biomass_kgc_m2
-                    .grid_to_linear_index(cell.0, cell.1);
-                edible.at(i).min(biomass)
-            }
-            None => biomass,
-        }
-    }
-
     /// How much longer than in a full crop it takes to find fruit on `cell`:
     /// a year's crop (its share of production, never more than stands
     /// there) over the stock left, 1 where the cell has no edible layer or
@@ -2920,12 +3106,48 @@ impl IslandLife {
         let npp = *self.ecology.npp_kgc_m2_yr.get(cell.0, cell.1);
         let biomass = *self.ecology.biomass_kgc_m2.get(cell.0, cell.1);
         let full = (share * npp.max(0.0)).min(biomass.max(0.0));
-        let left = self.edible_kgc_m2(cell);
+        let left = self.ecology.edible_kgc_m2(cell);
         if full > 0.0 && left > 0.0 {
             (full / left).max(1.0)
         } else {
             1.0
         }
+    }
+
+    /// Plant carbon `id` burns in a quiet day (kg C): awake at home around
+    /// the clock, which stands in for a day's sleep and a day's work.
+    fn quiet_day_kgc(&self, id: &str) -> Result<f64, IslandLifeError> {
+        let Some(human) = self.humans.registry.get_human(id) else {
+            return Ok(0.0);
+        };
+        let met = self
+            .labour
+            .met(AWAKE_AT_HOME_ACTIVITY)
+            .map_err(IslandLifeError::Labour)?;
+        let kcal = self
+            .labour
+            .energy_kcal(&LabourBody::from_human(human), met, 86_400.0)
+            .map_err(IslandLifeError::Labour)?;
+        Ok(kcal * super::materials::respired_carbon_kg_per_kcal())
+    }
+
+    /// Plant carbon `id` gets through in `dt_s` of eating (kg C), at the
+    /// pace people eat: a day's food in `EATING_MINUTES_PER_DAY`.
+    fn eats_kgc(&self, id: &str, dt_s: f64) -> Result<f64, IslandLifeError> {
+        let day_s = crate::humans::needs::EATING_MINUTES_PER_DAY * 60.0;
+        Ok(self.quiet_day_kgc(id)? * dt_s / day_s)
+    }
+
+    /// Plant carbon everyone who lives at home, and is there, burns in a
+    /// quiet day (kg C).
+    fn household_day_kgc(&self, rows: usize, cols: usize) -> Result<f64, IslandLifeError> {
+        self.humans
+            .registry
+            .iter()
+            .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
+            .filter(|h| self.is_at_home(h.agent_id(), self.standing_cell(h.agent_id(), rows, cols)))
+            .map(|h| self.quiet_day_kgc(h.agent_id()))
+            .sum()
     }
 
     /// Plant carbon everyone alive at home owes their next meal (kg C).
@@ -2934,12 +3156,13 @@ impl IslandLife {
             .registry
             .iter()
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
-            .filter(|h| self.at_home(self.standing_cell(h.agent_id(), rows, cols)))
+            .filter(|h| self.is_at_home(h.agent_id(), self.standing_cell(h.agent_id(), rows, cols)))
             .filter_map(|h| self.respired_since_meal.get(h.agent_id()))
             .sum()
     }
 
     /// Plan `id`'s trip from `stands` to gather `owed_kgc` of plant carbon
+    /// (none is a walk home to the food there)
     /// on `cell`: the walk there and back at the packs' pace, and the food
     /// energy over Kelly's (2013) return rate for acorns, the nearest
     /// temperate tree seed with a measured rate, plus the time spent finding
@@ -2955,7 +3178,7 @@ impl IslandLife {
             return Ok(());
         };
         let body = LabourBody::from_human(human);
-        let from_home = self.at_home(stands);
+        let from_home = self.is_at_home(id, stands);
         let here = self.place_m(stands);
         let there = if cell == stands {
             here
@@ -2964,6 +3187,8 @@ impl IslandLife {
                 .cell_center_m(DomainLevel::Medium, cell.0, cell.1)
         };
         let distance_m = (there.0 - here.0).hypot(there.1 - here.1);
+        // Someone in the middle of a task goes back to it afterwards.
+        let comes_back = !from_home && self.actions.has_active(id);
         let out_s = self
             .labour
             .walking_time_s(&body, distance_m, self.climb_m(here, there), 0.0)
@@ -2984,6 +3209,11 @@ impl IslandLife {
                 .labour
                 .walking_time_s(&body, distance_m, self.climb_m(there, here), load_kg)
                 .map_err(IslandLifeError::Labour)?;
+        } else if comes_back {
+            back_s = self
+                .labour
+                .walking_time_s(&body, distance_m, self.climb_m(there, here), 0.0)
+                .map_err(IslandLifeError::Labour)?;
         }
         let ecology = |key: &str| {
             self.labour
@@ -2994,7 +3224,6 @@ impl IslandLife {
         };
         let rate_kcal_h = ecology("forage_return_rate_acorns")?;
         let search_per_handling = ecology("forage_search_per_handling_fruit")?;
-        let kcal = owed_kgc / super::materials::respired_carbon_kg_per_kcal();
         // The pack's search time was measured in a patch in fruit. Holling's
         // disc equation (1959, Can. Entomol. 91:385) finds food at a rate in
         // proportion to how much there is, so as the cell is picked over
@@ -3006,18 +3235,53 @@ impl IslandLife {
         let skill =
             self.skills
                 .time_factor(&self.learning, id, Task::Foraging, self.sim_time_s as f64);
-        let handling_s = kcal / rate_kcal_h.max(f64::MIN_POSITIVE) * 3_600.0 * skill;
+        // A failing body walks and picks slower.
+        let strength = human.strength();
+        let kgc_per_kcal = super::materials::respired_carbon_kg_per_kcal();
+        let pick_s_per_kgc = 3_600.0 / rate_kcal_h.max(f64::MIN_POSITIVE) / kgc_per_kcal
+            * skill
+            * (1.0 + search_per_handling * scarcity)
+            / strength;
+        let (out_s, back_s) = (out_s / strength, back_s / strength);
+        // Whoever eats out there stays until they have had their fill, which
+        // is what they owed when they left and what the trip itself burns.
+        if !from_home && owed_kgc > 0.0 {
+            let burns = |met: f64| {
+                self.labour
+                    .energy_kcal(&body, met, 1.0)
+                    .map(|kcal| kcal * kgc_per_kcal)
+                    .map_err(IslandLifeError::Labour)
+            };
+            let foraging_met = self
+                .labour
+                .met(FORAGING_ACTIVITY)
+                .map_err(IslandLifeError::Labour)?;
+            let walking_kgc = burns(WALKING_MET)? * (out_s + back_s);
+            // Where picking burns nearly what it brings in, they give up
+            // on being full rather than stay for ever.
+            let kept = (1.0 - burns(foraging_met)? * pick_s_per_kgc).max(0.25);
+            owed_kgc = (owed_kgc + walking_kgc) / kept;
+        }
+        // Away from home the meal is eaten where it was gathered, before
+        // they move on.
+        let meal_s = if from_home {
+            0.0
+        } else {
+            owed_kgc / self.eats_kgc(id, 1.0)?.max(f64::MIN_POSITIVE)
+        };
         self.foraging.insert(
             id.to_string(),
             ForageTrip {
                 cell,
                 kgc: owed_kgc,
                 out_s,
-                forage_s: handling_s * (1.0 + search_per_handling * scarcity),
+                forage_s: owed_kgc * pick_s_per_kgc + meal_s,
                 back_s,
                 worked_s: 0.0,
                 from_home,
                 load_kg,
+                eaten_kgc: 0.0,
+                eating: false,
             },
         );
         Ok(())
@@ -3040,6 +3304,8 @@ impl IslandLife {
             .map_err(IslandLifeError::Labour)?;
         let ids: Vec<String> = self.foraging.keys().cloned().collect();
         let mut fed: Vec<(String, ForageTrip)> = Vec::new();
+        // Who is hungry, and the carbon they have picked and not eaten.
+        let mut hungry_pickers: Vec<(String, f64)> = Vec::new();
         for id in ids {
             let Some(human) = self.humans.registry.get_human(&id) else {
                 self.foraging.remove(&id);
@@ -3049,6 +3315,14 @@ impl IslandLife {
                 self.foraging.remove(&id);
                 continue;
             }
+            if human.circadian.asleep {
+                // Nobody gathers in their sleep; they go on when they wake.
+                if let Some(h) = self.humans.registry.get_human_mut(&id) {
+                    h.labour_met = None;
+                }
+                continue;
+            }
+            let hungry = human.needs.hunger >= HUNGRY;
             let body = LabourBody::from_human(human);
             let trip = self.foraging.get_mut(&id).expect("listed");
             let picking = (trip.out_s..trip.out_s + trip.forage_s).contains(&trip.worked_s);
@@ -3073,6 +3347,10 @@ impl IslandLife {
             let carried_kg = if carried_on_return { trip.load_kg } else { 0.0 };
             let trip = self.foraging.get_mut(&id).expect("listed");
             trip.worked_s += dt_s;
+            if picking && (hungry || trip.eating) {
+                let share = ((trip.worked_s - trip.out_s) / trip.forage_s).min(1.0);
+                hungry_pickers.push((id.clone(), trip.kgc * share - trip.eaten_kgc));
+            }
             if trip.worked_s >= trip.out_s + trip.forage_s + trip.back_s {
                 fed.push((id.clone(), self.foraging.remove(&id).expect("listed")));
             }
@@ -3091,6 +3369,9 @@ impl IslandLife {
                 h.labour_met = Some(met);
             }
         }
+        for (id, picked_kgc) in hungry_pickers {
+            self.eat_while_picking(&id, picked_kgc, dt_s)?;
+        }
         if fed.is_empty() {
             return Ok(());
         }
@@ -3100,17 +3381,24 @@ impl IslandLife {
             self.domain.rows(DomainLevel::Medium),
             self.domain.cols(DomainLevel::Medium),
         );
-        // Where each meal is picked: the planned cell for a trip from home;
+        // Where each meal is picked: the planned cell for a trip that ends
+        // where it began (from home, or from a task they went back to);
         // for anyone else, the nearest food around where they now stand,
         // or, with none left there, the planned cell, where they now are.
         let fed: Vec<(String, ForageTrip)> = fed
             .into_iter()
             .map(|(id, mut trip)| {
-                if !trip.from_home {
+                if trip.kgc <= 0.0 {
+                    // Home, to eat.
+                    if let Some(h) = self.humans.registry.get_human_mut(&id) {
+                        h.position.row = trip.cell.0 as i32;
+                        h.position.col = trip.cell.1 as i32;
+                    }
+                } else if !trip.from_home && trip.back_s <= 0.0 {
                     let stands = self.standing_cell(&id, rows, cols);
                     match cells_around(stands, FORAGE_RADIUS_CELLS, rows, cols)
                         .into_iter()
-                        .find(|c| self.edible_kgc_m2(*c) > 0.0)
+                        .find(|c| self.ecology.edible_kgc_m2(*c) > 0.0)
                     {
                         Some(cell) => trip.cell = cell,
                         None => {
@@ -3124,49 +3412,131 @@ impl IslandLife {
                 (id, trip)
             })
             .collect();
+        // A long day's picking teaches more than a handful does.
+        let mut meals_gathered = Vec::with_capacity(fed.len());
+        for (id, trip) in &fed {
+            meals_gathered.push(trip.kgc / (self.quiet_day_kgc(id)? / MEALS_A_DAY));
+        }
         self.audited(|life, ledger| {
-            for (id, trip) in &fed {
-                // What they gathered is eaten; what was eaten off the cell
-                // while they worked is simply not there. Brought home, it
-                // goes into the store and the forager eats their share of it.
-                match life.materials.gather_edible(
-                    trip.kgc / carbon_per_kg,
-                    &mut life.ecology,
-                    trip.cell,
-                    area,
-                    ledger,
-                ) {
-                    Ok(gathered) => {
-                        let now_s = life.sim_time_s as f64;
-                        life.skills
-                            .practise(&life.learning, id, Task::Foraging, 1.0, now_s);
-                        let owed = life.respired_since_meal.get(id).copied().unwrap_or(0.0);
-                        let kg = if trip.from_home {
-                            gathered.min(owed / carbon_per_kg)
-                        } else {
-                            gathered
-                        };
-                        if life
-                            .materials
-                            .eat(id, Material::PlantFood, kg, ledger)
-                            .is_err()
-                        {
-                            life.shortfalls.food += 1;
-                            continue;
-                        }
-                        let owed = life.respired_since_meal.get(id).copied().unwrap_or(0.0);
-                        let remaining_kgc = (owed - kg * carbon_per_kg).max(0.0);
-                        let remaining_kgc = if remaining_kgc <= FOOD_NEED_ROUNDING_EPSILON_KGC {
-                            0.0
-                        } else {
-                            remaining_kgc
-                        };
-                        life.respired_since_meal.insert(id.clone(), remaining_kgc);
-                    }
-                    Err(_) => life.shortfalls.food += 1,
+            for ((id, trip), meals) in fed.iter().zip(&meals_gathered) {
+                if trip.kgc <= 0.0 {
+                    continue;
                 }
+                let left_kgc = (trip.kgc - trip.eaten_kgc).max(0.0);
+                if !trip.from_home {
+                    let owed = life.respired_since_meal.get(id).copied().unwrap_or(0.0);
+                    if left_kgc.min(owed) > 0.0 {
+                        life.pick_and_eat(id, left_kgc.min(owed), trip.cell, ledger);
+                    }
+                } else if left_kgc > 0.0
+                    && life
+                        .materials
+                        .gather_edible(
+                            left_kgc / carbon_per_kg,
+                            &mut life.ecology,
+                            trip.cell,
+                            area,
+                            ledger,
+                        )
+                        .is_err()
+                {
+                    // Eaten off the cell while they worked: simply not there.
+                    life.shortfalls.food += 1;
+                    continue;
+                }
+                // What came home goes into the store, for the household to
+                // eat from.
+                let now_s = life.sim_time_s as f64;
+                life.skills
+                    .practise(&life.learning, id, Task::Foraging, *meals, now_s);
             }
         })
+    }
+
+    /// `id` eats `kgc` of plant carbon straight from `cell`, or what is left
+    /// there; returns what they ate (kg C).
+    fn pick_and_eat(
+        &mut self,
+        id: &str,
+        kgc: f64,
+        cell: (usize, usize),
+        ledger: &mut Ledger,
+    ) -> f64 {
+        let area = self.domain.cell_area_m2(DomainLevel::Medium);
+        let carbon_per_kg = composition(Material::PlantFood).carbon_per_kg;
+        let eaten = self
+            .materials
+            .gather_edible(kgc / carbon_per_kg, &mut self.ecology, cell, area, ledger)
+            .and_then(|kg| {
+                self.materials.eat(id, Material::PlantFood, kg, ledger)?;
+                Ok(kg * carbon_per_kg)
+            });
+        let Ok(eaten_kgc) = eaten else {
+            self.shortfalls.food += 1;
+            return 0.0;
+        };
+        let owed = self.respired_since_meal.get(id).copied().unwrap_or(0.0);
+        self.feed_body(id, eaten_kgc, owed);
+        let left = owed - eaten_kgc;
+        self.respired_since_meal.insert(
+            id.to_string(),
+            if left <= FOOD_NEED_ROUNDING_EPSILON_KGC {
+                0.0
+            } else {
+                left
+            },
+        );
+        eaten_kgc
+    }
+
+    /// Someone hungry in the middle of gathering stops to eat, once they
+    /// have picked (`picked_kgc`, kg C, not yet eaten) what they owe or a
+    /// tenth of a day's food, until they have had enough or eaten it all.
+    /// They pick nothing meanwhile.
+    fn eat_while_picking(
+        &mut self,
+        id: &str,
+        picked_kgc: f64,
+        dt_s: f64,
+    ) -> Result<(), IslandLifeError> {
+        let owed = self.respired_since_meal.get(id).copied().unwrap_or(0.0);
+        let meal = owed.min(0.1 * self.quiet_day_kgc(id)?);
+        let bite = owed.min(picked_kgc).min(self.eats_kgc(id, dt_s)?);
+        let Some(trip) = self.foraging.get_mut(id) else {
+            return Ok(());
+        };
+        trip.eating = bite > 0.0 && (trip.eating || picked_kgc >= meal);
+        if !trip.eating {
+            return Ok(());
+        }
+        // A trip that ends in the meal has the time to eat it already.
+        if trip.from_home {
+            trip.worked_s -= dt_s;
+        }
+        let trip = trip.clone();
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
+        // Someone away from home gathers as they go.
+        let cell = if trip.from_home || trip.back_s > 0.0 {
+            trip.cell
+        } else {
+            let stands = self.standing_cell(id, rows, cols);
+            cells_around(stands, FORAGE_RADIUS_CELLS, rows, cols)
+                .into_iter()
+                .find(|c| self.ecology.edible_kgc_m2(*c) > 0.0)
+                .unwrap_or(trip.cell)
+        };
+        let mut eaten = 0.0;
+        self.audited(|life, ledger| eaten = life.pick_and_eat(id, bite, cell, ledger))?;
+        let carbon_per_kg = composition(Material::PlantFood).carbon_per_kg;
+        if let Some(trip) = self.foraging.get_mut(id) {
+            trip.eaten_kgc += eaten;
+            trip.load_kg = (trip.load_kg - eaten / carbon_per_kg).max(0.0);
+            trip.eating = eaten > 0.0;
+        }
+        Ok(())
     }
 
     /// Plan `id`'s walk from `stands` to `source`. From home with the
@@ -3197,7 +3567,7 @@ impl IslandLife {
         let mut carry_kg = 0.0;
         let mut back_s = 0.0;
         let mut cans_kg = 0.0;
-        if let (true, Some(tank)) = (self.at_home(stands), self.household_water.as_ref()) {
+        if let (true, Some(tank)) = (self.is_at_home(id, stands), self.household_water.as_ref()) {
             let can = tank.spec.jerrycan_l;
             let empty_kg = cans * tank.spec.jerrycan_empty_kg;
             let max_kg = self.labour.max_load_kg(&body).ok()?;
@@ -3217,17 +3587,26 @@ impl IslandLife {
                     .ok()?;
             }
         }
+        if carry_kg <= 0.0 && self.actions.has_active(id) {
+            // Someone in the middle of a task goes back to it afterwards.
+            back_s = self
+                .labour
+                .walking_time_s(&body, distance_m, self.climb_m(there, here), 0.0)
+                .ok()?;
+        }
         // The empty cans go out too, and a light body walks slower for them.
         let out_s = self
             .labour
             .walking_time_s(&body, distance_m, self.climb_m(here, there), cans_kg)
             .ok()?;
+        // A failing body walks slower.
+        let strength = human.strength();
         self.water_trips.insert(
             id.to_string(),
             WaterTrip {
                 source,
-                out_s,
-                back_s,
+                out_s: out_s / strength,
+                back_s: back_s / strength,
                 worked_s: 0.0,
                 carry_kg,
                 reached: false,
@@ -3238,8 +3617,8 @@ impl IslandLife {
     }
 
     /// Move everyone on a water trip along by `dt_s`: out to the source, a
-    /// drink there (and the jerrycans filled), then home. Someone not going
-    /// home stays at the water. Walking costs the walking MET above sitting
+    /// drink there (and the jerrycans filled), then home, or back to the task
+    /// they were in the middle of. Anyone else stays at the water. Walking costs the walking MET above sitting
     /// at home, as felling's walk does, raised by Pandolf's equation for
     /// the cans and the water they carry.
     fn water_trips_step(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
@@ -3263,6 +3642,9 @@ impl IslandLife {
                 };
                 if !matches!(human.profile.status, mk_core::human::HumanStatus::Alive) {
                     life.water_trips.remove(&id);
+                    continue;
+                }
+                if human.circadian.asleep {
                     continue;
                 }
                 let trip = life.water_trips.get_mut(&id).expect("listed");
@@ -3291,6 +3673,7 @@ impl IslandLife {
                                 ledger,
                             );
                             *life.water_drunk_kg.entry(id.clone()).or_insert(0.0) += kg;
+                            life.water_body(&id, kg, owed);
                             life.lost_since_drink
                                 .insert(id.clone(), (owed - kg).max(0.0));
                         }
@@ -3311,7 +3694,8 @@ impl IslandLife {
                     };
                     let trip = life.water_trips.get_mut(&id).expect("listed");
                     trip.carry_kg = filled;
-                    if filled <= 0.0 {
+                    let going_back = carry <= 0.0 && trip.back_s > 0.0;
+                    if filled <= 0.0 && !going_back {
                         // Not going home with water: they stay at the source.
                         life.water_trips.remove(&id);
                         if let Some(h) = life.humans.registry.get_human_mut(&id) {
@@ -3391,6 +3775,13 @@ impl IslandLife {
     pub(super) fn at_home(&self, cell: (usize, usize)) -> bool {
         let (row, col) = self.placed.location;
         (row..=row + 1).contains(&cell.0) && (col..=col + 1).contains(&cell.1)
+    }
+
+    /// Whether `id`, standing on `cell`, is at home in the founders' house.
+    /// Someone from the town who walks over the estate is not: its pantry
+    /// and its tap are not theirs.
+    pub(super) fn is_at_home(&self, id: &str, cell: (usize, usize)) -> bool {
+        !self.townsfolk.contains(id) && self.at_home(cell)
     }
 
     /// Living members of the founders' household who are at home.
@@ -3683,12 +4074,57 @@ impl IslandLife {
         Ok(())
     }
 
+    /// Who has a job in the town they could go and work at now: grown, not
+    /// already busy with something else, and with hours of the fortnight left.
+    fn open_jobs(&self) -> BTreeMap<String, super::humans::OpenJob> {
+        let (Some(money), Some(workplace)) = (self.money.as_ref(), self.town_cell) else {
+            return BTreeMap::new();
+        };
+        let mut jobs = BTreeMap::new();
+        for staff in money.enterprises.iter().flat_map(|e| &e.staff) {
+            let id = &staff.person;
+            if staff.hours_unpaid >= super::society::FORTNIGHT_HOURS
+                || !self.townsfolk.contains(id)
+                || self.is_on_an_errand(id)
+                || !self.humans.registry.get_human(id).is_some_and(|h| {
+                    h.development.age_years >= super::embodiment::MINIMUM_ADULT_CONSENT_AGE_YEARS
+                })
+            {
+                continue;
+            }
+            let fortnight_cents = staff.hourly_cents as f64 * super::society::FORTNIGHT_HOURS;
+            let savings = money
+                .ledger
+                .balance(&super::economy::money::Holder::Person(id.clone()))
+                .max(0) as f64;
+            jobs.insert(
+                id.clone(),
+                super::humans::OpenJob {
+                    wage_need: fortnight_cents / (fortnight_cents + savings),
+                    workplace,
+                },
+            );
+        }
+        jobs
+    }
+
+    /// Whether `id` is out for food or water, on a saw crew or at a timed
+    /// task, and so cannot also be at work.
+    fn is_on_an_errand(&self, id: &str) -> bool {
+        self.actions.has_active(id)
+            || self.foraging.contains_key(id)
+            || self.water_trips.contains_key(id)
+            || self.is_on_a_saw_crew(id)
+    }
+
     /// Hours at the town's practice and school (Task 8): a member of staff
     /// who is alive, awake, in the town and whose own choice right now is
     /// to work (upstream's autonomy chose a working action, not rest, food,
     /// water, shelter or company) works `dt_s` at their job, on the books
     /// for the next pay run. Nobody is rostered: an hour counts only when
-    /// the person chose to spend it working.
+    /// the person chose to spend it working. Being at work without working
+    /// earns nothing (owner, 2026-12-24), nor does a minute already spent out
+    /// for food or water.
     fn town_work(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
         let Some(cell) = self.town_cell else {
             return Ok(());
@@ -3703,6 +4139,8 @@ impl IslandLife {
             .humans
             .registry
             .iter()
+            // Processing the pay is booked when it is done (`pay_staff`).
+            .filter(|h| !self.actions.is_processing_pay(h.agent_id()))
             .filter(|h| {
                 self.townsfolk.contains(h.agent_id())
                     || (!self.actions.has_active(h.agent_id())
@@ -3715,6 +4153,10 @@ impl IslandLife {
             .filter(|h| !h.circadian.asleep)
             .filter(|h| (h.position.row, h.position.col) == (cell.0 as i32, cell.1 as i32))
             .filter(|h| is_working(h.economy_action.kind))
+            .filter(|h| {
+                !self.foraging.contains_key(h.agent_id())
+                    && !self.water_trips.contains_key(h.agent_id())
+            })
             .map(|h| h.agent_id().to_string())
             .collect();
         for id in at_work {
@@ -3733,31 +4175,128 @@ impl IslandLife {
 
     /// The month's money, once a month has ended: loan instalments, each
     /// business's close and dividends, and the money audit. Every 14 days the
-    /// staff are paid too, and their payslips filed.
+    /// staff's pay falls due, for somebody to process.
     fn economy_step(&mut self) -> Result<(), IslandLifeError> {
         let now_s = self.sim_time_s;
-        let payday = self
-            .money
-            .as_ref()
-            .and_then(|e| e.next_payroll_s)
-            .is_some_and(|at_s| now_s >= at_s);
-        if payday {
-            let pay = PayReference::from_reference(self.labour.library()).map_err(|e| {
-                IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
-            })?;
-            let slips = {
-                let economy = self.money.as_mut().expect("checked above");
-                economy
-                    .advance_with_payroll(now_s, &pay)
-                    .map_err(IslandLifeError::Economy)?
-                    .0
-            };
-            self.file_payslips(&slips)
-                .map_err(IslandLifeError::Society)?;
-        } else if let Some(economy) = self.money.as_mut() {
+        if let Some(economy) = self.money.as_mut() {
+            economy.call_scheduled_paydays(now_s);
+        }
+        self.take_up_payroll()?;
+        if let Some(economy) = self.money.as_mut() {
             economy.advance(now_s).map_err(IslandLifeError::Economy)?;
         }
         Ok(())
+    }
+
+    /// Who may process `name`'s pay: its living administration team, or its
+    /// living owners while it has none.
+    pub fn payroll_processors(&self, name: &str) -> Vec<String> {
+        let Some(enterprise) = self.money.as_ref().and_then(|m| m.enterprise(name)) else {
+            return Vec::new();
+        };
+        let able = |id: &str| {
+            self.humans.registry.get_human(id).is_some_and(|h| {
+                matches!(h.profile.status, mk_core::human::HumanStatus::Alive)
+                    && h.development.age_years >= super::embodiment::MINIMUM_ADULT_CONSENT_AGE_YEARS
+            })
+        };
+        let admins: Vec<String> = enterprise
+            .staff
+            .iter()
+            .filter(|s| s.admin && able(&s.person))
+            .map(|s| s.person.clone())
+            .collect();
+        if !admins.is_empty() {
+            return admins;
+        }
+        enterprise
+            .shareholders
+            .iter()
+            .filter_map(|(holder, _)| match holder {
+                super::economy::money::Holder::Person(id) if able(id) => Some(id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Where pay is waiting, the first of those who may process it, is awake
+    /// and is free sits down to it. It is a duty (owner, 2026-12-24), so it
+    /// comes before company, exploring and other work, but not before food,
+    /// water, shelter or rest. Someone an external agent acts for decides for
+    /// themselves (`ProcessPayroll`).
+    fn take_up_payroll(&mut self) -> Result<(), IslandLifeError> {
+        let waiting: Vec<String> = self.money.as_ref().map_or_else(Vec::new, |m| {
+            m.enterprises
+                .iter()
+                .filter(|e| e.payroll_due_s.is_some() && !self.actions.pay_in_hand(&e.name))
+                .map(|e| e.name.clone())
+                .collect()
+        });
+        for enterprise in waiting {
+            let taker = self.payroll_processors(&enterprise).into_iter().find(|id| {
+                matches!(
+                    self.embodiments.cognition_provider(id),
+                    super::embodiment::CognitionProvider::Native
+                ) && !self.is_on_an_errand(id)
+                    && self.humans.registry.get_human(id).is_some_and(|h| {
+                        !h.circadian.asleep && !answers_the_body(h.economy_action.kind)
+                    })
+            });
+            if let Some(inhabitant_id) = taker {
+                self.submit_native_timed_action(super::actions::NativeTimedActionCommand {
+                    inhabitant_id,
+                    request: super::actions::TimedActionRequest::ProcessPayroll { enterprise },
+                })
+                .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `id` holds one end of a two-person saw just now.
+    fn is_on_a_saw_crew(&self, id: &str) -> bool {
+        self.hauling.iter().any(|(primary, job)| {
+            job.tasks.front().is_some_and(|task| match &task.action {
+                timber::HaulAction::CrossCutCrew { partner_id, .. } => {
+                    primary == id || partner_id == id
+                }
+                _ => false,
+            })
+        })
+    }
+
+    /// `processor` has finished `name`'s pay run after `worked_s`: their own
+    /// time goes on the books if they are on its staff, everyone is paid as
+    /// far as the business's money goes, and the payslips are filed. Returns
+    /// how many payslips there were.
+    pub(super) fn pay_staff(
+        &mut self,
+        name: &str,
+        processor: &str,
+        worked_s: f64,
+    ) -> Result<usize, IslandLifeError> {
+        let pay = PayReference::from_reference(self.labour.library()).map_err(|e| {
+            IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
+        })?;
+        let now_s = self.sim_time_s;
+        let Some(money) = self.money.as_mut() else {
+            return Ok(0);
+        };
+        if let Some(enterprise) = money
+            .enterprises
+            .iter_mut()
+            .find(|e| e.name == name && e.staff.iter().any(|s| s.person == processor))
+        {
+            enterprise
+                .record_hours(&pay, processor, worked_s / 3_600.0)
+                .map_err(|e| IslandLifeError::Economy(e.into()))?;
+        }
+        let slips = money
+            .pay_staff_of(name, &pay, now_s, processor)
+            .map_err(IslandLifeError::Economy)?;
+        self.file_payslips(&slips)
+            .map_err(IslandLifeError::Society)?;
+        Ok(slips.len())
     }
 
     /// Sell a town home from the founders to `buyer` using the island's bank
@@ -4897,9 +5436,27 @@ impl IslandLife {
             self.sim_time_s += human_s;
             self.tick += 1;
             let started = std::time::Instant::now();
+            let at_tasks;
             {
                 let energy = self.energy.clone();
+                at_tasks = self.at_tasks();
+                let jobs = self.open_jobs();
+                let at_a_meal: BTreeSet<String> = self
+                    .foraging
+                    .iter()
+                    .filter(|(_, trip)| trip.eating)
+                    .map(|(id, _)| id)
+                    .chain(&self.at_table)
+                    .cloned()
+                    .collect();
                 let ctx = RegionalHumanContext {
+                    jobs: &jobs,
+                    counted_food: Some(super::humans::CountedFood {
+                        pantry: (self.materials.stock_kg(Material::PlantFood) > 0.0)
+                            .then_some(self.placed.location),
+                        townsfolk: &self.townsfolk,
+                        at_a_meal: &at_a_meal,
+                    }),
                     computer_bridge: self.computer_bridge.as_ref().map(|h| h.as_bridge()),
                     property: &self.placed.property,
                     layout: &self.placed.layout,
@@ -4938,6 +5495,7 @@ impl IslandLife {
                 self.embodiments
                     .consume_executed_intentions(self.tick, &alive_bound_ids);
             }
+            self.stay_with_tasks(at_tasks);
             let humans_done = std::time::Instant::now();
             self.timings.humans += humans_done - started;
             self.bury_the_dead()?;
@@ -5024,11 +5582,13 @@ impl IslandLife {
             self.industry_step(human_s as f64)?;
             self.town_work(human_s as f64)?;
             self.economy_step()?;
-            self.meals()?;
+            self.meals(human_s as f64)?;
             self.water_trips_step(human_s as f64)?;
             // After the water: a trip that ends at a source moves its
             // walker, and a meal is picked around where they end up.
             self.foraging_step(human_s as f64)?;
+            // A mother who has just walked somewhere to eat took them along.
+            self.keep_children_with_mothers();
             // A death is written at once: every other record can lag a
             // cadence and catch up, but a dead person's folder never will.
             for id in died {
@@ -5135,6 +5695,7 @@ impl IslandLife {
         h.update(canonical(&self.wood_burner).as_bytes());
         h.update(canonical(&self.water_trips).as_bytes());
         h.update(canonical(&self.foraging).as_bytes());
+        h.update(canonical(&self.at_table).as_bytes());
         h.update(canonical(&self.industry).as_bytes());
         h.update(canonical(&self.money).as_bytes());
         h.update(canonical(&self.town_cell).as_bytes());
@@ -5228,6 +5789,17 @@ fn is_working(kind: crate::humans::ActionKind) -> bool {
             | crate::humans::ActionKind::Transfer
             | crate::humans::ActionKind::Code
             | crate::humans::ActionKind::Work
+    )
+}
+
+/// An action that answers a need of the body.
+fn answers_the_body(kind: crate::humans::ActionKind) -> bool {
+    matches!(
+        kind,
+        crate::humans::ActionKind::Rest
+            | crate::humans::ActionKind::SeekWater
+            | crate::humans::ActionKind::SeekFood
+            | crate::humans::ActionKind::SeekShelter
     )
 }
 
@@ -7117,7 +7689,7 @@ mod tests {
         let stands = life.standing_cell("Gem-D", rows, cols);
         let cell = cells_around(stands, FORAGE_RADIUS_CELLS, rows, cols)
             .into_iter()
-            .find(|c| life.edible_kgc_m2(*c) > 0.0 && life.forage_scarcity(*c) == 1.0)
+            .find(|c| life.ecology.edible_kgc_m2(*c) > 0.0 && life.forage_scarcity(*c) == 1.0)
             .expect("a cell in fruit");
         let owed = 1_000.0 * super::super::materials::respired_carbon_kg_per_kcal();
         life.plan_forage("Gem-D", stands, cell, owed).unwrap();
@@ -7166,7 +7738,7 @@ mod tests {
         life.respired_since_meal.insert("Gem-D".into(), owed);
         let audits = life.audits_closed;
 
-        life.meals().unwrap();
+        life.meals(60.0).unwrap();
         let trip = life
             .foraging
             .get("Gem-D")
@@ -7193,10 +7765,13 @@ mod tests {
             .and_then(|i| i.central())
             .unwrap();
         assert_eq!(search, 0.5, "O'Connell and Hawkes's Solanum fruit trips");
-        let handling_s = kcal / rate * 3_600.0;
+        // What they owe, and a day's food for the house besides.
+        let per_kcal = super::super::materials::respired_carbon_kg_per_kcal();
+        assert!(trip.kgc > owed);
+        let handling_s = trip.kgc / per_kcal / rate * 3_600.0;
         assert!((trip.forage_s - handling_s * 1.5).abs() < 1e-6 * trip.forage_s);
         // Choosing to eat again while out does not start a second trip.
-        life.meals().unwrap();
+        life.meals(60.0).unwrap();
         assert_eq!(life.foraging["Gem-D"], trip);
 
         let foraging_met = life.labour.met(FORAGING_ACTIVITY).unwrap();
@@ -7210,12 +7785,23 @@ mod tests {
             assert!(met == Some(foraging_met) || met == Some(WALKING_MET));
         }
         assert!(worked >= trip.out_s + trip.forage_s + trip.back_s);
+        // Then they sit down to it, for as long as a meal takes: a day's
+        // food in about an hour.
+        assert_eq!(life.respired_since_meal["Gem-D"], owed);
+        let expected = owed / life.eats_kgc("Gem-D", 60.0).unwrap();
+        let mut minutes = 0.0;
+        while life.respired_since_meal["Gem-D"] > 0.0 && minutes < 120.0 {
+            life.meals(60.0).unwrap();
+            minutes += 1.0;
+        }
+        assert!((expected - minutes).abs() <= 1.0, "ate for {minutes}");
+        assert!((30.0..=110.0).contains(&minutes), "ate for {minutes}");
         assert!(
             life.respired_since_meal["Gem-D"] < 1e-9,
             "the meal was eaten: {} kg C still owed",
             life.respired_since_meal["Gem-D"]
         );
-        assert_eq!(life.audits_closed, audits + 1, "the meal closed its books");
+        assert!(life.audits_closed > audits, "the meal closed its books");
         assert!(
             *life.labour_kcal.get("Gem-D").unwrap() > 0.0,
             "gathering cost energy"
@@ -7266,12 +7852,14 @@ mod tests {
         eat(&mut life, "Gem-D", crate::humans::ActionKind::SeekFood);
         eat(&mut life, "Gem-K", crate::humans::ActionKind::Rest);
         assert_eq!(life.materials.stock_kg(Material::PlantFood), 0.0);
-        life.meals().unwrap();
+        life.meals(60.0).unwrap();
         let trip = life.foraging.get("Gem-D").expect("Gem-D goes out").clone();
+        let day = life.household_day_kgc(rows, cols).unwrap();
+        assert!(day > 0.0);
         assert!(trip.from_home);
         assert!(
-            (trip.kgc - (d_owes + k_owes)).abs() < 1e-12,
-            "for both of them"
+            (trip.kgc - (d_owes + k_owes + day)).abs() < 1e-12,
+            "for both of them, and a day's food besides"
         );
         let carbon_per_kg = composition(Material::PlantFood).carbon_per_kg;
         assert!((trip.load_kg - trip.kgc / carbon_per_kg).abs() < 1e-9);
@@ -7279,32 +7867,52 @@ mod tests {
 
         // Gem-K, hungry while Gem-D is out, waits for the food.
         eat(&mut life, "Gem-K", crate::humans::ActionKind::SeekFood);
-        life.meals().unwrap();
+        life.meals(60.0).unwrap();
         assert!(!life.foraging.contains_key("Gem-K"), "a second trip");
         let shortfalls = life.shortfalls.food;
 
         while life.foraging.contains_key("Gem-D") {
             life.foraging_step(600.0).unwrap();
         }
-        assert!(life.respired_since_meal["Gem-D"] < 1e-12, "Gem-D ate");
         let stored = life.materials.stock_kg(Material::PlantFood);
         assert!(
-            (stored - k_owes / carbon_per_kg).abs() < 1e-9,
-            "the store holds Gem-K's share: {stored} kg"
+            (stored - trip.kgc / carbon_per_kg).abs() < 1e-9,
+            "the store holds what was brought: {stored} kg"
         );
 
-        // Gem-K eats from the store: no trip, nothing left over.
-        life.meals().unwrap();
-        assert!(!life.foraging.contains_key("Gem-K"));
-        assert!(life.respired_since_meal["Gem-K"] < 1e-12, "Gem-K ate");
-        assert!(life.materials.stock_kg(Material::PlantFood) < 1e-9);
+        // Both eat from the store without a trip while it is well filled.
+        eat(&mut life, "Gem-D", crate::humans::ActionKind::SeekFood);
+        for _ in 0..120 {
+            life.meals(60.0).unwrap();
+        }
+        assert!(life.respired_since_meal["Gem-K"] < 1e-9, "Gem-K ate");
+        assert!(life.respired_since_meal["Gem-D"] < 1e-9, "Gem-D ate");
         assert_eq!(life.shortfalls.food, shortfalls);
+        assert!(life.foraging.is_empty(), "there is food in the house");
+        let left = life.materials.stock_kg(Material::PlantFood) * carbon_per_kg;
+        assert!((left - day).abs() < 1e-9, "a day's food left");
+
+        // When it runs low, whoever saw it finishes their meal and then goes
+        // out for more.
+        life.respired_since_meal.insert("Gem-K".into(), 0.6 * day);
+        let mut minutes = 0;
+        while life.foraging.is_empty() && minutes < 120 {
+            assert!(life.respired_since_meal["Gem-K"] > 0.0);
+            life.meals(60.0).unwrap();
+            minutes += 1;
+        }
+        assert!(minutes > 5, "a meal in {minutes} minutes");
+        assert!(life.respired_since_meal["Gem-K"] < 1e-9, "finished first");
+        assert!(life.foraging["Gem-K"].from_home, "then went out for more");
+        life.foraging.clear();
 
         // A household owing more than one person can carry gets one load.
         life.respired_since_meal
             .insert("Gem-D".into(), 1.0e6 * per_kcal);
         eat(&mut life, "Gem-K", crate::humans::ActionKind::Rest);
-        life.meals().unwrap();
+        while life.foraging.is_empty() {
+            life.meals(3_600.0).unwrap();
+        }
         let trip = life.foraging.get("Gem-D").expect("out again").clone();
         let body = LabourBody::from_human(life.humans.registry.get_human("Gem-D").unwrap());
         let most = life.labour.sustainable_load_kg(&body).unwrap();

@@ -302,7 +302,7 @@ async function showIndustry() {
       parts.append(el("h3", "Businesses"));
       parts.append(
         table(
-          ["Business", "Staff", "This month in", "This month out", "Last month's profit", "Payslips", "Wages owed"],
+          ["Business", "Staff", "This month in", "This month out", "Last month's profit", "Payslips", "Wages owed", "Pay processed by"],
           data.enterprises.map((e) => [
             e.name,
             String(e.staff),
@@ -311,6 +311,7 @@ async function showIndustry() {
             e.last_close ? dollars(e.last_close.profit) : "No month closed yet",
             String(e.payslips),
             dollars(e.wages_owed_cents),
+            `${(e.pay_processed_by ?? []).join(" or ") || "Nobody"}${e.pay_waiting ? " (payday waiting)" : ""}`,
           ]),
         ),
       );

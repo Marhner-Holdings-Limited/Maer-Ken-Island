@@ -1400,6 +1400,24 @@ async fn god_operator_endpoints_are_control_gated_and_public_spectator_never_lea
     .await;
     assert_eq!(payroll_outcome["state"], "intervened", "{payroll_outcome}");
 
+    // So does offering an administrator's job.
+    let admin_unauth = post_world_json(
+        &filter,
+        "/api/world/enterprises/admin",
+        Some(read_header.as_str()),
+        &serde_json::json!({ "enterprise": "Gem Health" }),
+    )
+    .await;
+    assert_eq!(admin_unauth.0, StatusCode::UNAUTHORIZED);
+    let admin_refused = queue_and_poll_world_command(
+        &filter,
+        "/api/world/enterprises/admin",
+        ctrl_header.as_str(),
+        &serde_json::json!({ "enterprise": "No Such Business" }),
+    )
+    .await;
+    assert_eq!(admin_refused["state"], "refused", "{admin_refused}");
+
     // The owner's approval of founders' money needs the control token too.
     let fund_unauth = post_world_json(
         &filter,

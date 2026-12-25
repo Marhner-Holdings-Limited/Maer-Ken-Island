@@ -73,7 +73,7 @@ const SLEEP_ONSET_THRESHOLD: f64 = 0.9;
 const WAKE_THRESHOLD: f64 = 0.6;
 /// Sleep pressure at which sleep can no longer be resisted, whatever the
 /// clock says: about 45 h of continuous wakefulness from a rested start.
-const INVOLUNTARY_SLEEP_PRESSURE: f64 = 0.93;
+pub(super) const INVOLUNTARY_SLEEP_PRESSURE: f64 = 0.93;
 
 /// Longest step whose sleep and wake are resolved (hours). A longer step
 /// (a day-long decision period) contains a whole night: the human is

@@ -207,6 +207,8 @@ fn the_affordance_is_offered_in_the_computer_room_and_nowhere_else() {
     let positions = life.positions.clone();
 
     let without = RegionalHumanContext {
+        jobs: &std::collections::BTreeMap::new(),
+        counted_food: None,
         property: &life.placed.property,
         layout: &life.placed.layout,
         physical: &life.physical,
@@ -224,6 +226,8 @@ fn the_affordance_is_offered_in_the_computer_room_and_nowhere_else() {
 
     let bridge = AlwaysFails::new();
     let with = RegionalHumanContext {
+        jobs: &std::collections::BTreeMap::new(),
+        counted_food: None,
         computer_bridge: Some(&bridge),
         ..without
     };

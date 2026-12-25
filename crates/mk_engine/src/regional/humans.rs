@@ -102,6 +102,56 @@ pub struct RegionalHumanContext<'a> {
     /// which means the island stops being reproducible, deliberately, and
     /// is why this is opt-in and why `replay`/`inspect` never attach it.
     pub computer_bridge: Option<&'a dyn crate::humans::computer_bridge::ComputerBridge>,
+    /// Those with a job they could go and work at now, by agent id.
+    pub jobs: &'a BTreeMap<String, OpenJob>,
+    /// Set where the island feeds bodies what people have really eaten: what
+    /// there is to eat, which is then what they see.
+    pub counted_food: Option<CountedFood<'a>>,
+}
+
+/// What there really is to eat on the island.
+#[derive(Debug, Clone, Copy)]
+pub struct CountedFood<'a> {
+    /// The estate's corner cell, while its pantry has food in it. The house
+    /// covers that cell and the next each way.
+    pub pantry: Option<(usize, usize)>,
+    /// Those whose pantry it is not.
+    pub townsfolk: &'a std::collections::BTreeSet<String>,
+    /// Those in the middle of a meal.
+    pub at_a_meal: &'a std::collections::BTreeSet<String>,
+}
+
+impl CountedFood<'_> {
+    /// How easily `agent_id` gets food at `cell`, whose greenery alone would
+    /// give `abundance`: plenty at their own pantry, and none where nothing
+    /// that can be eaten is left, however green it is.
+    fn access(
+        &self,
+        ecology: &RegionalEcologyState,
+        agent_id: &str,
+        cell: (usize, usize),
+        abundance: f64,
+    ) -> f64 {
+        let in_house = self.pantry.is_some_and(|(row, col)| {
+            (row..=row + 1).contains(&cell.0) && (col..=col + 1).contains(&cell.1)
+        });
+        if in_house && !self.townsfolk.contains(agent_id) {
+            1.0
+        } else if ecology.edible_kgc_m2(cell) > 0.0 {
+            abundance.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+/// A job someone holds, with hours left to work.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OpenJob {
+    /// How far the wage answers their want of money, 0 to 1.
+    pub wage_need: f64,
+    /// Where the work is (medium row, col).
+    pub workplace: (usize, usize),
 }
 
 /// Minimum average daylight factors of BS 8206-2:2008 (daylighting code
@@ -367,7 +417,8 @@ pub fn observe(
         ((domain.cell_center_m(medium, r, c).1) / domain.cell_size_m(DomainLevel::Coarse)) as usize;
     let coarse_c =
         ((domain.cell_center_m(medium, r, c).0) / domain.cell_size_m(DomainLevel::Coarse)) as usize;
-    build_observation(&ObservationFacts {
+    let job = ctx.jobs.get(agent_id);
+    let mut observation = build_observation(&ObservationFacts {
         tick,
         ambient_temperature_c: temperature_k - KELVIN_TO_CELSIUS_OFFSET,
         hydration_access: hydration,
@@ -390,7 +441,18 @@ pub fn observe(
         lamp_lux,
         daylight_factor,
         indoors: house_room.is_some(),
-    })
+    });
+    observation.wage_need = job.map_or(0.0, |j| j.wage_need);
+    observation.way_to_work = job
+        .map(|j| j.workplace)
+        .filter(|w| *w != (r, c))
+        .map(|w| (w.0 as i32, w.1 as i32));
+    if let Some(food) = &ctx.counted_food {
+        observation.meals_are_counted = true;
+        observation.at_a_meal = food.at_a_meal.contains(agent_id);
+        observation.caloric_access = food.access(ctx.ecology, agent_id, (r, c), abundance);
+    }
+    observation
 }
 
 /// Step the humans by `dt_seconds` through upstream's `HumanSystem::step_on`

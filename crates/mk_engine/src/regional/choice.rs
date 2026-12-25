@@ -295,6 +295,18 @@ pub fn draw(seed: &[u8; 32], label: &str) -> f64 {
 }
 
 impl Wills {
+    /// `id`'s will as it is, or as it would be made, without keeping it.
+    pub fn view(&self, seed: &[u8; 32], id: &str, openness: f64) -> Will {
+        let mut one = Self(
+            self.0
+                .get(id)
+                .map(|w| (id.to_string(), w.clone()))
+                .into_iter()
+                .collect(),
+        );
+        one.of(seed, id, openness).clone()
+    }
+
     /// `id`'s will, made on first use from their openness and their own
     /// draws for what they want to become.
     pub fn of(&mut self, seed: &[u8; 32], id: &str, openness: f64) -> &mut Will {

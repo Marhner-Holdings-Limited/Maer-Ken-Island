@@ -422,6 +422,18 @@ pub fn sections(human: &HumanBeing, summary: &HumanSummary, folder: Option<&str>
         "Hunger, thirst and tiredness, as the survival model tracks them.",
         vec![
             text("Overall", survival_word(needs.status)),
+            noted(
+                "In danger",
+                human
+                    .dying()
+                    .map_or("No".to_string(), |d| spaced(&format!("{:?}", d.cause))),
+                "What they can feel killing them, if anything.",
+            ),
+            scale(
+                "Nearness to death",
+                human.dying().map_or(0.0, |d| d.nearness),
+                "0% is where they first feel it, 100% is death. It drives their pain, fear and choices.",
+            ),
             scale("Hunger", needs.hunger, "0% is fed, 100% is starving."),
             scale("Thirst", needs.thirst, "0% is watered, 100% is parched."),
             scale(
@@ -835,6 +847,25 @@ mod tests {
             .find(|field| field.label == "Blood oxygen")
             .unwrap();
         assert_eq!(oxygen.value, "97% saturation");
+    }
+
+    #[test]
+    fn someone_dying_of_thirst_is_shown_to_be_and_someone_well_is_not() {
+        let (population, id) = founder();
+        let mut human = population.get(&id).unwrap().clone();
+        let shown = |human: &HumanBeing, label: &str| {
+            sections(human, &summarize(human), None)
+                .into_iter()
+                .flat_map(|s| s.fields)
+                .find(|f| f.label == label)
+                .unwrap_or_else(|| panic!("no {label}"))
+        };
+        assert_eq!(shown(&human, "In danger").value, "No");
+        assert_eq!(shown(&human, "Nearness to death").meter, Some(0.0));
+
+        human.needs.hydration = 0.01;
+        assert_eq!(shown(&human, "In danger").value, "Thirst");
+        assert!(shown(&human, "Nearness to death").meter.unwrap() > 0.5);
     }
 
     #[test]

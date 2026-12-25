@@ -77,6 +77,7 @@ TimedActionName = Literal[
     "consume_food",
     "consume_water",
     "work_enterprise_shift",
+    "process_payroll",
 ]
 
 _TIMED_ACTION_SPEC: dict[str, tuple[dict[str, str], set[str]]] = {
@@ -94,6 +95,7 @@ _TIMED_ACTION_SPEC: dict[str, tuple[dict[str, str], set[str]]] = {
     "consume_food": ({"material": "str", "kg_wanted": "pos_float"}, set()),
     "consume_water": ({"kg_wanted": "pos_float"}, set()),
     "work_enterprise_shift": ({"enterprise": "str", "hours": "pos_float"}, set()),
+    "process_payroll": ({"enterprise": "str"}, set()),
 }
 
 

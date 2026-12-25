@@ -243,7 +243,17 @@ const DAY: u64 = 86_400;
 /// nobody is paid within this week. Clearing that one field at the end of the
 /// week gives the previous pin `62ecd2b8` again, and every figure printed is
 /// unchanged.
-const WEEK_DIGEST: &str = "ab1e328a26ef5e4c3cb23414ec842f95d9c12be8a39a4caa10f3ba58e75a5101";
+///
+/// Re-pinned on 2026-12-25 when the founders began to live on food they
+/// gather and eat (owner, 2026-12-24): meals and gathering take their time,
+/// foragers eat as they pick and rest at night, a meal is finished once
+/// begun, hunger wakes a sleeper, and people walk home to bed. The rest of
+/// the test passed first, on two machines with this same digest: 59,267
+/// ledger audits (167 hourly water audits), 0 food and water shortfalls,
+/// Gem-D body carbon 12.9/13.0 kg, 91 minutes a day eating, asleep at home
+/// 53/54 h; Gem-K 10.4/10.4 kg, 75 minutes, 52/52 h; glycogen never below
+/// 0.33 for either; NPP 471 g C/m2/yr; and the year-weather test passed.
+const WEEK_DIGEST: &str = "5db239f4f9b316aa2c35cc335c6b10032dfd32fd4af07915cc9b3e8699caa42f";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -376,9 +386,16 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
         for id in ["Gem-D", "Gem-K"] {
             let h = w.humans.registry.get_human(id).unwrap();
             let meals = fed.entry(id).or_insert((0, 1.0));
-            meals.0 += u32::from(mk_engine::humans::lifecycle::is_eating(
-                h.economy_action.kind,
-            ));
+            // Out gathering, they are eating only while they stop to eat:
+            // the walk and the picking are work.
+            let eating = w.foraging.get(id).map_or_else(
+                || {
+                    w.at_table.contains(id)
+                        || mk_engine::humans::lifecycle::is_eating(h.economy_action.kind)
+                },
+                |trip| trip.eating,
+            );
+            meals.0 += u32::from(eating);
             meals.1 = meals.1.min(h.needs.glucose);
             if minute % 60 != 0 {
                 continue;

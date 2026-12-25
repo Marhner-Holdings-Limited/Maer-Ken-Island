@@ -1,5 +1,96 @@
 # Handoff
 
+## Nobody is paid without working, and nobody is fed without food — 2026-12-24
+
+**Work.** `ActionKind::Work` was never in the list a human mind chooses from,
+so staff hardly worked. Anyone with a job and hours left in the fortnight can
+now choose it (`IslandLife::open_jobs`), more readily the less money they have.
+They walk to the town, and `town_work` books only minutes spent there working:
+being there without working earns nothing, nor does a minute spent out for food
+or water. Nobody is made to work, and `Buy` still cannot be chosen, because
+nothing is sold to eat.
+
+**Food.** Standing on green land used to feed a body, and the town's people
+were on no food account at all. On the island a body is now fed only by food
+that person ate (`IslandLife::feed_body`), and everybody burns food, the town
+included. People see food only where there is some to eat, and walk up to 10 km
+for it. Whoever finds none lives on their body's stores and then dies of
+starvation. Children under five are still fed without food being counted.
+Foraging stays open to everyone, so somebody who never works can live by
+gathering, at a real cost in hours.
+
+**The larder.** Meals take time, at the pace people eat (a day's food in the
+time use survey's 64.5 minutes). At home a trip brings back what the household
+owes and a day's food besides, and whoever finishes a meal and leaves less than
+half a day's goes out for more. Someone away from home whose own larder has
+food walks back to eat it. Somebody hungry at home does not wait for whoever is
+already out. Those thresholds (`STORE_LOW_DAYS`, `HUNGRY`) are choices, not
+measurements.
+
+**Out gathering.** Foragers used to starve beside a full bag and to gather in
+their sleep. Now they stop to eat what they have picked once they are hungry
+(`eat_while_picking`), rest at night, and, away from home, stay until they have
+replaced what they owed and what the trip itself burned. Foraging skill counts
+meals gathered, not trips: a day in the bush used to teach no more than a
+snack.
+
+**Bed and board.** Someone who sits down to eat finishes the meal
+(`IslandLife::at_table`) and does not fall asleep over it. Hunger wakes a
+sleeper who has had some rest (`too_hungry_to_sleep`; the two thirds of their
+glycogen gone is a choice). Going home for shelter or bed is a walk at walking
+pace: it used to burn that much energy while covering ground six times slower,
+so people starved one cell from their own larder. These last two are in the
+shared human code (`humans::step_on_with_decisions`).
+
+**The founders' week.** `WEEK_DIGEST` moved to
+`5db239f4f9b316aa2c35cc335c6b10032dfd32fd4af07915cc9b3e8699caa42f`.
+Everything else in the test passed first, with the same digest on two machines.
+
+**Feeling it.** `humans::dying` senses, from the real body, which of thirst,
+starvation, cold, heat and wounds is nearest to killing somebody and how near
+it is. It is zero in ordinary life. It drives their pain (which used to ignore
+wounds), an immediate fear that wears off over days once they are safe, their
+choices (what might save them gains, everything else fades, and a job is put
+down), their thoughts and speech, and how fast they walk and gather. The
+inspector shows it. Where it is first felt (a third of the way to death), the
+half of their strength lost at death and the day it takes to calm down are
+choices, not measurements. Gem-D and Gem-K feel it but still cannot die: the
+Reverence Veto (`governance`) protects them.
+
+**Tasks.** Someone in the middle of a timed task goes out for food and water
+and comes back to it, and the task stops while they are out.
+
+In a two-week run (seed 16, small test island) everyone lived and the four
+clinic and school staff worked 113 hours between them, 49 of those in the first
+two days; before, they worked 0.2. That is still far from the 320 hours of four
+full-time jobs: gathering and eating take most of the day. Three of the nine
+townspeople were at the starvation level of glycogen (0.15) at the end of some
+day, four times in all, and recovered. This is one run: seed 16 is the only one
+of 1 to 40 that makes a valid island at that size.
+
+Water still has the old shortcut: wet ground quenches whoever drinks there.
+Evidence: `island_work_and_food` (6 tests),
+`hybrid_actions` and the unit tests beside the code.
+
+## Somebody has to process the pay — 2026-12-24
+
+Payday still comes every 14 days, but nobody is paid until somebody has done
+the work of it (`TimedActionRequest::ProcessPayroll`, 1.5 hours a business by
+hand, `pay_run_hours_by_hand`). That is the business's administration team, or
+its owners until it has one (`IslandLife::payroll_processors`). The founders do
+it as a duty, after food, water, shelter and rest; someone an external agent
+acts for has to choose it (`process_payroll`). `HireAdministrator` (`POST
+/api/world/enterprises/admin`, or Hire an Administrator on `/god`) offers the
+job to townspeople without one, and each decides by their own will. External
+owners offer it with `admin: true` on `offer_employment`. `RunEnterprisePayroll`
+now only calls payday early.
+
+If every owner is dead and there is no administrator, the pay waits: shares do
+not pass to heirs yet.
+
+Evidence: `island_payday` (12 tests), `hybrid_society`, `hybrid_industry_town`,
+`island_economy`, `portal_security` and the console tests.
+
 ## Paydays run by themselves — 2026-12-23
 
 Phase 4b is not finished: food and timber, rent and bills, home and business
@@ -77,8 +168,7 @@ one seed gave different weeks on different Linux images. `mk_core::portable_math
 now supplies those functions at link time, from the `libm` crate pinned to an
 exact version. No call site or imported human code changed.
 
-The current WEEK_DIGEST is `ab1e328a26ef5e4c3cb23414ec842f95d9c12be8a39a4caa10f3ba58e75a5101`.
-It is the same with glibc's FMA and AVX2 paths on and off, which previously
+The WEEK_DIGEST of that change was `62ecd2b8…`. It was the same with glibc's FMA and AVX2 paths on and off, which previously
 gave two values. All printed week figures are unchanged and the year-weather
 test passed. The week took 175 s against 147 s before, run side by side.
 
@@ -379,7 +469,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`ab1e328a26ef5e4c3cb23414ec842f95d9c12be8a39a4caa10f3ba58e75a5101`) pins one simulated week. Any change to what the founders or their world do
+  (`5db239f4f9b316aa2c35cc335c6b10032dfd32fd4af07915cc9b3e8699caa42f`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

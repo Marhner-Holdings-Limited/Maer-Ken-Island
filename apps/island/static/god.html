@@ -80,7 +80,7 @@
       <button type="button" class="secondary" data-speed="1440">1440x</button>
       <button type="button" class="secondary" data-speed="max">Max</button>
       <button type="button" class="secondary" id="ctrl-snapshot">Save Snapshot</button>
-      <button type="button" class="secondary" id="ctrl-payroll">Run Payroll</button>
+      <button type="button" class="secondary" id="ctrl-payroll">Call Payday</button>
     </div>
   </section>
 
@@ -198,7 +198,7 @@
 
         <div class="subpanel">
           <h3>Fund a Business</h3>
-          <p class="panel-note">Staff are paid every 14 days. Approve money from Gem-D and Gem-K, half each, for a business of theirs that owes wages (<code>POST /api/world/enterprises/fund</code>). It pays what it owes at the next payday.</p>
+          <p class="panel-note">Staff are paid every 14 days. Approve money from Gem-D and Gem-K, half each, for a business of theirs that owes wages (<code>POST /api/world/enterprises/fund</code>). It pays what it owes once its next payday has been processed.</p>
           <form id="fund-form" class="compact-form" novalidate>
             <div class="compact-row">
               <label>Business
@@ -212,6 +212,22 @@
               <button type="submit" class="secondary">Approve Funding</button>
             </div>
             <p class="banner" id="fund-result" hidden role="status" aria-live="polite"></p>
+          </form>
+        </div>
+
+        <div class="subpanel">
+          <h3>Hire an Administrator</h3>
+          <p class="panel-note">Gem-D or Gem-K process the pay at each of their businesses until it has an administrator. This offers the job to townspeople without one, and the keenest who wants it is hired (<code>POST /api/world/enterprises/admin</code>).</p>
+          <form id="admin-form" class="compact-form" novalidate>
+            <div class="compact-row">
+              <label>Business
+                <input id="admin-enterprise" type="text" placeholder="Gem Health" autocomplete="off">
+              </label>
+            </div>
+            <div class="actions">
+              <button type="submit" class="secondary">Offer the Job</button>
+            </div>
+            <p class="banner" id="admin-result" hidden role="status" aria-live="polite"></p>
           </form>
         </div>
 

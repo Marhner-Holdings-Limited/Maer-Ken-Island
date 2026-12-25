@@ -1379,6 +1379,7 @@ mod tests {
             kiwisaver_paid: 7_980,
             owed: 0,
             leave_balance_hours: 6.15,
+            processed_by: Some("Gem-K".into()),
         };
         storage.record_payslip(&slip).unwrap();
         let loaded = storage.load_payslips("town-0-0").unwrap();

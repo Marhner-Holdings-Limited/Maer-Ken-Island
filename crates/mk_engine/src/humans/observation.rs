@@ -94,5 +94,9 @@ pub fn build_observation(f: &ObservationFacts) -> AgentWorldObservation {
         lamp_lux: f.lamp_lux,
         daylight_factor: f.daylight_factor,
         indoors: f.indoors,
+        wage_need: 0.0,
+        way_to_work: None,
+        meals_are_counted: false,
+        at_a_meal: false,
     }
 }

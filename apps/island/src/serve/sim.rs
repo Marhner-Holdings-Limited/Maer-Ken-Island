@@ -1215,9 +1215,14 @@ fn apply(
             touched: report.citizens_imported,
             tick: life.tick,
         },
-        Ok(Applied::PayrollRun { payslips }) => Outcome::Intervened {
-            summary: format!("ran enterprise payroll ({payslips} payslips)"),
-            touched: payslips,
+        Ok(Applied::PaydayCalled { businesses }) => Outcome::Intervened {
+            summary: format!("payday: pay is waiting to be processed at {businesses} businesses"),
+            touched: businesses,
+            tick: life.tick,
+        },
+        Ok(Applied::AdministratorHired { enterprise, person }) => Outcome::Intervened {
+            summary: format!("{enterprise} hired {person} as an administrator"),
+            touched: 1,
             tick: life.tick,
         },
         Ok(Applied::EnterpriseFunded { enterprise, cents }) => Outcome::Intervened {

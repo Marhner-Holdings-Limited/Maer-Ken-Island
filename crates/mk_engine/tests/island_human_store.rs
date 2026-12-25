@@ -357,9 +357,22 @@ fn payslips_are_written_to_human_folders_without_changing_state_digest() {
     setup(&mut plain);
 
     assert_eq!(hex(kept.state_digest()), hex(plain.state_digest()));
-    // Advance past one fortnightly pay period.
+    // Advance past one fortnightly pay period, and until an owner has
+    // processed the pay.
+    let started_s = kept.sim_time_s;
     kept.advance(PAY_PERIOD_S + HOUR).unwrap();
-    plain.advance(PAY_PERIOD_S + HOUR).unwrap();
+    let store_paid = |life: &IslandLife| {
+        let money = life.money.as_ref().unwrap();
+        !money.enterprise(town::STORE).unwrap().payslips.is_empty()
+    };
+    for _ in 0..48 {
+        if store_paid(&kept) {
+            break;
+        }
+        kept.advance(HOUR).unwrap();
+    }
+    assert!(store_paid(&kept), "the store's pay was processed");
+    plain.advance(kept.sim_time_s - started_s).unwrap();
     assert_eq!(hex(kept.state_digest()), hex(plain.state_digest()));
 
     let storage = HumanStorage::new_unencrypted(dir.path().join(run.as_str()).join("humans"));

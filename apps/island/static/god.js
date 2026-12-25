@@ -25,6 +25,7 @@ import { cellEnvironmentDetails, createCellSelectionGate } from "/static/cell-de
 import {
   buildAdmitEmbodimentPayload,
   buildFisheryPayload,
+  buildAdminPayload,
   buildFundingPayload,
   buildInterventionPayload,
   buildModerationPayload,
@@ -94,6 +95,8 @@ const ivResultEl = document.getElementById("iv-result");
 
 const fundForm = document.getElementById("fund-form");
 const fundResultEl = document.getElementById("fund-result");
+const adminForm = document.getElementById("admin-form");
+const adminResultEl = document.getElementById("admin-result");
 const fisheryForm = document.getElementById("fishery-form");
 const fisheryResultEl = document.getElementById("fishery-result");
 const embodimentsListEl = document.getElementById("embodiments-list");
@@ -468,7 +471,7 @@ for (const btn of document.querySelectorAll("#time-controls [data-speed]")) {
   );
 }
 snapshotBtn.addEventListener("click", () => void sendControl({ command: "snapshot" }));
-payrollBtn.addEventListener("click", () => void runQueuedPost("/api/world/payroll", {}, godFeedback, "Running enterprise payroll…"));
+payrollBtn.addEventListener("click", () => void runQueuedPost("/api/world/payroll", {}, godFeedback, "Calling payday…"));
 
 function shapeInterventionForm() {
   const action = ivActionEl.value;
@@ -557,6 +560,16 @@ fundForm.addEventListener("submit", async (event) => {
     return;
   }
   await runQueuedPost("/api/world/enterprises/fund", built.body, fundResultEl, "Moving the founders' money…");
+});
+
+adminForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const built = buildAdminPayload({ enterprise: document.getElementById("admin-enterprise").value });
+  if (!built.ok) {
+    showBanner(adminResultEl, built.error, "is-warn");
+    return;
+  }
+  await runQueuedPost("/api/world/enterprises/admin", built.body, adminResultEl, "Offering the job…");
 });
 
 fisheryForm.addEventListener("submit", async (event) => {
