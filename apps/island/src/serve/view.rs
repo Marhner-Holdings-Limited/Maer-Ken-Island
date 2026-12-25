@@ -422,6 +422,18 @@ pub fn sections(human: &HumanBeing, summary: &HumanSummary, folder: Option<&str>
         "Hunger, thirst and tiredness, as the survival model tracks them.",
         vec![
             text("Overall", survival_word(needs.status)),
+            noted(
+                "In danger",
+                human
+                    .dying()
+                    .map_or("No".to_string(), |d| spaced(&format!("{:?}", d.cause))),
+                "What they can feel killing them, if anything.",
+            ),
+            scale(
+                "Nearness to death",
+                human.dying().map_or(0.0, |d| d.nearness),
+                "0% is where they first feel it, 100% is death. It drives their pain, fear and choices.",
+            ),
             scale("Hunger", needs.hunger, "0% is fed, 100% is starving."),
             scale("Thirst", needs.thirst, "0% is watered, 100% is parched."),
             scale(

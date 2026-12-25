@@ -17,7 +17,7 @@ use mk_core::rng::{RngExt, RngKey, RngRegistry, SubsystemId};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
-const ACTIONS: [ActionKind; 18] = [
+const ACTIONS: [ActionKind; 19] = [
     ActionKind::Idle,
     ActionKind::Rest,
     ActionKind::SeekWater,
@@ -36,6 +36,8 @@ const ACTIONS: [ActionKind; 18] = [
     ActionKind::Intimacy,
     ActionKind::WebSearch,
     ActionKind::SendEmail,
+    // `Buy` is not here: nothing on the island is sold to be eaten yet.
+    ActionKind::Work,
 ];
 /// Below this age a child does not do an adult's work or use a computer.
 pub const WORK_AGE_YEARS: f64 = 12.0;
@@ -143,6 +145,9 @@ impl Default for AutonomousMind {
         Self {
             preferences: ACTIONS
                 .into_iter()
+                // A liking for work is kept once they have worked, as in
+                // minds saved before work could be chosen.
+                .filter(|action| *action != ActionKind::Work)
                 .map(|action| ActionPreference { action, value: 0.0 })
                 .collect(),
             last_action: AgentAction::idle(),
@@ -170,6 +175,7 @@ impl AutonomousMind {
         reproduction: &ReproductiveSystemSnapshot,
         neurochemistry: &NeurochemistrySnapshot,
         policy: Option<&FormalPredictiveProcessingSnapshot>,
+        dying: Option<super::dying::Dying>,
         human_id: u64,
         tick: u64,
         rng_registry: &RngRegistry,
@@ -211,6 +217,10 @@ impl AutonomousMind {
             {
                 continue;
             }
+            // Nobody works at a job they do not have.
+            if action == ActionKind::Work && observation.wage_need <= 0.0 {
+                continue;
+            }
             // What was learned about an action that serves a need is worth
             // only as much as the need is felt now (alliesthesia; see
             // [`incentive`]): without it a learned taste for eating outbids
@@ -234,6 +244,8 @@ impl AutonomousMind {
                 // need-serving actions: what its hierarchy expects to relieve
                 // the goal deficit, and what its critic has learned did.
                 + policy.map_or(0.0, |p| p.decision_bias(action));
+            // Someone who feels themselves dying wants to live.
+            let score = dying.map_or(score, |d| d.weigh(action, score));
             if score > best_score {
                 best_score = score;
                 selected = action;
@@ -273,6 +285,17 @@ impl AutonomousMind {
         // times a day.
         let surprise = reward - self.expected_reward;
         self.expected_reward += self.learning_rate * surprise;
+        if self.last_action.kind == ActionKind::Work
+            && !self
+                .preferences
+                .iter()
+                .any(|p| p.action == ActionKind::Work)
+        {
+            self.preferences.push(ActionPreference {
+                action: ActionKind::Work,
+                value: 0.0,
+            });
+        }
         if let Some(preference) = self
             .preferences
             .iter_mut()
@@ -590,8 +613,10 @@ fn drive_for(
                 * (willed_urge(core_systems.chaotic_urges.social) * 0.7
                     + genetics.extraversion * 0.3)
         }
+        // A wage is the next meal, so want of money moves them as hunger does.
         ActionKind::Work => {
-            (genetics.heritable_stability * 0.6 + needs.hunger * 0.4) * (1.0 - needs.fatigue)
+            (genetics.heritable_stability * 0.6 + needs.hunger.max(observation.wage_need) * 0.4)
+                * (1.0 - needs.fatigue)
         }
         ActionKind::Buy => (needs.hunger * 0.6 + needs.thirst * 0.4).clamp(0.0, 1.0),
     }
@@ -730,9 +755,12 @@ mod tests {
             ActionKind::Intimacy,
             ActionKind::WebSearch,
             ActionKind::SendEmail,
+            ActionKind::Work,
         ] {
             assert_in_actions(kind);
         }
+        // Nothing is sold to eat yet, so buying cannot be chosen.
+        assert!(!ACTIONS.contains(&ActionKind::Buy));
     }
 
     #[test]
@@ -789,6 +817,7 @@ mod tests {
                     &reproduction,
                     &neurochemistry,
                     None,
+                    None,
                     1,
                     tick,
                     &registry,
@@ -801,6 +830,49 @@ mod tests {
             hungry_meals > 100,
             "hungry, ate only {hungry_meals} of 200 times"
         );
+    }
+
+    #[test]
+    fn work_is_chosen_only_with_a_job_and_competes_with_other_wants() {
+        let profile = HumanProfile::from_canonical_schema(
+            HumanId::new(1),
+            HumanSchema::canonical_minimal("autonomy_test"),
+        );
+        let registry = RngRegistry::new([7; 32]);
+        let worked = |wage_need: f64, fatigue: f64| {
+            let mut needs = NeedsSnapshot::from_profile(&profile);
+            needs.fatigue = fatigue;
+            (0..500)
+                .filter(|tick| {
+                    AutonomousMind::default()
+                        .choose_action(
+                            &needs,
+                            &AgentWorldObservation {
+                                wage_need,
+                                ..AgentWorldObservation::default()
+                            },
+                            &GeneticsSnapshot::from_profile(&profile),
+                            &CarryingState::new(),
+                            &DarkTriadSnapshot::from_profile(&profile),
+                            &CoreSystemsSnapshot::from_profile(&profile),
+                            &ReproductiveSystemSnapshot::from_profile(&profile),
+                            &NeurochemistrySnapshot::from_profile(&profile),
+                            None,
+                            None,
+                            1,
+                            *tick,
+                            &registry,
+                        )
+                        .kind
+                        == ActionKind::Work
+                })
+                .count()
+        };
+        assert_eq!(worked(0.0, 0.0), 0, "worked without a job");
+        // Half way to tired, someone with savings stops before someone broke.
+        let (saved, broke) = (worked(0.05, 0.25), worked(1.0, 0.25));
+        assert!(saved > 0 && saved < broke, "{saved} then {broke}");
+        assert_eq!(worked(1.0, 0.8), 0, "nobody is made to work tired");
     }
 
     #[test]
@@ -829,6 +901,7 @@ mod tests {
             &core_systems,
             &reproduction,
             &neurochemistry,
+            None,
             None,
             1,
             1,
@@ -935,6 +1008,7 @@ mod tests {
             &reproduction,
             &neurochemistry,
             None,
+            None,
             1,
             1,
             &registry,
@@ -970,6 +1044,7 @@ mod tests {
                     &reproduction,
                     &neurochemistry,
                     policy,
+                    None,
                     1,
                     1,
                     &registry,

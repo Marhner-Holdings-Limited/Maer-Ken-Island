@@ -38,7 +38,8 @@ pub enum Task {
     Splitting,
     /// Panning a placer (one unit per working day at the pan).
     Panning,
-    /// Gathering food (one unit per trip).
+    /// Gathering food (one unit per meal gathered, a third of a day's food;
+    /// one per catch of fish).
     Foraging,
     /// Building with timber (one unit per building finished).
     Building,

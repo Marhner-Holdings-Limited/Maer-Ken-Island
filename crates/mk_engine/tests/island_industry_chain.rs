@@ -310,15 +310,12 @@ fn slice_9_hot_water_soil_nutrients_economy_and_job_choice_preserve_disabled_dig
     life.sell_home_to_villager(&buyer, 10_000, None, "cottage purchase")
         .unwrap();
 
-    // Advance one hour so hot-water & wills are exercised, then evaluate a job choice.
+    // Advance one hour so hot water is exercised, then evaluate a job choice
+    // by somebody whose will was made as the island makes one: at first use.
     life.advance(3_600).unwrap();
-    let worker = life
-        .wills
-        .0
-        .keys()
-        .next()
-        .cloned()
-        .unwrap_or_else(|| buyer.clone());
+    let worker = "Gem-K".to_string();
+    let seed = life.scenario.seed;
+    life.wills.of(&seed, &worker, 0.5);
     let decision = life.choose_enterprise_job_for(
         &worker,
         &[EnterpriseJob {

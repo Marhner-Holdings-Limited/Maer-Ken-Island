@@ -19,6 +19,7 @@ pub mod dark_triad;
 pub mod decision;
 pub mod development;
 pub mod dialogue;
+pub mod dying;
 pub mod embodied_discovery;
 pub mod emotion;
 pub mod formal_predictive_processing;
@@ -1023,13 +1024,27 @@ impl HumanSystem {
             // Walking covers only part of a grid cell in one step: the
             // chance of reaching a neighbouring cell is the distance walked
             // over the cell's width.
-            let crosses_cell = rng_registry.gen_f64_01(mk_core::rng::RngKey::new(
+            let crossing_roll = rng_registry.gen_f64_01(mk_core::rng::RngKey::new(
                 mk_core::rng::SubsystemId::Humans,
                 human.profile.human_id.0 as u32,
                 CELL_CROSSING_EPOCH,
                 tick,
-            )) < cell_crossing_probability(human.position, dt_years, topology);
-            if crosses_cell {
+            ));
+            let crossing = cell_crossing_probability(human.position, dt_years, topology);
+            // Going to work is a walk with somewhere to be, not a day's
+            // travel spread over the day.
+            if let Some((row, col)) = observation
+                .way_to_work
+                .filter(|_| human.economy_action.kind == ActionKind::Work)
+            {
+                if crossing_roll < crossing * WALK_TO_WORK_KM_PER_DAY / WALKING_KM_PER_DAY {
+                    if let Some(next) =
+                        step_toward(human.position, GridPosition::new(row, col), topology)
+                    {
+                        human.position = next;
+                    }
+                }
+            } else if crossing_roll < crossing {
                 human.autonomous_mind.apply_movement(
                     &mut human.position,
                     topology,
@@ -1433,6 +1448,9 @@ fn apply_harm(target: &mut HumanBeing, severity: f64) -> Option<(String, u32)> {
 /// Distance a human covers on foot in a day of travel (km): sustained
 /// walking with loads, as foragers and migrants manage over weeks.
 pub const WALKING_KM_PER_DAY: f64 = 20.0;
+/// Pace of someone walking to work: the Compendium's 4.8 km/h (the packs'
+/// `walking_4_8_kmh_level`, [`lifecycle::WALKING_MET`]), as km in a day.
+const WALK_TO_WORK_KM_PER_DAY: f64 = 4.8 * 24.0;
 /// Keyed-RNG epoch for the cell-crossing roll.
 const CELL_CROSSING_EPOCH: u32 = 0x5741_4C4B;
 
@@ -1821,10 +1839,21 @@ impl HumanBeing {
             // lies down wherever they happen to be.
             (!self.circadian.asleep && !self.circadian.is_bedtime(self.needs.fatigue))
                 .then_some(&self.formal_predictive_processing),
+            self.dying(),
             self.profile.human_id.0,
             tick,
             rng_registry,
         );
+    }
+
+    /// Whether they can feel their body dying, of what, and how near it is.
+    pub fn dying(&self) -> Option<dying::Dying> {
+        dying::sense(&self.body, &self.needs)
+    }
+
+    /// Share of their usual strength they have left.
+    pub fn strength(&self) -> f64 {
+        dying::strength(&self.body, &self.needs)
     }
 
     /// A new first-generation human with no authored birth data.

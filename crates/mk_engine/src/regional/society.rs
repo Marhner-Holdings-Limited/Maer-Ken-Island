@@ -27,7 +27,7 @@ use crate::humans::genetics::GeneticsSnapshot;
 use crate::humans::HumanSystem;
 
 /// Ordinary hours in a fortnight, for weighing an offered wage.
-const FORTNIGHT_HOURS: f64 = 80.0;
+pub(super) const FORTNIGHT_HOURS: f64 = 80.0;
 /// How much of a day's effort desk work takes, 0 to 1. A modelling choice.
 const DESK_EFFORT: f64 = 0.2;
 

@@ -639,7 +639,15 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
     let payroll = life
         .apply_command(IslandCommand::RunEnterprisePayroll)
         .expect("payroll runs");
-    assert!(matches!(payroll, Applied::PaydayCalled { businesses: 1 }));
+    // The town's own staff may have worked too, so others can be due with it.
+    assert!(matches!(payroll, Applied::PaydayCalled { businesses } if businesses >= 1));
+    let business = life
+        .money
+        .as_ref()
+        .unwrap()
+        .enterprise(town::POWER)
+        .unwrap();
+    assert!(business.payroll_due_s.is_some());
     // The owner processes the pay: it is their work, and takes time.
     for _ in 0..4_320 {
         let business = life

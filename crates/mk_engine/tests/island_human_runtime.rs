@@ -31,6 +31,9 @@ struct Base {
     energy: EstateEnergy,
 }
 
+static NO_JOBS: std::collections::BTreeMap<String, mk_engine::regional::humans::OpenJob> =
+    std::collections::BTreeMap::new();
+
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -74,6 +77,8 @@ fn base() -> &'static Base {
 
 fn ctx<'a>(b: &'a Base, energy: &'a EstateEnergy) -> RegionalHumanContext<'a> {
     RegionalHumanContext {
+        jobs: &NO_JOBS,
+        counted_food: None,
         property: &b.placed.property,
         layout: &b.placed.layout,
         physical: &b.physical,

@@ -342,7 +342,13 @@ impl TimedActionState {
     /// while pausing for urgent hydration or food needs.
     pub fn decision_override(&self, human: &HumanBeing) -> Option<AgentAction> {
         if self.active.contains_key(human.agent_id()) {
-            if human.needs.thirst >= 0.65 {
+            if let Some(dying) = human.dying() {
+                // No job is worth dying for.
+                Some(AgentAction {
+                    kind: dying.remedy(),
+                    intensity: 1.0,
+                })
+            } else if human.needs.thirst >= 0.65 {
                 Some(AgentAction {
                     kind: ActionKind::SeekWater,
                     intensity: 0.8,
@@ -1345,7 +1351,7 @@ impl IslandLife {
                         "kg_wanted must be in (0, {MAX_CONSUME_KG:.1}]"
                     )));
                 }
-                let has_tank = self.at_home(cur_cell)
+                let has_tank = self.is_at_home(inhabitant_id, cur_cell)
                     && self
                         .household_water
                         .as_ref()
@@ -1495,7 +1501,10 @@ impl IslandLife {
                 self.actions.cancel_for(&id);
                 continue;
             }
+            // Out for food or water, they are not at the task.
             if human.circadian.asleep
+                || self.foraging.contains_key(&id)
+                || self.water_trips.contains_key(&id)
                 || matches!(
                     human.economy_action.kind,
                     ActionKind::Rest | ActionKind::SeekWater | ActionKind::SeekFood
@@ -1755,12 +1764,10 @@ impl IslandLife {
                     if eaten > 0.0 {
                         self.consume_actor_material_attribution(&id, material, eaten);
                         let kgc = eaten * composition(material).carbon_per_kg;
-                        if let Some(owed) = self.respired_since_meal.get_mut(&id) {
-                            *owed = (*owed - kgc).max(0.0);
-                        }
-                        if let Some(h) = self.humans.registry.get_human_mut(&id) {
-                            h.needs.hunger = (h.needs.hunger - 0.5).clamp(0.0, 1.0);
-                        }
+                        let owed = self.respired_since_meal.get(&id).copied().unwrap_or(0.0);
+                        self.feed_body(&id, kgc, owed);
+                        self.respired_since_meal
+                            .insert(id.clone(), (owed - kgc).max(0.0));
                     }
                     amount = eaten;
                 }
@@ -1769,7 +1776,7 @@ impl IslandLife {
                     let mut drunk = 0.0;
                     self.audited(|life, ledger| {
                         let mut remaining = kg_wanted;
-                        if life.at_home(stands) && life.materials.is_registered(&id) {
+                        if life.is_at_home(&id, stands) && life.materials.is_registered(&id) {
                             if let Some(tank) = life.household_water.as_mut() {
                                 let from_tank = tank.draw(remaining);
                                 if from_tank > 0.0 && life.materials.drink(&id, from_tank).is_ok() {
@@ -1825,12 +1832,10 @@ impl IslandLife {
                     })?;
                     if drunk > 0.0 {
                         *self.water_drunk_kg.entry(id.clone()).or_insert(0.0) += drunk;
-                        if let Some(owed) = self.lost_since_drink.get_mut(&id) {
-                            *owed = (*owed - drunk).max(0.0);
-                        }
-                        if let Some(h) = self.humans.registry.get_human_mut(&id) {
-                            h.needs.thirst = (h.needs.thirst - 0.5).clamp(0.0, 1.0);
-                        }
+                        let owed = self.lost_since_drink.get(&id).copied().unwrap_or(0.0);
+                        self.water_body(&id, drunk, owed);
+                        self.lost_since_drink
+                            .insert(id.clone(), (owed - drunk).max(0.0));
                     }
                     amount = drunk;
                 }

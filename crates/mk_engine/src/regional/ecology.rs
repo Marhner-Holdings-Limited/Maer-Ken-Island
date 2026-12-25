@@ -505,6 +505,20 @@ pub(crate) fn grazed_cell_step(
 }
 
 impl RegionalEcologyState {
+    /// Plant food a person could gather on `cell` (kg C/m²): its edible
+    /// stock, or all its biomass for an ecology with no edible layer, as
+    /// `super::materials::MaterialLedger::gather_edible` takes it.
+    pub fn edible_kgc_m2(&self, cell: (usize, usize)) -> f64 {
+        let biomass = *self.biomass_kgc_m2.get(cell.0, cell.1);
+        match self.edible.as_ref() {
+            Some(edible) => {
+                let i = self.biomass_kgc_m2.grid_to_linear_index(cell.0, cell.1);
+                edible.at(i).min(biomass)
+            }
+            None => biomass,
+        }
+    }
+
     /// Classify the island's biomes and set NPP and an equilibrium biomass.
     pub fn bootstrap(
         domain: &IslandDomain,

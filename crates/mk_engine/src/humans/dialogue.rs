@@ -358,7 +358,9 @@ fn said_aloud(mind: &super::thought::Mind, rng: &RngRegistry, key: RngKey) -> St
         return format!("{outcome}.");
     }
     let mut clauses = vec![pick(rng, key, spoken_action(mind.action)).to_string()];
-    if let Some((name, value)) = mind.need {
+    if let Some(dying) = mind.dying {
+        clauses.push(dying.felt().to_string());
+    } else if let Some((name, value)) = mind.need {
         // A second draw, so the need's phrasing is not locked to the
         // action's -- otherwise the pair would move together and the
         // variety would be a quarter of what it looks like.

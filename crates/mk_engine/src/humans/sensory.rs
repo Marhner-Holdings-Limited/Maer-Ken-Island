@@ -162,6 +162,9 @@ impl SensorySnapshot {
         let overall_pain_level = ((1.0 - body.hygiene).max(0.0) * 0.2
             + needs.fatigue * 0.3
             + (1.0 - needs.hydration).max(0.0) * 0.2)
+            // A wound hurts as much as it is bad, and so does dying.
+            .max(body.injury)
+            .max(super::dying::nearness(body, needs))
             .clamp(0.0, 1.0);
 
         let homeostatic_regulation = ((body.vital_energy + needs.hydration) / 2.0).clamp(0.0, 1.0);

@@ -393,6 +393,23 @@ impl NeedsSnapshot {
         }
     }
 
+    /// Eat `fraction` (0 to 1) of the food that would replace everything the
+    /// body has spent since it last ate its fill: that share of the glycogen
+    /// and of the fat and protein drawn on comes back.
+    pub fn take_meal(&mut self, fraction: f64) {
+        let fraction = fraction.clamp(0.0, 1.0);
+        self.glucose += (1.0 - self.glucose) * fraction;
+        self.energy_reserve += (1.0 - self.energy_reserve) * fraction;
+        self.hunger = (1.0 - self.glucose).clamp(0.0, 1.0);
+    }
+
+    /// Drink `fraction` (0 to 1) of the water lost since they last drank
+    /// their fill.
+    pub fn take_drink(&mut self, fraction: f64) {
+        self.hydration += (1.0 - self.hydration) * fraction.clamp(0.0, 1.0);
+        self.thirst = (1.0 - self.hydration).clamp(0.0, 1.0);
+    }
+
     /// How much faster than baseline this human's sleep pressure builds:
     /// the canon fatigue and somnolence drive sensitivities relative to
     /// the defaults, bounded to the ±30% spread of human sleep need
@@ -428,6 +445,21 @@ mod tests {
         let snapshot = NeedsSnapshot::from_profile(&profile());
         assert!(snapshot.glucose > 0.0 && snapshot.glucose <= 1.0);
         assert!(matches!(snapshot.status, SurvivalStatus::Nourished));
+    }
+
+    #[test]
+    fn a_meal_gives_back_the_share_of_the_loss_it_covers() {
+        let mut needs = NeedsSnapshot::from_profile(&profile());
+        (needs.glucose, needs.energy_reserve, needs.hunger) = (0.2, 0.6, 0.8);
+        needs.take_meal(0.0);
+        assert_eq!((needs.glucose, needs.energy_reserve), (0.2, 0.6));
+        needs.take_meal(0.5);
+        assert!((needs.glucose - 0.6).abs() < 1e-12);
+        assert!((needs.energy_reserve - 0.8).abs() < 1e-12);
+        assert!((needs.hunger - 0.4).abs() < 1e-12);
+        // More food than was burned does not overfill the body.
+        needs.take_meal(3.0);
+        assert_eq!((needs.glucose, needs.energy_reserve), (1.0, 1.0));
     }
 
     #[test]

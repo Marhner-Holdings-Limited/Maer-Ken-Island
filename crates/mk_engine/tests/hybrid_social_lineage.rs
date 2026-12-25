@@ -670,7 +670,7 @@ fn canonical_conception_gestation_birth_lineage_and_estate_settlement_work() {
         },
     ))
     .expect("Hina starts harvesting wood");
-    advance_until_idle(&mut life, &mother_id, 4000);
+    advance_until_idle(&mut life, &mother_id, 12_000);
     let wood_owned = life.society.holding(&mother_id, Material::Wood);
     assert!(wood_owned > 1.0, "expected real harvested wood > 1 kg");
 
@@ -959,7 +959,7 @@ fn heirless_deceased_estate_settles_to_bank_and_common_estate_and_replay_matches
         },
     ))
     .unwrap();
-    advance_until_idle(&mut life, &hermit_id, 4000);
+    advance_until_idle(&mut life, &hermit_id, 12_000);
 
     let returning_id = admit_external(
         &mut life,

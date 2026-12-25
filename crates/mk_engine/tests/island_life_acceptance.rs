@@ -376,9 +376,13 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
         for id in ["Gem-D", "Gem-K"] {
             let h = w.humans.registry.get_human(id).unwrap();
             let meals = fed.entry(id).or_insert((0, 1.0));
-            meals.0 += u32::from(mk_engine::humans::lifecycle::is_eating(
-                h.economy_action.kind,
-            ));
+            // Out gathering, they are eating only while they stop to eat:
+            // the walk and the picking are work.
+            let eating = w.foraging.get(id).map_or_else(
+                || mk_engine::humans::lifecycle::is_eating(h.economy_action.kind),
+                |trip| trip.eating,
+            );
+            meals.0 += u32::from(eating);
             meals.1 = meals.1.min(h.needs.glucose);
             if minute % 60 != 0 {
                 continue;

@@ -343,7 +343,13 @@ pub fn step_lifecycle(
     // water come only from choosing to eat and drink; a longer step has its
     // meals and drinks inside it.
     let dt_hours = dt_years.max(0.0) / super::rates::HOUR_YEARS;
-    let meals = meals_for(human.economy_action.kind, dt_hours);
+    // Small children are fed by whoever looks after them.
+    let meals = if observation.meals_are_counted && human.development.age_years >= FED_BY_HAND_YEARS
+    {
+        super::needs::Meals::NotEating
+    } else {
+        meals_for(human.economy_action.kind, dt_hours)
+    };
     let drinks = drinks_for(human.economy_action.kind, dt_hours);
     let effort = match human.economy_action.kind {
         super::ActionKind::SeekFood | super::ActionKind::Gather => super::needs::EffortFocus {
@@ -475,6 +481,8 @@ pub fn step_lifecycle(
         &human.immune,
         dt_years,
     );
+    let nearness = human.dying().map_or(0.0, |d| d.nearness);
+    human.emotion.fear_for_their_life(nearness, dt_years);
     human.advanced_memory = human.advanced_memory.step(
         &human.memory,
         &human.attention,
@@ -606,6 +614,9 @@ pub const HAND_MINING_MET: f64 = 6.75;
 pub const CARPENTRY_MET: f64 = 3.5;
 pub const SEXUAL_ACTIVITY_MET: f64 = 2.05;
 
+/// Below this age (years) a child does not find its own food.
+pub const FED_BY_HAND_YEARS: f64 = 5.0;
+
 /// How food reaches a human over a step of `dt_hours` while doing `action`
 /// (see [`super::needs::Meals`]). Steps longer than the body clock resolves
 /// keep their meals implicit; shorter ones feed only someone who chose to
@@ -667,6 +678,7 @@ fn activity_met_for(action: ActionKind, observation: &super::AgentWorldObservati
         | ActionKind::SeekWater
         | ActionKind::SeekShelter
         | ActionKind::Buy => Some(WALKING_MET),
+        ActionKind::Work if observation.way_to_work.is_some() => Some(WALKING_MET),
         // "hand_mining".
         ActionKind::Mine => Some(HAND_MINING_MET),
         // "carpentry_general": building and crafting are both working timber

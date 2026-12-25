@@ -195,7 +195,7 @@ fn native_external_trade_and_construction_conserve_materials_and_money() {
         request: TimedActionRequest::HarvestForest { kg_wanted: 60.0 },
     }))
     .expect("Gem-D starts harvesting");
-    advance_until_idle(&mut life, "Gem-D", 4000);
+    advance_until_idle(&mut life, "Gem-D", 12_000);
 
     let harvested = life.available_material_for("Gem-D", Material::Wood);
     assert!(
@@ -283,7 +283,7 @@ fn native_external_trade_and_construction_conserve_materials_and_money() {
         },
     ))
     .expect("Aria starts building shelter");
-    advance_until_idle(&mut life, &aria_id, 4000);
+    advance_until_idle(&mut life, &aria_id, 12_000);
 
     let parcel = life
         .society
@@ -482,10 +482,10 @@ fn escrowed_jobs_land_parcels_and_enterprise_payroll_work_across_providers() {
     let payroll_applied = life
         .apply_command(IslandCommand::RunEnterprisePayroll)
         .expect("payroll runs");
-    assert!(matches!(
-        payroll_applied,
-        Applied::PaydayCalled { businesses: 1 }
-    ));
+    // The town's own staff may have worked too, so others can be due with it.
+    assert!(matches!(payroll_applied, Applied::PaydayCalled { businesses } if businesses >= 1));
+    let business = life.money.as_ref().unwrap().enterprise("AriaCo").unwrap();
+    assert!(business.payroll_due_s.is_some());
     // The owner processes the pay: it is their work, and takes time.
     for _ in 0..4_320 {
         let business = life.money.as_ref().unwrap().enterprise("AriaCo").unwrap();

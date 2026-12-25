@@ -396,6 +396,19 @@ pub struct AgentWorldObservation {
     /// Inside a room that can be darkened (a lamp put out, curtains drawn).
     #[serde(default)]
     pub indoors: bool,
+    /// How far this human's own wage answers their want of money, 0 to 1,
+    /// while they have a job with hours left to work; 0 for anyone without.
+    /// `ActionKind::Work` can only be chosen above 0.
+    #[serde(default)]
+    pub wage_need: f64,
+    /// The cell (row, col) they work at, while they are somewhere else.
+    #[serde(default)]
+    pub way_to_work: Option<(i32, i32)>,
+    /// The world keeps account of what each human eats and feeds the body
+    /// itself (`NeedsSnapshot::take_meal`). Choosing to eat then feeds nobody:
+    /// only the food does.
+    #[serde(default)]
+    pub meals_are_counted: bool,
 }
 
 fn full_daylight() -> f64 {
@@ -420,6 +433,9 @@ impl Default for AgentWorldObservation {
             lamp_lux: 0.0,
             daylight_factor: 1.0,
             indoors: false,
+            wage_need: 0.0,
+            way_to_work: None,
+            meals_are_counted: false,
         }
     }
 }
