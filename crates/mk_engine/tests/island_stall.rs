@@ -311,7 +311,7 @@ fn nobody_under_age_spends_and_an_agents_money_waits_for_its_word() {
     }
     let cash = |l: &IslandLife, id: &str| balance(l, Holder::Person(id.to_string()));
     let had = (cash(&life, &minor), cash(&life, &guest));
-    let mut choose = |life: &mut IslandLife, n: u64, intent| {
+    let choose = |life: &mut IslandLife, n: u64, intent| {
         life.apply_command(IslandCommand::ExternalIntention(ExternalIntentionCommand {
             account_id: "acct-guest".to_string(),
             command_id: format!("choice-{n}"),
