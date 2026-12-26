@@ -206,8 +206,8 @@ this list holds the current state. The evidence for what is *done* is in
   step (material carbon, human carbon, material water).
 - **A known departure is a deviation row**, added or updated in `docs/island/DEVIATIONS.md` in the
   same change; `cargo test -p mk_core --test deviation_register` checks the format.
-- **Changes to imported upstream code are recorded in `UPSTREAM.md`**, and human-runtime changes
-  go upstream first where the plan says "upstream first".
+- **Changes to imported upstream code are recorded in `UPSTREAM.md`**, as a history of what
+  differs. Nothing goes to `dylmarriner/Maer-Ken`, whatever an older plan says (owner, 2026-12-26).
 - **The week digest is re-pinned only after the audit passes**: run
   `island_life_acceptance -- --ignored`, confirm the books close and the reference-pack checks
   pass, then update `WEEK_DIGEST` (procedure in `docs/handoff/WORKING_PRACTICES.md`).
@@ -236,7 +236,7 @@ this list holds the current state. The evidence for what is *done* is in
 | Industry | Phase 4b Task 1 remainder: reference tables | Done 2026-10-14 (nine packs); gaps listed in §4a | A few items (see §4a) |
 | Industry | Phase 4b Task 4: oil and gas field (D14, D19) | Fields, decline and carbon done 2026-10-14 (D58); in `IslandLife` with the diesel depot 2026-10-22; wells, blowouts and produced water 2026-10-23; rising water cut, spills open | Water-cut series; a blowout's spill volume |
 | Industry | Phase 4b Task 5: refinery, gas plant, fuel depot (D16) | Topping refinery done 2026-10-14; diesel depot 2026-10-22 (D58); gas plant 2026-10-23; reformer open | Reformate yield |
-| Industry | Phase 4b Task 6: jobs, trades, maintenance (D39) | Open | Upstream human-runtime change first |
+| Industry | Phase 4b Task 6: jobs, trades, maintenance (D39) | Open | None: change the human runtime here |
 | Industry | Phase 4b Task 7: money, enterprises, payroll | Money, payroll and metered bills done 2026-10-18 (`regional/economy/`, D61, D62; `tests/island_economy.rs`). In `IslandLife` 2026-10-22 (`economy/island.rs`: deposits, Gem Petroleum selling the depot's diesel, monthly loans, closes, dividends, money audit); the petroleum business's staff and payslips, household bills, buying and selling homes open | Task 6 staff; upstream buying |
 | Industry | Phase 4b Task 7b: food and timber chains (forestry, sawmill, house framing, farm, livestock, food processing and fishery models 2026-10-23) | Models done; fishery preserves low-biomass surplus, computes the piecewise MSY peak, exposes its biomass target and read-only interval catch limit, preserves representable subnormal MSY, rejects unrepresentable cumulative landed increments (PR #110), unrepresentable cumulative rounding (PR #114), unrepresentable residual growth (PR #111), intermediate underflow (PR #115), adjacent binary64 MSY boundary drift (PR #116), and subnormal intermediate precision loss (PR #117), all merged and exact-head verified; PR #118 merged as `134082a1` and PR #119 merged as `9cc2b158`, both exact-head verified; PR #120 merged as `66bf099f36c567ab344fcc9b268a9a33a656011d` and exact-head workflow #42346006514 passed; PR #121 merged as `522aba3d860435c92a4938cf5ffba2b427941cd7` and exact-head workflow #42351378042 passed; still not on the map or wired into IslandLife | Task 8 workforce: who works a farm, mill or salt works, chosen by the people themselves (R14), never assigned |
 | Industry | Phase 4b Task 8: town and workforce | Founding households, the smallest practice and a staffed school done 2026-10-23 (`regional/town.rs`, D67); other enterprises' minimum staff, the town in `IslandLife`, homes and growth open | A sourced minimum staff for the oil, gas, power, bank and store businesses |
@@ -248,7 +248,7 @@ this list holds the current state. The evidence for what is *done* is in
 | Climate | D29: energy audited per module | Water audited end to end every hour (2026-10-15); energy open | End-to-end energy ledger (with D3's prognostic surface energy balance) |
 | App | Phase 5 Tasks 3-8 | Partly done | See below; one owner pick (portraits) |
 | Gates | Gate 1, 2, 3 owner reviews | **Closed** (owner, 2026-10-13) | — |
-| Upstream | PRs for every divergence in `UPSTREAM.md` | Open | Owner's upstream access |
+| Upstream | PRs for every divergence in `UPSTREAM.md` | Dropped 2026-12-26 | Owner: this repository only |
 | Realism | R0-R10: humans, work and the living world replicate Earth (section 8) | R0, R1 and R1b (fetching water by hand) done; R8 in part and R11 (learning by doing) started 2026-10-23; R12-R14 with the other session; R3 next | Engineering and sourcing |
 | CI | Nightly slow job and dependency audit | Green after PR #15 | See Housekeeping |
 
@@ -516,11 +516,10 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
   2026-10-23: homes start with a log burner and wetback, and a villager who wants gas buys a stove
   and bottles themselves, through upstream buying).
 
-### 4d. Task 6: jobs, trades, shifts, maintenance (D39) — upstream first
+### 4d. Task 6: jobs, trades, shifts, maintenance (D39)
 
-- **Upstream first:** `TradeQualification` in `mk_core::human`, `ActionKind::Work` and job
-  attendance in the autonomous mind go into `dylmarriner/Maer-Ken`, then sync. If upstream is
-  not available, record each change as a divergence in `UPSTREAM.md` and say so.
+- **Human runtime:** `TradeQualification` in `mk_core::human`, `ActionKind::Work` and job
+  attendance in the autonomous mind are changed here, each recorded in `UPSTREAM.md`.
 - **Files:** create `regional/industry/jobs.rs`; shifts run on a 24 h roster, not the 36 h sun.
 - **Staff housing (owner, 2026-10-13):** every estate staff member -- maids, kitchen staff, farm
   hands, the staff manager or supervisor -- gets a separate 2-3 bedroom cottage on the estate,

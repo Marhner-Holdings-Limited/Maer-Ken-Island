@@ -1,5 +1,9 @@
 # Upstream provenance
 
+**Since 2026-12-26 this repository stands alone (owner).** Nothing is sent to or synced from
+`dylmarriner/Maer-Ken`. This file records where the imported code came from and what has changed
+since; every "needs an upstream PR" and "before the next resync" below is history.
+
 Source repository: `dylmarriner/Maer-Ken`
 Source commit: `7c05f0dcf254387ffd7322dbb525fe4807228602`
 Extraction date: 2026-10-01
@@ -261,9 +265,9 @@ Phase 1 adds the regional island domain and its geophysics. Almost all of it is 
 
 Upstream `dylmarriner/Maer-Ken` default-branch HEAD is `7c05f0dcf254387ffd7322dbb525fe4807228602`, equal to the pin: no upstream commits since the extraction, so upstream has not fixed the Phase 0 defects either. Re-check immediately before Phase 1.
 
-**Owner decision needed:** keep the pin (program plan decision 2) or resync. Nothing is waiting on upstream today, so keeping the pin is the default.
+Decided 2026-12-26: the pin stays, and there is no resync.
 
-Human schema or runtime changes should be compared against upstream first. Island-only rules belong in `apps/island/src/population.rs` unless the underlying human model itself is intentionally being changed.
+Island-only rules belong in `apps/island/src/population.rs` unless the underlying human model itself is intentionally being changed.
 
 ## Phase 5 imports (2026-10-09)
 
@@ -466,7 +470,7 @@ have no upstream counterpart.
 
 ## Feelings that follow events (2026-12-26)
 
-Human behaviour: needs an upstream PR before the next resync.
+Human behaviour.
 
 1. `mk_engine::humans::emotion` — `EmotionSnapshot::feel` and `let_feelings_fade`: joy and sadness an event stirs up at once and that fade over 35 and 120 hours (`fixtures/reference/humans/emotion.json`), in two new fields, zero in older saves; `mood_points` reads them as a mood.
 2. `mk_engine::humans::autonomy` — `choose_in_mood` tilts each action's score by `mood_odds`. `choose_action` keeps its signature and, in the usual mood, nothing changes.
