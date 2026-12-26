@@ -51,7 +51,7 @@ Current members (find them with `grep -rn 'fn slow_\|fn deep_' --include=*.rs cr
 
 | Pin | Test | Moves when |
 |---|---|---|
-| `WEEK_DIGEST` (`ac2f97a2e6e72a75f99e603c5b59c7795c056602fb7b609be83b84669c35e05f`) | `island_life_acceptance` (slow) | anything the founders or their world do changes. Re-pin only after the week's audit and reference-pack checks pass (`docs/handoff/WORKING_PRACTICES.md`). |
+| `WEEK_DIGEST` (`028ae548c8ce9719f7a5fbb4bb56c6b95237f74efe2fed0a015305a61dc9d04b`) | `island_life_acceptance` (slow) | anything the founders or their world do changes. Re-pin only after the week's audit and reference-pack checks pass (`docs/handoff/WORKING_PRACTICES.md`). |
 | Planetary topology (`441cd55f…14ece`) | `topology_hash_baseline` (fast) | only by a recorded upstream divergence (UPSTREAM.md), never by island stepping. Last moved by the portable maths functions (2026-12-22). |
 
 ## Checking the dashboard by hand

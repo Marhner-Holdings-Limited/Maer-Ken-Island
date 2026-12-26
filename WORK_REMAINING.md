@@ -10,6 +10,7 @@
 - **Release, Slow, Render, Benchmark & Audit Verification (2026-12-03, `48c1798` + `WEEK_DIGEST` re-pin):**
   - `--release` `slow_a_year_of_island_weather_matches_the_reference_packs`: **1/1 passed** (`62.78s`).
   - `--release` `slow_a_week_on_the_island_matches_the_reference_packs`: **1/1 passed** (`92.70s`), owner-approved re-pin to `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5` (`28,563` audits, `0` shortfalls, `108` economy events, `200,000` trees, `471 g C/m²/yr`).
+  - Re-pinned 2026-12-26 to `028ae548c8ce9719f7a5fbb4bb56c6b95237f74efe2fed0a015305a61dc9d04b`: people carry the joy and sadness events stir up; the week's figures are unchanged.
   - Re-pinned 2026-12-26 to `ac2f97a2e6e72a75f99e603c5b59c7795c056602fb7b609be83b84669c35e05f`: people gather food only from places they know, and choose the quickest.
   - Re-pinned 2026-12-25 to `4cfe562f28ddf93b8dc43d620b7e62193b589e3e5cf91a308ace6748cc303c70`: new towns grow potatoes and sell them, and the founders shop there too.
   - Re-pinned 2026-12-25 to `5db239f4f9b316aa2c35cc335c6b10032dfd32fd4af07915cc9b3e8699caa42f`: the founders live on food they gather and eat, and walk home to bed.

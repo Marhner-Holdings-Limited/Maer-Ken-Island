@@ -1,0 +1,119 @@
+{
+  "id": "emotion",
+  "domain": "humans",
+  "title": "How long feelings last and what mood does to choices",
+  "retrieved": "2026-12-26",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "verduyn2015",
+      "citation": "Verduyn, P. and Lavrijsen, S. (2015). Which emotions last longest and why: The role of event importance and rumination. Motivation and Emotion 39, 119-127. doi:10.1007/s11031-014-9445-y",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "taquet2016",
+      "citation": "Taquet, M., Quoidbach, J., de Montjoye, Y.-A., Desseilles, M. and Gross, J. J. (2016). Hedonism and the choice of everyday activities. PNAS 113(35), 9769-9773. doi:10.1073/pnas.1519998113",
+      "licence": "Facts cited with attribution"
+    }
+  ],
+  "items": [
+    {
+      "key": "emotion_episode_duration",
+      "description": "How long a recalled episode of each emotion lasted",
+      "unit": "hours",
+      "source": "verduyn2015",
+      "confidence": "low",
+      "value": {
+        "table": {
+          "row_label": "emotion",
+          "columns": [
+            "hours"
+          ],
+          "rows": [
+            {
+              "label": "sadness",
+              "values": [
+                120.0
+              ]
+            },
+            {
+              "label": "joy",
+              "values": [
+                35.0
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Recalled by 233 Belgian high-school students (mean age 17). The paper shows the values only in a figure; these are as reported by the British Psychological Society's Research Digest, which calls them averages. Roseman and Steele (2018) quote the paper's hatred figure (60 h) as the median until a permanent return to normal, so these are read the same way. Recall by teenagers stands in for everyone."
+    },
+    {
+      "key": "mood_activity_odds",
+      "description": "Adjusted odds ratio of taking up an activity a few hours later, for a mood ten points higher on a scale of 0 (very unhappy) to 100 (very happy)",
+      "unit": "odds ratio per 10 points",
+      "source": "taquet2016",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "activity",
+          "columns": [
+            "odds_when_lower",
+            "odds_when_higher"
+          ],
+          "rows": [
+            {
+              "label": "nature",
+              "values": [
+                1.092,
+                0.915751
+              ]
+            },
+            {
+              "label": "leisure",
+              "values": [
+                1.074,
+                0.931099
+              ]
+            },
+            {
+              "label": "chatting",
+              "values": [
+                1.068,
+                0.93633
+              ]
+            },
+            {
+              "label": "eating",
+              "values": [
+                1.029,
+                0.971817
+              ]
+            },
+            {
+              "label": "working",
+              "values": [
+                0.951475,
+                1.051
+              ]
+            },
+            {
+              "label": "resting",
+              "values": [
+                0.963391,
+                1.038
+              ]
+            },
+            {
+              "label": "housework",
+              "values": [
+                0.965251,
+                1.036
+              ]
+            }
+          ]
+        }
+      },
+      "note": "28,212 phone users, mean age 28. The source gives each ratio in the direction in which it exceeds 1: for a mood ten points lower (first four rows, second column its inverse) or higher (the rest). Which of the engine's actions stands for which activity is ours (D48)."
+    }
+  ]
+}

@@ -397,6 +397,7 @@ impl IslandLife {
             eaten_kgc: 0.0,
             eating: false,
             buying: true,
+            looking: false,
         }))
     }
 

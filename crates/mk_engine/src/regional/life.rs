@@ -58,6 +58,7 @@ use super::skills::{LearningRates, Skills, Task};
 use super::timber::{self, HaulJob, HaulTask};
 use super::town;
 use super::wood_burner::{WoodBurner, WoodBurnerSpec};
+use crate::humans::emotion::{Feeling, FOOD_IS_FOUND_OR_GONE, PAY_ARRIVES_OR_DOES_NOT};
 use crate::humans::lifecycle::WALKING_MET;
 
 /// What a finished job teaches the one who did it: it went as planned.
@@ -288,6 +289,9 @@ pub struct ForageTrip {
     /// (`regional::stall`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub buying: bool,
+    /// They know of no food in reach and are going to look for some.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub looking: bool,
 }
 
 /// A tree a founder is felling: which, and the seconds of work put in.
@@ -3196,6 +3200,7 @@ impl IslandLife {
         if let Some(mut trip) = self.forage_trip(id, stands, cell, 0.0, 1.0)? {
             // They are going there, whatever they left behind.
             (trip.from_home, trip.back_s) = (false, 0.0);
+            trip.looking = true;
             self.foraging.insert(id.to_string(), trip);
         }
         Ok(())
@@ -3548,6 +3553,7 @@ impl IslandLife {
             eaten_kgc: 0.0,
             eating: false,
             buying: false,
+            looking: false,
         }))
     }
 
@@ -3573,7 +3579,7 @@ impl IslandLife {
         // Who has walked to where they remembered food and found none.
         let mut found_bare: Vec<(String, (usize, usize))> = Vec::new();
         // Who has got to where they were going, and looks around there.
-        let mut seen: Vec<(String, (usize, usize))> = Vec::new();
+        let mut seen: Vec<(String, (usize, usize), bool)> = Vec::new();
         let (rows, cols) = (
             self.domain.rows(DomainLevel::Medium),
             self.domain.cols(DomainLevel::Medium),
@@ -3627,7 +3633,8 @@ impl IslandLife {
                 if trip.kgc > 0.0 && self.ecology.edible_kgc_m2(trip.cell) <= 0.0 {
                     found_bare.push((id.clone(), trip.cell));
                 } else {
-                    seen.push((id.clone(), trip.cell));
+                    let looking = trip.looking;
+                    seen.push((id.clone(), trip.cell, looking));
                 }
                 // Whoever took up a task since they set out goes back to it.
                 if on_task && !trip.from_home && trip.back_s <= 0.0 {
@@ -3670,8 +3677,11 @@ impl IslandLife {
                 }
             }
         }
-        for (id, cell) in seen {
+        for (id, cell, looking) in seen {
             self.see_from(&id, cell);
+            if looking && self.known_food(&id, cell).next().is_some() {
+                self.feels(&id, Feeling::Joy, FOOD_IS_FOUND_OR_GONE);
+            }
         }
         for (id, cell) in found_bare {
             self.find_patch_bare(&id, cell);
@@ -3769,11 +3779,24 @@ impl IslandLife {
         Ok(())
     }
 
+    /// Something that matters this much (0-1) has happened to `id`.
+    fn feels(&mut self, id: &str, feeling: Feeling, matters: f64) {
+        if let Some(h) = self
+            .humans
+            .registry
+            .get_human_mut(id)
+            .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
+        {
+            h.emotion.feel(feeling, matters);
+        }
+    }
+
     /// `id` has walked to `cell` for food and there is none left. They
     /// remember that, and whoever was to come back from there turns round
     /// with nothing; anyone else is there now, and looks again from there.
     fn find_patch_bare(&mut self, id: &str, cell: (usize, usize)) {
         self.shortfalls.food += 1;
+        self.feels(id, Feeling::Sadness, FOOD_IS_FOUND_OR_GONE);
         self.see_from(id, cell);
         let (rows, cols) = (
             self.domain.rows(DomainLevel::Medium),
@@ -4651,6 +4674,14 @@ impl IslandLife {
             .map_err(IslandLifeError::Economy)?;
         self.file_payslips(&slips)
             .map_err(IslandLifeError::Society)?;
+        // Being paid in full is good news, and being left short is not.
+        for slip in &slips {
+            if slip.owed > 0 {
+                self.feels(&slip.person, Feeling::Sadness, PAY_ARRIVES_OR_DOES_NOT);
+            } else if slip.paid > 0 {
+                self.feels(&slip.person, Feeling::Joy, PAY_ARRIVES_OR_DOES_NOT);
+            }
+        }
         Ok(slips.len())
     }
 

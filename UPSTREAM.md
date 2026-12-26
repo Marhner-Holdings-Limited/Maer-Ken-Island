@@ -463,3 +463,11 @@ have no upstream counterpart.
 ## Portable maths divergence (2026-12-22)
 
 1. `mk_core::portable_math` — new module. It supplies `exp`, `sin`, `pow` and the rest at link time from `libm`, pinned to an exact version, in place of the system maths library. No imported source line changed, but the imported human, climate and biosphere code now computes with these functions, so its results differ from upstream's in the last digits. This moved `WEEK_DIGEST` and the planetary hash in `topology_hash_baseline`. Owner-approved.
+
+## Feelings that follow events (2026-12-26)
+
+Human behaviour: needs an upstream PR before the next resync.
+
+1. `mk_engine::humans::emotion` — `EmotionSnapshot::feel` and `let_feelings_fade`: joy and sadness an event stirs up at once and that fade over 35 and 120 hours (`fixtures/reference/humans/emotion.json`), in two new fields, zero in older saves; `mood_points` reads them as a mood.
+2. `mk_engine::humans::autonomy` — `choose_in_mood` tilts each action's score by `mood_odds`. `choose_action` keeps its signature and, in the usual mood, nothing changes.
+3. `mk_engine::humans::{mod, lifecycle}` — parents are glad of a birth, and a bereaved partner now grieves as a parent or child does; feelings fade in `step_lifecycle`.

@@ -72,6 +72,42 @@ pub fn age_substitute(kind: ActionKind, age_years: f64) -> Option<ActionKind> {
     }
 }
 
+/// Score that one unit of log odds is worth. Roughly fitted, not measured: of
+/// 0 to 0.4 it is the value at which grown townspeople on four islands, held
+/// thirty points from their usual mood for four days, worked and rested with
+/// nearest the cited odds. On three other islands the effects pointed the
+/// same way for work, company and exploring but were too noisy to confirm
+/// their size (DEVIATIONS D48).
+pub const MOOD_SCORE_PER_LOG_ODDS: f64 = 0.2;
+
+/// What a mood adds to an action's score: nothing in the usual mood.
+fn mood_score(action: ActionKind, mood_points: f64) -> f64 {
+    MOOD_SCORE_PER_LOG_ODDS * mood_odds(action, mood_points).ln()
+}
+
+/// How much likelier (as odds) someone is to take up `action` for being
+/// `mood_points` above their usual mood on a scale of 100: Taquet et al.
+/// (2016), `mood_activity_odds` in the humans pack, read as the odds for each
+/// ten points. People in a low mood turn to what lifts it, and do their
+/// chores in a good one. Activities the source did not report keep even odds.
+pub fn mood_odds(action: ActionKind, mood_points: f64) -> f64 {
+    let per_ten_points = match action {
+        ActionKind::Explore => 1.0 / 1.092,
+        ActionKind::WebSearch => 1.0 / 1.074,
+        ActionKind::SocialApproach | ActionKind::SendEmail => 1.0 / 1.068,
+        ActionKind::SeekFood => 1.0 / 1.029,
+        ActionKind::Work
+        | ActionKind::Code
+        | ActionKind::Gather
+        | ActionKind::Mine
+        | ActionKind::Craft
+        | ActionKind::Build => 1.051,
+        ActionKind::Rest => 1.038,
+        _ => 1.0,
+    };
+    f64::powf(per_ten_points, mood_points / 10.0)
+}
+
 const MAX_EXPERIENCES: usize = 2_000;
 const AUTONOMY_EPOCH: u32 = 0x4155_544F;
 
@@ -163,9 +199,54 @@ impl Default for AutonomousMind {
 }
 
 impl AutonomousMind {
+    /// Choose in their usual mood ([`Self::choose_in_mood`]).
     #[allow(clippy::too_many_arguments)]
     pub fn choose_action(
         &mut self,
+        needs: &NeedsSnapshot,
+        observation: &AgentWorldObservation,
+        genetics: &GeneticsSnapshot,
+        carrying: &CarryingState,
+        dark_triad: &DarkTriadSnapshot,
+        core_systems: &CoreSystemsSnapshot,
+        reproduction: &ReproductiveSystemSnapshot,
+        neurochemistry: &NeurochemistrySnapshot,
+        policy: Option<&FormalPredictiveProcessingSnapshot>,
+        dying: Option<super::dying::Dying>,
+        human_id: u64,
+        tick: u64,
+        rng_registry: &RngRegistry,
+    ) -> AgentAction {
+        self.choose_in_mood(
+            0.0,
+            needs,
+            observation,
+            genetics,
+            carrying,
+            dark_triad,
+            core_systems,
+            reproduction,
+            neurochemistry,
+            policy,
+            dying,
+            human_id,
+            tick,
+            rng_registry,
+        )
+    }
+
+    /// Choose what to do next, `mood_points` from their usual mood
+    /// (`EmotionSnapshot::mood_points`).
+    ///
+    /// Mood tilts the choice toward the odds Taquet et al. (2016) measured
+    /// ([`mood_odds`]), by adding [`MOOD_SCORE_PER_LOG_ODDS`] of each action's
+    /// log odds to its score. A want that far outweighs the rest, such as real
+    /// hunger, still wins, and mood does not touch somebody dying or on their
+    /// way to bed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn choose_in_mood(
+        &mut self,
+        mood_points: f64,
         needs: &NeedsSnapshot,
         observation: &AgentWorldObservation,
         genetics: &GeneticsSnapshot,
@@ -202,6 +283,11 @@ impl AutonomousMind {
             AUTONOMY_EPOCH,
             tick,
         ));
+        let mood_points = if policy.is_some() && dying.is_none() {
+            mood_points
+        } else {
+            0.0
+        };
         let mut selected = ActionKind::Idle;
         let mut best_score = f64::NEG_INFINITY;
         for action in ACTIONS {
@@ -243,7 +329,8 @@ impl AutonomousMind {
                 // Formal predictive processing's policy, a prior over the
                 // need-serving actions: what its hierarchy expects to relieve
                 // the goal deficit, and what its critic has learned did.
-                + policy.map_or(0.0, |p| p.decision_bias(action));
+                + policy.map_or(0.0, |p| p.decision_bias(action))
+ + mood_score(action, mood_points);
             // Someone who feels themselves dying wants to live.
             let score = dying.map_or(score, |d| d.weigh(action, score));
             if score > best_score {

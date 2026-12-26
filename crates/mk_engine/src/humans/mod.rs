@@ -403,8 +403,30 @@ impl HumanSystem {
         self.auto_sync
     }
 
+    /// The living parents of everyone born since there were `before` people
+    /// are glad of it.
+    fn rejoice_at_births(&mut self, before: usize) {
+        let parents: Vec<String> = self.registry.get_all_humans()[before..]
+            .iter()
+            .filter_map(parent_agent_ids)
+            .flat_map(|(father, mother)| [father, mother])
+            .collect();
+        for id in parents {
+            if let Some(parent) = self
+                .registry
+                .get_human_mut(&id)
+                .filter(|h| matches!(h.profile.status, HumanStatus::Alive))
+            {
+                parent
+                    .emotion
+                    .feel(emotion::Feeling::Joy, emotion::A_CHILD_IS_BORN);
+            }
+        }
+    }
+
     /// A pair bond ends when the partner dies (or is no longer tracked), so
-    /// the widowed partner is free to bond again.
+    /// the widowed partner is free to bond again; they grieve as a parent or
+    /// child would.
     fn end_bonds_with_the_dead(&mut self) {
         let living: std::collections::BTreeSet<String> = self
             .registry
@@ -420,6 +442,7 @@ impl HumanSystem {
                 .is_some_and(|partner| !living.contains(partner))
             {
                 human.pair_bond = None;
+                human.grieve(GRIEF_CLOSEST);
             }
         }
     }
@@ -530,7 +553,7 @@ impl HumanSystem {
     /// `emotion::step` decay carries it back toward baseline like any other
     /// perturbation, so this needs no separate fade-out logic.
     fn propagate_grief(&mut self, deceased_id: &str) {
-        const GRIEF_PARENT_OR_CHILD: f64 = 0.6;
+        const GRIEF_PARENT_OR_CHILD: f64 = GRIEF_CLOSEST;
         const GRIEF_SIBLING: f64 = 0.3;
 
         let Some(deceased) = self.registry.get_human(deceased_id) else {
@@ -584,11 +607,7 @@ impl HumanSystem {
 
         for (agent_id, weight) in grieving {
             if let Some(human) = self.registry.get_human_mut(&agent_id) {
-                human.emotion.apply_grief_shock(weight);
-                // Losing someone close erodes trust somewhat, not just mood
-                // — the real "life event moves social_systems' inputs"
-                // input the audit flagged as entirely missing (Phase 12).
-                human.social_systems.apply_social_shock(-weight * 0.3);
+                human.grieve(weight);
             }
         }
     }
@@ -1388,9 +1407,11 @@ impl HumanSystem {
                 conception,
             );
         }
+        let before = self.registry.get_all_humans().len();
         for e in deliver_due_births(&mut self.registry, tick, topology) {
             tracing::warn!(error = %e, "a newborn's folder could not be written; the child still exists");
         }
+        self.rejoice_at_births(before);
         self.step_dialogue(rng_registry, tick);
 
         // Persist every living human's evolving state/experiences each tick
@@ -1414,6 +1435,9 @@ impl HumanSystem {
         }
     }
 }
+
+/// How hard the closest losses hit: a parent, a child or a partner (0-1).
+const GRIEF_CLOSEST: f64 = 0.6;
 
 /// Apply one deliberate harmful act to `target`: real physical damage
 /// (`body.vital_energy`/`tension`) and real emotional/mental damage
@@ -1844,7 +1868,8 @@ impl HumanBeing {
             tick,
             self.last_action_success,
         );
-        self.economy_action = self.autonomous_mind.choose_action(
+        self.economy_action = self.autonomous_mind.choose_in_mood(
+            self.emotion.mood_points(),
             &self.needs,
             observation,
             &self.genetics,
@@ -1866,6 +1891,17 @@ impl HumanBeing {
             tick,
             rng_registry,
         );
+    }
+
+    /// Someone they were this close to (0-1) has died.
+    fn grieve(&mut self, closeness: f64) {
+        // The first days, then what stays with them for years.
+        self.emotion.feel(emotion::Feeling::Sadness, closeness);
+        self.emotion.apply_grief_shock(closeness);
+        // Losing someone close erodes trust somewhat, not just mood
+        // — the real "life event moves social_systems' inputs"
+        // input the audit flagged as entirely missing (Phase 12).
+        self.social_systems.apply_social_shock(-closeness * 0.3);
     }
 
     /// Whether they can feel their body dying, of what, and how near it is.

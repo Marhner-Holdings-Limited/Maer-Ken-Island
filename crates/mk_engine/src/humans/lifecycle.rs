@@ -490,6 +490,7 @@ pub fn step_lifecycle(
     );
     let nearness = human.dying().map_or(0.0, |d| d.nearness);
     human.emotion.fear_for_their_life(nearness, dt_years);
+    human.emotion.let_feelings_fade(dt_years);
     human.advanced_memory = human.advanced_memory.step(
         &human.memory,
         &human.attention,
