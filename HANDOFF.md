@@ -1,5 +1,43 @@
 # Handoff
 
+## People make friends and tell each other where food is — 2026-12-26
+
+Everyone now keeps the hours they have spent talking with each person they know
+(`humans/bonds.rs`). About 50 hours makes a casual friend, 90 a friend and 200 a
+close friend (`fixtures/reference/humans/relationships.json`). It changes what
+people do:
+
+- Looking for company, they walk to the closest friend in sight, and talk to
+  friends far more than to strangers, though not only to them.
+- They mourn a close friend; before, only kin and partners were mourned.
+- Whoever talks tells the other of the nearest food and water they had not
+  heard of. What is passed on can be out of date.
+
+Households and the founders arrive as close friends, everyone else as strangers.
+
+**Measured** on seven small islands (91 townspeople, 14 days, before and after):
+43% of people's talk is now with their own household, against 16%, and it rose on
+every island. They talk 4.9 hours a day against 3.7. After two weeks they know
+of 52 places with food on average against 31, and nobody had to go searching
+blind, against 6 times on one island. Nobody made a new friend outside the
+household: the most any two strangers talked was 29 hours. Whether 4.9 hours is
+realistic was not checked against a source.
+
+**Not done**: friendships never fade, help and trust ignore them, and town
+children have no recorded parents, so they are mourned as close friends. See
+D49.
+
+`WEEK_DIGEST` moved to
+`108483260fe82b85c005d10b8baf7d3403ad8c1a9e17f2ad96a346652f700ac0`
+because each founder now carries the hours they have talked and what they have
+been told.
+
+The simulation itself did not get slower with the last two changes (four days
+on three islands: 56.9 and 54.4 s before them, 54.5 and 54.2 s after); this one
+adds about 2%. So the longer CI run on pull request #8 was not the engine.
+
+Evidence: `island_bonds` (8 tests) and the unit tests beside the code.
+
 ## What happens to people moves them — 2026-12-26
 
 Joy and sadness now answer events (`humans/emotion.rs`): the death of kin or a
@@ -569,7 +607,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`028ae548c8ce9719f7a5fbb4bb56c6b95237f74efe2fed0a015305a61dc9d04b`) pins one simulated week. Any change to what the founders or their world do
+  (`108483260fe82b85c005d10b8baf7d3403ad8c1a9e17f2ad96a346652f700ac0`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

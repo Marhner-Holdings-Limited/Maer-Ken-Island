@@ -3070,6 +3070,37 @@ impl IslandLife {
         }
     }
 
+    /// Whoever has just talked for `dt_s` is that much closer, and has told
+    /// the other of somewhere to eat and to drink. Children too young to go
+    /// anywhere by themselves neither tell nor are told.
+    fn talkers_grow_closer_and_tell(&mut self, dt_s: f64) {
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
+        for (a, b) in self.humans.take_talking() {
+            self.humans.spend_time_together(&a, &b, dt_s / 3600.0);
+            let old_enough = |id: &str| {
+                self.humans
+                    .registry
+                    .get_human(id)
+                    .is_some_and(|h| h.development.age_years >= DEPENDENT_AGE_YEARS)
+            };
+            if !old_enough(&a) || !old_enough(&b) {
+                continue;
+            }
+            let here = self.standing_cell(&a, rows, cols);
+            let distance =
+                |cell: usize| (cell / cols).abs_diff(here.0) + (cell % cols).abs_diff(here.1);
+            let mut knows = |id: &str| self.known_places.0.remove(id).unwrap_or_default();
+            let (mut of_a, mut of_b) = (knows(&a), knows(&b));
+            of_a.tell(&mut of_b, distance);
+            of_b.tell(&mut of_a, distance);
+            self.known_places.0.insert(a, of_a);
+            self.known_places.0.insert(b, of_b);
+        }
+    }
+
     /// `id` sees the food and water around where they stand.
     fn look_around(&mut self, id: &str) {
         let (rows, cols) = (
@@ -4406,6 +4437,15 @@ impl IslandLife {
                     .register_human(h.agent_id(), h.body.weight_kg);
             }
             self.townsfolk.insert(person.agent_id.clone());
+        }
+        // Households arrive close; everybody else is a stranger to them.
+        for household in &founded.households {
+            for (i, a) in household.members.iter().enumerate() {
+                for b in &household.members[i + 1..] {
+                    self.humans
+                        .spend_time_together(a, b, crate::humans::bonds::CLOSE_FRIEND_H);
+                }
+            }
         }
         let industry = |name: &str| match name {
             town::HEALTH => Some("Health Care and Social Assistance"),
@@ -5958,6 +5998,7 @@ impl IslandLife {
             self.garden_step(human_s)?;
             self.economy_step()?;
             self.everyone_looks_around();
+            self.talkers_grow_closer_and_tell(human_s as f64);
             self.meals(human_s as f64)?;
             self.water_trips_step(human_s as f64)?;
             // After the water: a trip that ends at a source moves its

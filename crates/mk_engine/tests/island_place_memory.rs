@@ -1,7 +1,7 @@
 //! People look for food among the places they have seen for themselves (R6,
-//! D47): not among places nobody could tell them of, and not always where it
-//! still is.
+//! D47) or been told of (D49), and not always where it still is.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
@@ -122,15 +122,28 @@ fn nobody_sets_out_for_food_they_have_never_seen() {
     let mut life = island();
     let (id, town) = hungry_townsperson(&mut life);
     bare_town(&mut life, town);
+    let (rows, cols) = grid(&life);
+    let mut visited: BTreeSet<Cell> = BTreeSet::new();
     for _ in 0..2 * DAY / STEP {
+        visited.extend(
+            life.humans
+                .registry
+                .iter()
+                .map(|h| (h.position.row as usize, h.position.col as usize)),
+        );
         let before = life.foraging.contains_key(&id);
         life.advance(STEP).expect("a minute passes");
         if let Some(trip) = life.foraging.get(&id).filter(|t| !t.buying && t.kgc > 0.0) {
             let (cell, new) = (trip.cell, !before);
             assert!(!new || knows(&life, &id, cell), "set out for {cell:?}");
-            // They had to go and look before they could find it.
-            let at = life.humans.registry.get_human(&id).unwrap().position;
-            assert_ne!((at.row as usize, at.col as usize), town);
+            // It is out of sight of the town, so they, or somebody who told
+            // them (D49), had to go and look before they could find it.
+            let seen_from = cells_around(cell, 2, rows, cols);
+            assert!(!seen_from.contains(&town));
+            assert!(
+                seen_from.iter().any(|c| visited.contains(c)),
+                "nobody has been near {cell:?}"
+            );
             return;
         }
     }
