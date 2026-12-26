@@ -79,8 +79,8 @@ and replay recorded intentions without live model calls. No credentials in repla
 world projections or logs. Reject stale, invalid, unauthorized and duplicate actions.
 External agents cannot execute arbitrary host commands or access private infrastructure.
 
-The original upstream-first rule for changes to human behaviour or biology remains
-binding. Do not fork native biology or social rules in the island gateway.
+Changes to human behaviour or biology are made in this repository's shared human
+model; the original upstream-first rule ended on 2026-12-26 (owner). Do not fork native biology or social rules in the island gateway.
 
 ## Implementation sequence and acceptance gates
 

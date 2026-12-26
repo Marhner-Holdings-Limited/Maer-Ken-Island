@@ -199,9 +199,74 @@ pub struct EmotionSnapshot {
     /// emotion here drifts over months; this comes at once.
     #[serde(default)]
     pub fright: f64,
+    /// The parts of `current.joy` and `current.sadness` that something that
+    /// happened stirred up ([`Self::feel`]). They come at once and fade over
+    /// hours or days.
+    #[serde(default)]
+    pub stirred_joy: f64,
+    #[serde(default)]
+    pub stirred_sadness: f64,
 }
 
+/// What an event does to someone it matters to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Feeling {
+    Joy,
+    Sadness,
+}
+
+/// How long joy and sadness last before they are gone for good (hours):
+/// Verduyn & Lavrijsen (2015), `emotion_episode_duration` in the humans pack.
+pub const JOY_LASTS_H: f64 = 35.0;
+pub const SADNESS_LASTS_H: f64 = 120.0;
+/// Share of a feeling left when it counts as gone. A choice, not a
+/// measurement: the source asked people when they were back to normal.
+const GONE: f64 = 0.05;
+
+/// How much an event matters to the person it happens to (0-1). The order is
+/// that of ordinary life; the sizes are choices, not measurements.
+pub const A_CHILD_IS_BORN: f64 = 0.6;
+pub const PAY_ARRIVES_OR_DOES_NOT: f64 = 0.2;
+pub const FOOD_IS_FOUND_OR_GONE: f64 = 0.1;
+
 impl EmotionSnapshot {
+    /// Something happened that matters to them this much (0-1): they feel it
+    /// at once, on top of what they already feel.
+    pub fn feel(&mut self, feeling: Feeling, matters: f64) {
+        let (stirred, current) = match feeling {
+            Feeling::Joy => (&mut self.stirred_joy, &mut self.current.joy),
+            Feeling::Sadness => (&mut self.stirred_sadness, &mut self.current.sadness),
+        };
+        let settled = (*current - *stirred).max(0.0);
+        *stirred += (1.0 - *stirred) * matters.clamp(0.0, 1.0);
+        *stirred = stirred.min(1.0 - settled);
+        *current = settled + *stirred;
+    }
+
+    /// What events stirred up fades with time.
+    pub fn let_feelings_fade(&mut self, dt_years: f64) {
+        let hours = dt_years.max(0.0) * 365.25 * 24.0;
+        for (stirred, current, lasts_h) in [
+            (&mut self.stirred_joy, &mut self.current.joy, JOY_LASTS_H),
+            (
+                &mut self.stirred_sadness,
+                &mut self.current.sadness,
+                SADNESS_LASTS_H,
+            ),
+        ] {
+            let settled = (*current - *stirred).max(0.0);
+            *stirred = (*stirred * (GONE.ln() * hours / lasts_h).exp()).min(1.0 - settled);
+            *current = settled + *stirred;
+        }
+    }
+
+    /// How far their mood is from their usual one, in points of a scale from
+    /// 0 (very unhappy) to 100 (very happy) with the usual mood at 50. Zero
+    /// where nothing has stirred them.
+    pub fn mood_points(&self) -> f64 {
+        50.0 * (self.stirred_joy - self.stirred_sadness)
+    }
+
     /// Apply a single life event (e.g. the death of a close relative) as an
     /// instantaneous shift in `current`, independent of the tick's regular
     /// physiological/social stepping. Fades back toward `baseline` on the
@@ -302,6 +367,8 @@ impl EmotionSnapshot {
             current: baseline.clone(),
             baseline,
             fright: 0.0,
+            stirred_joy: 0.0,
+            stirred_sadness: 0.0,
         }
     }
 
@@ -473,6 +540,8 @@ impl EmotionSnapshot {
             baseline: self.baseline.clone(),
             current,
             fright: self.fright,
+            stirred_joy: self.stirred_joy,
+            stirred_sadness: self.stirred_sadness,
         }
     }
 
@@ -491,6 +560,8 @@ impl EmotionSnapshot {
         Self {
             baseline: EmotionLevels::zero(),
             fright: 0.0,
+            stirred_joy: 0.0,
+            stirred_sadness: 0.0,
             current: EmotionLevels::zero(),
         }
     }
@@ -667,6 +738,34 @@ mod tests {
         // off baseline for that gating to ever fire.
         assert!(stepped.current.hate > stepped.baseline.hate + 0.05);
         assert!(stepped.current.resentment > stepped.baseline.resentment + 0.05);
+    }
+
+    #[test]
+    fn feelings_come_at_once_and_last_as_long_as_the_source_says() {
+        const HOUR: f64 = 1.0 / (365.25 * 24.0);
+        let mut emotion = EmotionSnapshot::from_profile(&profile());
+        let (joy, sadness) = (emotion.current.joy, emotion.current.sadness);
+        assert_eq!(emotion.mood_points(), 0.0);
+        emotion.feel(Feeling::Sadness, 0.4);
+        assert!((emotion.current.sadness - (sadness + 0.4)).abs() < 1e-9);
+        assert!(emotion.mood_points() < -19.0);
+        emotion.feel(Feeling::Joy, 0.4);
+        assert_eq!(emotion.mood_points(), 0.0);
+        for _ in 0..JOY_LASTS_H as usize {
+            emotion.let_feelings_fade(HOUR);
+        }
+        assert!((emotion.stirred_joy - 0.4 * GONE).abs() < 1e-6);
+        assert!((emotion.current.joy - joy - 0.4 * GONE).abs() < 1e-6);
+        // Sadness outlasts joy.
+        assert!(emotion.stirred_sadness > 0.15);
+        assert!(emotion.mood_points() < 0.0);
+        emotion.let_feelings_fade((SADNESS_LASTS_H - JOY_LASTS_H) * HOUR);
+        assert!((emotion.stirred_sadness - 0.4 * GONE).abs() < 1e-6);
+        // However much happens, nothing goes past the top of the scale.
+        for _ in 0..50 {
+            emotion.feel(Feeling::Sadness, 0.9);
+        }
+        assert!(emotion.current.sadness <= 1.0);
     }
 
     #[test]

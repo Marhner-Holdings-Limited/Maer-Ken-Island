@@ -60,7 +60,8 @@ model does, the expected error, why, the phase that owns it, and its status:
 A test (`crates/mk_core/tests/deviation_register.rs`) fails if any row lacks an owning phase or a
 valid status, so the register cannot silently rot.
 
-## 5. Where human behaviour is wrong, fix it upstream
+## 5. Where human behaviour is wrong, fix the one human model
 
-When the human runtime disagrees with real physiology or behaviour, the fix goes to
-`dylmarriner/Maer-Ken` first and is synced, so the island never runs a second human model.
+When the human runtime disagrees with real physiology or behaviour, fix `mk_engine::humans` or
+`mk_core::human` here, so the island never runs a second human model. Nothing goes to
+`dylmarriner/Maer-Ken` any more (owner, 2026-12-26).

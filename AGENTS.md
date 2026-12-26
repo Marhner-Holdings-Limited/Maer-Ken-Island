@@ -6,7 +6,8 @@ docs/agent-world/ROADMAP.md, and docs/IMPLEMENTATION_READY_ROADMAP.md before imp
 - Owner-approved hybrid civilisation: native humans remain autonomous; external AI
   agents control authorized biological inhabitants in the same canonical world.
 - Preserve original founders, evolution, physiology, reproduction, lineage, ecology,
-  canon and upstream-first human behavior/biology rules. No AI-only default.
+  canon and the one shared human model. No AI-only default. Human behavior and biology
+  are changed here; nothing goes to `dylmarriner/Maer-Ken` (owner, 2026-12-26).
 - One authoritative action scheduler, resource ledger, inventory, property and
   economy. No parallel production simulation, invented stock or instant work.
 - External decisions are validated, tick-ordered commands; replay never calls live

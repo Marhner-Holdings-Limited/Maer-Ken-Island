@@ -1,5 +1,59 @@
 # Handoff
 
+## What happens to people moves them — 2026-12-26
+
+Joy and sadness now answer events (`humans/emotion.rs`): the death of kin or a
+partner, a child's birth, pay that comes or falls short, finding food after
+looking for it, and walking to a remembered patch that has gone. They come at
+once and fade over 35 and 120 hours (`fixtures/reference/humans/emotion.json`).
+A widowed partner grieves; before, nobody but blood kin did.
+
+The two make a mood, and mood tilts choices (`autonomy::choose_in_mood`): people
+in a low one seek company and new ground, people in a good one work and rest
+more. Hunger, thirst, danger and bedtime still come first.
+
+**How far to trust it.** The directions and odds are from a study of 28,000
+people, but how strongly they weigh on a choice here is a rough fit. Over five
+days, 29 bereaved townspeople on seven islands spent 19.5% of their waking time
+seeking company against 15.7% with the mood taken away, and 9.9% working
+against 10.5%. On three islands the fit had not seen, no single effect was
+clear of chance. See D48. More people and longer runs would settle it.
+
+`WEEK_DIGEST` moved to
+`028ae548c8ce9719f7a5fbb4bb56c6b95237f74efe2fed0a015305a61dc9d04b`
+because each person now carries the two feelings. Nothing the founders did in
+the week changed.
+
+Evidence: `island_feelings` (7 tests) and the unit test beside the code.
+
+## People remember where food is — 2026-12-26
+
+People used to know of every bite within a day's walk, seen or not, and always
+took the nearest, however picked over. Now each person knows only the ground
+they have seen (`regional/place_memory.rs`, `IslandLife::known_places`):
+
+- They go where they expect to be done soonest, walking and picking included,
+  so a full patch next door beats a picked-over one underfoot.
+- What they remember can be out of date. Whoever walks to a patch that has gone
+  finds it bare, remembers that, and does not go back for it.
+- Whoever knows of nothing in reach walks to the nearest ground they have not
+  seen, to look. Someone in the middle of a task comes back to it.
+- With no water in sight, they walk to the nearest water they remember before
+  digging.
+
+Nobody tells anybody else what they know, and nothing is forgotten: no
+forgetting rate for places was found to cite. See D47. Old saves load; people
+in them learn by looking.
+
+`WEEK_DIGEST` moved to
+`ac2f97a2e6e72a75f99e603c5b59c7795c056602fb7b609be83b84669c35e05f`
+because the founders now choose where to gather this way; everything else in
+the week passed first.
+
+Evidence: `island_place_memory` (5 tests, of which three fail with the old
+search put back). `island_stall::nobody_buys_without_money` now checks only
+those without money: the founders have some, and may go shopping.
+
 ## Wages can buy food — 2026-12-25
 
 A new town has a one-hectare potato garden and a stall beside it
@@ -515,7 +569,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`4cfe562f28ddf93b8dc43d620b7e62193b589e3e5cf91a308ace6748cc303c70`) pins one simulated week. Any change to what the founders or their world do
+  (`028ae548c8ce9719f7a5fbb4bb56c6b95237f74efe2fed0a015305a61dc9d04b`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

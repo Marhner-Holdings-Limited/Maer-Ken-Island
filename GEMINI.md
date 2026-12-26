@@ -9,8 +9,8 @@ Maer-Ken World is a deterministic, physically realistic Earth-like island simula
 
 ### Constraints
 
-- **Upstream Authority:** Changes to human biology/behaviour must follow `dylmarriner/Maer-Ken` (pinned `7c05f0d`) upstream-first and be logged in `UPSTREAM.md`; planetary topology pin (`e4ece246…73e2`) must not move due to island work.
-- **Determinism & Conservation:** `WEEK_DIGEST` (`4cfe562f…03c70`) pins an audited week; carbon, oxygen, water, methane, and double-entry money ledgers must close every step; replay never calls live models.
+- **Human model:** Changes to human biology/behaviour are made here and logged in `UPSTREAM.md`; nothing is sent to or synced from `dylmarriner/Maer-Ken` (owner, 2026-12-26); planetary topology pin (`e4ece246…73e2`) must not move due to island work.
+- **Determinism & Conservation:** `WEEK_DIGEST` (`028ae548…9d04b`) pins an audited week; carbon, oxygen, water, methane, and double-entry money ledgers must close every step; replay never calls live models.
 - **Realism Standard:** Every empirical parameter cites a reference pack in `fixtures/reference/`; simplifications are recorded in `docs/island/DEVIATIONS.md`; no invented stock, free regeneration, or instant work.
 - **Presentation & Build Hygiene:** `apps/island` must never link `bevy`; `apps/island_ui` must keep `ktx2`, `tonemapping_luts`, `bevy_audio`, and `bevy_gilrs` disabled (`RUSTSEC-2026-0344`); use `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` and `--exclude island_ui` for routine checks.
 - **Security & Privacy:** Credentials excluded from snapshots, replay logs, and projections; `services/computer-service` remains private/opt-in; non-loopback binds require `ISLAND_CONTROL_TOKEN`/`ISLAND_READ_TOKEN`.
