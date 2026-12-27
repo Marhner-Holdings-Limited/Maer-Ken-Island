@@ -483,3 +483,10 @@ Human behaviour.
 1. `mk_engine::humans::bonds` — new module: how close two people are after the hours they have spent talking (`fixtures/reference/humans/relationships.json`).
 2. `mk_engine::humans::HumanBeing` — new `time_together`, absent from older saves. It grows only where the owner of the system calls `HumanSystem::spend_time_together`, as the island does; in the planetary world everybody stays a stranger.
 3. `mk_engine::humans` — `step_toward_nearest` is now `step_toward_company` and goes to the closest friend in sight first; `step_dialogue` ranks neighbours with a draw that favours friends, and always considers friends within reach; `propagate_grief` includes close friends. With nobody close, people still go to the nearest person.
+
+## Character (2026-12-27)
+
+Human behaviour.
+
+1. `mk_engine::humans::character` — new module: how far somebody's traits are from the usual, and how hard a setback hits them (`fixtures/reference/humans/personality.json`).
+2. `mk_engine::humans::autonomy` — `choose_in_mood` takes the person's conscientiousness, which adds to the score of going to work. `choose_action` keeps its signature and chooses as somebody of usual character.

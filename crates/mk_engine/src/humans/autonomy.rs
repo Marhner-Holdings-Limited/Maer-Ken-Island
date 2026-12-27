@@ -17,6 +17,8 @@ use mk_core::rng::{RngExt, RngKey, RngRegistry, SubsystemId};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
+use super::character::CONSCIENTIOUSNESS;
+
 const ACTIONS: [ActionKind; 19] = [
     ActionKind::Idle,
     ActionKind::Rest,
@@ -83,6 +85,24 @@ pub const MOOD_SCORE_PER_LOG_ODDS: f64 = 0.2;
 /// What a mood adds to an action's score: nothing in the usual mood.
 fn mood_score(action: ActionKind, mood_points: f64) -> f64 {
     MOOD_SCORE_PER_LOG_ODDS * mood_odds(action, mood_points).ln()
+}
+
+/// Score that being one standard deviation more conscientious than usual adds
+/// to going to work. Fitted, not measured: with it, 63 grown townspeople on
+/// seven islands worked more by r = 0.16 (standard error 0.03) over ten days,
+/// against the 0.16 to 0.18 of Rohrer & Lucas (2018), `trait_time_use` in the
+/// humans pack. 0.05 gave 0.26.
+pub const WORK_SCORE_PER_CONSCIENTIOUSNESS_SD: f64 = 0.03;
+
+/// What somebody's character adds to an action's score. Extraversion and
+/// novelty seeking are in the drives already ([`drive_for`]).
+fn character_score(action: ActionKind, conscientiousness: f64) -> f64 {
+    match action {
+        ActionKind::Work => {
+            WORK_SCORE_PER_CONSCIENTIOUSNESS_SD * CONSCIENTIOUSNESS.deviations(conscientiousness)
+        }
+        _ => 0.0,
+    }
 }
 
 /// How much likelier (as odds) someone is to take up `action` for being
@@ -199,7 +219,7 @@ impl Default for AutonomousMind {
 }
 
 impl AutonomousMind {
-    /// Choose in their usual mood ([`Self::choose_in_mood`]).
+    /// Choose as somebody of usual character in their usual mood ([`Self::choose_in_mood`]).
     #[allow(clippy::too_many_arguments)]
     pub fn choose_action(
         &mut self,
@@ -218,6 +238,7 @@ impl AutonomousMind {
         rng_registry: &RngRegistry,
     ) -> AgentAction {
         self.choose_in_mood(
+            CONSCIENTIOUSNESS.usual,
             0.0,
             needs,
             observation,
@@ -235,7 +256,8 @@ impl AutonomousMind {
         )
     }
 
-    /// Choose what to do next, `mood_points` from their usual mood
+    /// Choose what to do next as somebody this conscientious (0-1;
+    /// [`character_score`]), `mood_points` from their usual mood
     /// (`EmotionSnapshot::mood_points`).
     ///
     /// Mood tilts the choice toward the odds Taquet et al. (2016) measured
@@ -246,6 +268,7 @@ impl AutonomousMind {
     #[allow(clippy::too_many_arguments)]
     pub fn choose_in_mood(
         &mut self,
+        conscientiousness: f64,
         mood_points: f64,
         needs: &NeedsSnapshot,
         observation: &AgentWorldObservation,
@@ -330,7 +353,8 @@ impl AutonomousMind {
                 // need-serving actions: what its hierarchy expects to relieve
                 // the goal deficit, and what its critic has learned did.
                 + policy.map_or(0.0, |p| p.decision_bias(action))
- + mood_score(action, mood_points);
+ + mood_score(action, mood_points)
+                + character_score(action, conscientiousness);
             // Someone who feels themselves dying wants to live.
             let score = dying.map_or(score, |d| d.weigh(action, score));
             if score > best_score {

@@ -3818,7 +3818,14 @@ impl IslandLife {
             .get_human_mut(id)
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
         {
-            h.emotion.feel(feeling, matters);
+            // Setbacks weigh more on some than on others.
+            let weight = match feeling {
+                Feeling::Sadness => crate::humans::character::takes_to_heart(
+                    h.profile.temperament_matrix.emotional_stability as f64,
+                ),
+                Feeling::Joy => 1.0,
+            };
+            h.emotion.feel(feeling, matters * weight);
         }
     }
 

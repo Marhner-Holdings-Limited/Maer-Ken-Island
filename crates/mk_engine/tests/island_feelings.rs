@@ -9,6 +9,7 @@ use mk_core::canon::CanonLocked;
 use mk_core::human::{BiologicalSex, HumanId, HumanSchema};
 use mk_core::rng::RngRegistry;
 use mk_engine::humans::autonomy::mood_odds;
+use mk_engine::humans::character::{Spread, CONSCIENTIOUSNESS, EMOTIONAL_STABILITY};
 use mk_engine::humans::emotion::{Feeling, JOY_LASTS_H, SADNESS_LASTS_H};
 use mk_engine::humans::lifecycle::conceive_embryo;
 use mk_engine::humans::reproduction::{Pregnancy, GESTATION_YEARS};
@@ -103,6 +104,7 @@ fn choices(mood: f64, hunger: f64, ticks: u64) -> BTreeMap<String, u64> {
     let mut counts = BTreeMap::new();
     for tick in 0..ticks {
         let action = human.autonomous_mind.clone().choose_in_mood(
+            CONSCIENTIOUSNESS.usual,
             mood,
             &human.needs,
             &observation,
@@ -179,50 +181,69 @@ fn a_death_is_felt_by_the_partner_and_fades() {
     assert!(later < 0.2, "{later}");
 }
 
-#[test]
-fn pay_that_comes_gladdens_and_pay_that_does_not_saddens() {
-    for funded in [true, false] {
-        let mut life = island();
-        if funded {
-            life.apply_command(IslandCommand::FundEnterprise {
-                enterprise: HEALTH.to_string(),
-                cents: 1_000_000,
-            })
-            .expect("the founders fund the clinic");
-        }
-        let clinic = life
-            .money
-            .as_mut()
-            .unwrap()
-            .enterprises
-            .iter_mut()
-            .find(|e| e.name == HEALTH)
-            .expect("the town has a clinic");
-        clinic.staff[0].hours_unpaid = 10.0;
-        let worker = clinic.staff[0].person.clone();
-        life.apply_command(IslandCommand::RunEnterprisePayroll)
-            .expect("payday is called");
-        let slips = |life: &IslandLife| {
-            let money = life.money.as_ref().unwrap();
-            let clinic = money.enterprises.iter().find(|e| e.name == HEALTH);
-            clinic.unwrap().payslips.len()
-        };
-        let mut before = 0.0;
-        for _ in 0..3 * DAY / STEP {
-            before = person(&life, &worker).emotion.mood_points();
-            life.advance(STEP).unwrap();
-            if slips(&life) > 0 {
-                break;
-            }
-        }
-        assert!(slips(&life) > 0, "somebody processed the pay");
-        let change = person(&life, &worker).emotion.mood_points() - before;
-        if funded {
-            assert!(change > 5.0, "paid: {change}");
-        } else {
-            assert!(change < -5.0, "unpaid: {change}");
+/// How payday changes the mood (points) of a clinic worker this emotionally
+/// stable, when the clinic has the money to pay and when it has not.
+fn payday(funded: bool, stability: f64) -> f64 {
+    let mut life = island();
+    if funded {
+        life.apply_command(IslandCommand::FundEnterprise {
+            enterprise: HEALTH.to_string(),
+            cents: 1_000_000,
+        })
+        .expect("the founders fund the clinic");
+    }
+    let clinic = life
+        .money
+        .as_mut()
+        .unwrap()
+        .enterprises
+        .iter_mut()
+        .find(|e| e.name == HEALTH)
+        .expect("the town has a clinic");
+    clinic.staff[0].hours_unpaid = 10.0;
+    let worker = clinic.staff[0].person.clone();
+    life.humans
+        .registry
+        .get_human_mut(&worker)
+        .unwrap()
+        .profile
+        .temperament_matrix
+        .emotional_stability = stability as f32;
+    life.apply_command(IslandCommand::RunEnterprisePayroll)
+        .expect("payday is called");
+    let slips = |life: &IslandLife| {
+        let money = life.money.as_ref().unwrap();
+        let clinic = money.enterprises.iter().find(|e| e.name == HEALTH);
+        clinic.unwrap().payslips.len()
+    };
+    let mut before = 0.0;
+    for _ in 0..3 * DAY / STEP {
+        before = person(&life, &worker).emotion.mood_points();
+        life.advance(STEP).unwrap();
+        if slips(&life) > 0 {
+            break;
         }
     }
+    assert!(slips(&life) > 0, "somebody processed the pay");
+    person(&life, &worker).emotion.mood_points() - before
+}
+
+#[test]
+fn pay_that_comes_gladdens_and_pay_that_does_not_saddens() {
+    let paid = payday(true, EMOTIONAL_STABILITY.usual);
+    let unpaid = payday(false, EMOTIONAL_STABILITY.usual);
+    assert!(paid > 5.0, "paid: {paid}");
+    assert!(unpaid < -5.0, "unpaid: {unpaid}");
+}
+
+#[test]
+fn the_less_stable_take_missing_pay_harder_and_are_as_glad_of_it() {
+    let Spread { usual, sd } = EMOTIONAL_STABILITY;
+    let (shaky, steady) = (payday(false, usual - sd), payday(false, usual + sd));
+    // 1.55 and 0.45 of what it does to most people.
+    assert!((shaky / steady - 3.44).abs() < 0.2, "{shaky} {steady}");
+    let (shaky, steady) = (payday(true, usual - sd), payday(true, usual + sd));
+    assert!((shaky - steady).abs() < 1.0, "{shaky} {steady}");
 }
 
 #[test]

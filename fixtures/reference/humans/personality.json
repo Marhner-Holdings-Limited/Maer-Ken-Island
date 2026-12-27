@@ -1,0 +1,97 @@
+{
+  "id": "personality",
+  "domain": "humans",
+  "title": "How character shows in what people do and how they take a bad day",
+  "retrieved": "2026-12-27",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "rohrer2018",
+      "citation": "Rohrer, J. M. & Lucas, R. E. (2018). Only so many hours: correlations between personality and daily time use in a representative German panel. Collabra: Psychology 4(1), 1. doi:10.1525/collabra.112",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "mroczek2004",
+      "citation": "Mroczek, D. K. & Almeida, D. M. (2004). The effect of daily stress, personality, and age on daily negative affect. Journal of Personality 72(2), 355-378. doi:10.1111/j.0022-3506.2004.00265.x",
+      "licence": "Facts cited with attribution"
+    }
+  ],
+  "items": [
+    {
+      "key": "trait_time_use",
+      "description": "Correlation between a trait and an activity over a day, before and after allowing for age and sex",
+      "unit": "correlation",
+      "source": "rohrer2018",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "trait and activity",
+          "columns": [
+            "zero_order",
+            "controlled"
+          ],
+          "rows": [
+            {
+              "label": "conscientiousness, time working or studying",
+              "values": [
+                0.1,
+                0.183
+              ]
+            },
+            {
+              "label": "conscientiousness, time working, full-time employed",
+              "values": [
+                0.164,
+                0.161
+              ]
+            },
+            {
+              "label": "extraversion, socialising at all",
+              "values": [
+                0.182,
+                0.169
+              ]
+            }
+          ]
+        }
+      },
+      "note": "1,364 people in Germany over 5,456 days. Personality was a 15-item questionnaire, so the true links are likely somewhat stronger."
+    },
+    {
+      "key": "daily_stress_and_neuroticism",
+      "description": "How much a day's stress adds to that day's negative feeling, for the average person and for each point of neuroticism above average, and the spread of neuroticism",
+      "unit": "points of negative affect per stressor; points",
+      "source": "mroczek2004",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "quantity",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "stress",
+              "values": [
+                0.028
+              ]
+            },
+            {
+              "label": "stress by neuroticism",
+              "values": [
+                0.023
+              ]
+            },
+            {
+              "label": "neuroticism sd",
+              "values": [
+                0.67
+              ]
+            }
+          ]
+        }
+      },
+      "note": "1,012 adults in the United States, eight evenings each. Neuroticism is the mean of four items scored 0 to 3."
+    }
+  ]
+}
