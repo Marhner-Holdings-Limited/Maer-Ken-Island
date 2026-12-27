@@ -11,7 +11,8 @@
 //! picked over looks as it did until they see it again.
 //!
 //! Nothing is forgotten, because no forgetting rate for places was found to
-//! cite, and nobody tells anybody else what they know (DEVIATIONS D47).
+//! cite (DEVIATIONS D47). People who talk tell each other of places the other
+//! has not heard of, and what they pass on can be out of date too.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -36,6 +37,26 @@ impl KnownPlaces {
         } else {
             self.water.remove(&cell);
         }
+    }
+
+    /// In a minute's talk `listener` hears of the nearest place to eat and the
+    /// nearest water that they do not know and these do, `distance` apart
+    /// from the two of them.
+    pub fn tell(&self, listener: &mut Self, distance: impl Fn(usize) -> usize) {
+        let food = self
+            .food
+            .iter()
+            .filter(|(cell, scarcity)| scarcity.is_some() && !listener.food.contains_key(cell))
+            .min_by_key(|(cell, _)| distance(**cell));
+        if let Some((cell, scarcity)) = food {
+            listener.food.insert(*cell, *scarcity);
+        }
+        let water = self
+            .water
+            .difference(&listener.water)
+            .copied()
+            .min_by_key(|cell| distance(*cell));
+        listener.water.extend(water);
     }
 }
 

@@ -1,0 +1,58 @@
+{
+  "id": "relationships",
+  "domain": "humans",
+  "title": "How long it takes to make a friend and how people share out their company",
+  "retrieved": "2026-12-26",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "hall2019",
+      "citation": "Hall, J. A. (2019). How many hours does it take to make a friend? Journal of Social and Personal Relationships 36(4), 1278-1296. doi:10.1177/0265407518761225",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "dunbar2020",
+      "citation": "Dunbar, R. I. M. (2020). Structure and function in human and primate social networks: implications for diffusion, network stability and health. Proceedings of the Royal Society A 476, 20200446. doi:10.1098/rspa.2020.0446",
+      "licence": "Facts cited with attribution"
+    }
+  ],
+  "items": [
+    {
+      "key": "friendship_hours",
+      "description": "Hours spent together by which an acquaintance has become each kind of friend",
+      "unit": "hours",
+      "source": "hall2019",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "friend",
+          "columns": ["hours"],
+          "rows": [
+            { "label": "casual friend", "values": [50.0] },
+            { "label": "friend", "values": [90.0] },
+            { "label": "close friend", "values": [200.0] }
+          ]
+        }
+      },
+      "note": "Read from the university's summaries of the paper, not the paper itself: about 50 hours, about 90, and more than 200. Adults who had moved city and first-year students, both in the United States. The hours that counted were spent in each other's company by choice; hours at work or in class counted for less."
+    },
+    {
+      "key": "social_effort_by_layer",
+      "description": "Share of a person's social effort that goes to all of each layer of the people they know, and how many people are in it",
+      "unit": "percent; people",
+      "source": "dunbar2020",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "layer",
+          "columns": ["effort_percent", "people"],
+          "rows": [
+            { "label": "closest", "values": [40.0, 5.0] },
+            { "label": "next", "values": [20.0, 10.0] }
+          ]
+        }
+      },
+      "note": "Effort is how often or how long people interact. The source gives no figure for everybody else."
+    }
+  ]
+}

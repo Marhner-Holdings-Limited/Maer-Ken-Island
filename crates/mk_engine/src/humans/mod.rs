@@ -6,6 +6,7 @@ pub mod attention;
 pub mod attractor_control;
 pub mod autonomy;
 pub mod body;
+pub mod bonds;
 pub mod brain_regions;
 pub mod circadian;
 pub mod cognition;
@@ -332,6 +333,11 @@ pub struct HumanSystem {
     /// history; that lives on each `HumanBeing` itself.
     #[serde(default)]
     conversation_log: VecDeque<dialogue::ConversationEvent>,
+    /// Who talked to whom in the step just taken, until whoever owns this
+    /// system takes it ([`HumanSystem::take_talking`]). Emptied within the
+    /// step, so it is not state and is never saved.
+    #[serde(skip)]
+    talking: Vec<(String, String)>,
     /// Whether every step rewrites every human's full-state files.
     ///
     /// Upstream does, and `true` keeps that behaviour for the planetary
@@ -441,7 +447,9 @@ impl HumanSystem {
                 .as_ref()
                 .is_some_and(|partner| !living.contains(partner))
             {
-                human.pair_bond = None;
+                let partner = human.pair_bond.take().expect("just seen");
+                // Mourned as a partner, so not again as a friend.
+                human.time_together.remove(&partner);
                 human.grieve(GRIEF_CLOSEST);
             }
         }
@@ -484,6 +492,7 @@ impl HumanSystem {
         Self {
             registry: HumanRegistry::new(),
             conversation_log: VecDeque::new(),
+            talking: Vec::new(),
             auto_sync: true,
         }
     }
@@ -500,6 +509,7 @@ impl HumanSystem {
         let mut system = Self {
             registry: HumanRegistry::with_storage(storage)?,
             conversation_log: VecDeque::new(),
+            talking: Vec::new(),
             auto_sync: true,
         };
         let seed_errors = system.registry.seed_founders().err().unwrap_or_default();
@@ -570,6 +580,12 @@ impl HumanSystem {
             if agent_id == deceased_id {
                 continue;
             }
+            // A partner is mourned as one, when the bond ends.
+            if human.closeness_to(deceased_id) == bonds::Closeness::CloseFriend
+                && human.pair_bond.as_deref() != Some(deceased_id)
+            {
+                grieving.insert(agent_id.clone(), GRIEF_CLOSE_FRIEND);
+            }
             let own_parents = parent_agent_ids(human);
             let is_child_of_deceased = own_parents
                 .as_ref()
@@ -627,7 +643,8 @@ impl HumanSystem {
     ///   founders talk to each other *and* to their children.
     /// * **Neighbour pairs** — humans in the same or an edge-adjacent cell
     ///   where either is reaching out socially — come next, ranked by mutual
-    ///   approach, then closeness, then the same hash.
+    ///   approach, then distance, then a draw that favours friends
+    ///   ([`bonds::Closeness::social_effort`]).
     ///
     /// Eligibility is decided *before* candidates are capped, so a crowd of
     /// idle strangers cannot hide an eligible partner.
@@ -642,8 +659,15 @@ impl HumanSystem {
         const CANDIDATES: usize = 8;
 
         /// Higher is matched first: (family?, mutual approach, closeness,
-        /// per-tick hash, earlier registry positions).
-        type EdgeScore = (bool, bool, i32, u64, Reverse<usize>, Reverse<usize>);
+        /// per-tick draw favouring friends, earlier registry positions).
+        type EdgeScore = (
+            bool,
+            bool,
+            i32,
+            Reverse<u64>,
+            Reverse<usize>,
+            Reverse<usize>,
+        );
 
         struct Edge {
             score: EdgeScore,
@@ -704,7 +728,9 @@ impl HumanSystem {
                 family,
                 !family && mutual,
                 if family { 0 } else { -manhattan(lo, hi) },
-                tick_hash(lo, hi),
+                humans[lo]
+                    .closeness_to(humans[hi].agent_id())
+                    .favour(tick_hash(lo, hi)),
                 Reverse(lo),
                 Reverse(hi),
             );
@@ -783,6 +809,28 @@ impl HumanSystem {
             }
         }
 
+        // Friends where either is reaching out, looked up first so that a
+        // crowd cannot hide them from the window below.
+        for &a in &living {
+            for (id, hours) in &humans[a].time_together {
+                if bonds::Closeness::after(*hours) < bonds::Closeness::Friend {
+                    continue;
+                }
+                let Some(b) = self.registry.position_of(id) else {
+                    continue;
+                };
+                let (a_reaches, b_reaches) = (approaching(&humans[a]), approaching(&humans[b]));
+                if available(b) && manhattan(a, b) <= 1 && (a_reaches || b_reaches) {
+                    add_edge(
+                        a,
+                        b,
+                        relationship_between(&humans[a], &humans[b]),
+                        a_reaches && b_reaches,
+                    );
+                }
+            }
+        }
+
         // Neighbours where either is reaching out socially.
         let mut everyone: HashMap<(i32, i32), BTreeSet<usize>> = HashMap::new();
         let mut reaching_out: HashMap<(i32, i32), BTreeSet<usize>> = HashMap::new();
@@ -856,6 +904,10 @@ impl HumanSystem {
             })
             .collect();
 
+        self.talking = events
+            .iter()
+            .map(|(a, b, _)| (a.clone(), b.clone()))
+            .collect();
         for (a_id, b_id, event) in events {
             // Carried on where the same pair were already talking,
             // rather than filed as a new conversation every minute.
@@ -898,6 +950,20 @@ impl HumanSystem {
             }
             if let Some(b) = self.registry.get_human_mut(&b_id) {
                 merge_or_push(&mut b.conversation_history, OWN_MEMORY_BOUNDS, &event, tick);
+            }
+        }
+    }
+
+    /// Who talked to whom in the step just taken, once.
+    pub fn take_talking(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.talking)
+    }
+
+    /// `a` and `b` have spent `hours` more together, which brings them closer.
+    pub fn spend_time_together(&mut self, a: &str, b: &str, hours: f64) {
+        for (one, other) in [(a, b), (b, a)] {
+            if let Some(human) = self.registry.get_human_mut(one) {
+                *human.time_together.entry(other.to_string()).or_insert(0.0) += hours;
             }
         }
     }
@@ -996,6 +1062,13 @@ impl HumanSystem {
             .filter(|(_, human)| matches!(human.profile.status, HumanStatus::Alive))
             .map(|(index, human)| (index, human.position))
             .collect();
+        let index_of: std::collections::HashMap<String, usize> = self
+            .registry
+            .get_all_humans()
+            .iter()
+            .enumerate()
+            .map(|(index, human)| (human.agent_id().to_string(), index))
+            .collect();
         for (index, human) in self.registry.get_all_humans_mut().iter_mut().enumerate() {
             human.seed_runtime_position_from_birthplace_on(topology);
             let was_alive = matches!(human.profile.status, HumanStatus::Alive);
@@ -1090,13 +1163,22 @@ impl HumanSystem {
                     tick,
                     rng_registry,
                 );
-                // Approaching company heads for the nearest person in sight;
+                // Approaching company heads for the closest friend in sight,
+                // or for the nearest of people equally close;
                 // with nobody in sight the random step above is the search.
                 if human.economy_action.kind == ActionKind::SocialApproach {
-                    if let Some(next) = step_toward_nearest(
+                    let friends: std::collections::HashMap<usize, bonds::Closeness> = human
+                        .time_together
+                        .iter()
+                        .filter_map(|(id, hours)| {
+                            Some((*index_of.get(id)?, bonds::Closeness::after(*hours)))
+                        })
+                        .collect();
+                    if let Some(next) = step_toward_company(
                         position_before_movement,
                         index,
                         &living_positions,
+                        &friends,
                         topology,
                     ) {
                         human.position = next;
@@ -1439,6 +1521,11 @@ impl HumanSystem {
 /// How hard the closest losses hit: a parent, a child or a partner (0-1).
 const GRIEF_CLOSEST: f64 = 0.6;
 
+/// How hard losing a close friend hits (0-1): as a sibling does. Close
+/// friends are worse off for up to four years (Liu et al. 2019, *PLoS ONE*
+/// 14:e0214838), but no measure against kin was found, so this is a choice.
+const GRIEF_CLOSE_FRIEND: f64 = 0.3;
+
 /// Apply one deliberate harmful act to `target`: real physical damage
 /// (`body.vital_energy`/`tension`) and real emotional/mental damage
 /// (`emotion.current.fear`/`sadness`), scaled by `severity` (the attacker's
@@ -1518,22 +1605,35 @@ pub(crate) fn cell_crossing_probability(
 }
 
 /// One step (8-neighbourhood, longitude wrapping) from `from` toward the
-/// nearest other living human within
+/// closest friend, or the nearest of people equally close (`closeness`, by
+/// index; anyone missing is an acquaintance), among living humans within
 /// [`crate::perception::SOCIAL_RADIUS_CELLS`], or `None` when nobody is in
 /// sight or they already share the cell.
-fn step_toward_nearest(
+fn step_toward_company(
     from: GridPosition,
     own_index: usize,
     living: &[(usize, GridPosition)],
+    closeness: &std::collections::HashMap<usize, bonds::Closeness>,
     topology: &crate::topology::GridTopology,
 ) -> Option<GridPosition> {
     let wrapped_dcol = |to: i32| topology.col_delta(from.col, to);
     let (d_row, d_col) = living
         .iter()
         .filter(|(index, _)| *index != own_index)
-        .map(|(_, p)| (p.row - from.row, wrapped_dcol(p.col)))
-        .filter(|(dr, dc)| dr.abs().max(dc.abs()) <= crate::perception::SOCIAL_RADIUS_CELLS)
-        .min_by_key(|(dr, dc)| (dr.abs().max(dc.abs()), dr.abs() + dc.abs()))?;
+        .map(|(index, p)| (*index, p.row - from.row, wrapped_dcol(p.col)))
+        .filter(|(_, dr, dc)| dr.abs().max(dc.abs()) <= crate::perception::SOCIAL_RADIUS_CELLS)
+        .min_by_key(|(index, dr, dc)| {
+            let close = closeness
+                .get(index)
+                .copied()
+                .unwrap_or(bonds::Closeness::Acquaintance);
+            (
+                std::cmp::Reverse(close),
+                dr.abs().max(dc.abs()),
+                dr.abs() + dc.abs(),
+            )
+        })
+        .map(|(_, dr, dc)| (dr, dc))?;
     step_by(from, d_row, d_col, topology)
 }
 
@@ -1810,6 +1910,10 @@ pub struct HumanBeing {
     /// together.
     #[serde(default)]
     pub pair_bond: Option<String>,
+    /// Hours they have spent talking with each person they know, by agent
+    /// id: what makes strangers into friends ([`bonds`]).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub time_together: std::collections::BTreeMap<String, f64>,
     /// Why this human died, recorded at the moment of death by whichever
     /// mechanism caused it (`None` while alive).
     #[serde(default)]
@@ -1891,6 +1995,11 @@ impl HumanBeing {
             tick,
             rng_registry,
         );
+    }
+
+    /// How close they are to `id`.
+    pub fn closeness_to(&self, id: &str) -> bonds::Closeness {
+        bonds::Closeness::after(self.time_together.get(id).copied().unwrap_or(0.0))
     }
 
     /// Someone they were this close to (0-1) has died.
@@ -2246,6 +2355,7 @@ impl HumanBeing {
             labour_met: None,
             home: None,
             pair_bond: None,
+            time_together: Default::default(),
             death_reason: None,
             position_initialized: false,
             conversation_history: VecDeque::new(),
@@ -2586,14 +2696,37 @@ mod tests {
             (1, GridPosition::new(4, 14)),
             (2, GridPosition::new(0, 8)),
         ];
-        let step = step_toward_nearest(me, 0, &living, &topo(&grid)).expect("someone is in sight");
+        let nobody = std::collections::HashMap::new();
+        let step = step_toward_company(me, 0, &living, &nobody, &topo(&grid))
+            .expect("someone is in sight");
         assert_eq!(step, GridPosition::new(4, 15), "longitude wraps");
         // Nobody within the social radius: no directed step.
         let alone = vec![(0, me), (2, GridPosition::new(0, 8))];
-        assert_eq!(step_toward_nearest(me, 0, &alone, &topo(&grid)), None);
+        assert_eq!(
+            step_toward_company(me, 0, &alone, &nobody, &topo(&grid)),
+            None
+        );
         // Already together: stay.
         let together = vec![(0, me), (1, me)];
-        assert_eq!(step_toward_nearest(me, 0, &together, &topo(&grid)), None);
+        assert_eq!(
+            step_toward_company(me, 0, &together, &nobody, &topo(&grid)),
+            None
+        );
+        // A friend a little farther off comes before a nearer stranger.
+        let crowd = vec![
+            (0, me),
+            (1, GridPosition::new(4, 15)),
+            (2, GridPosition::new(4, 2)),
+        ];
+        let friend = std::collections::HashMap::from([(2, bonds::Closeness::Friend)]);
+        assert_eq!(
+            step_toward_company(me, 0, &crowd, &friend, &topo(&grid)),
+            Some(GridPosition::new(4, 1))
+        );
+        assert_eq!(
+            step_toward_company(me, 0, &crowd, &nobody, &topo(&grid)),
+            Some(GridPosition::new(4, 15))
+        );
     }
 
     #[test]

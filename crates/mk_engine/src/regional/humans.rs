@@ -215,6 +215,8 @@ pub fn bootstrap_regional_humans(
         .registry
         .seed_founders()
         .map_err(|_| RegionalHumanError::NoFoundersEstate)?;
+    // They come to the island as a couple who know each other well.
+    humans.spend_time_together("Gem-D", "Gem-K", crate::humans::bonds::CLOSE_FRIEND_H);
     let mut positions = HumanEstatePositions::default();
     for agent in &estate.owner_agent_ids {
         let label = format!("{agent}'s Bedroom");
