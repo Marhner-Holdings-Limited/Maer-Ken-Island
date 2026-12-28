@@ -14,6 +14,31 @@
       "key": "taquet2016",
       "citation": "Taquet, M., Quoidbach, J., de Montjoye, Y.-A., Desseilles, M. and Gross, J. J. (2016). Hedonism and the choice of everyday activities. PNAS 113(35), 9769-9773. doi:10.1073/pnas.1519998113",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "warriner2013",
+      "citation": "Warriner, A. B., Kuperman, V. and Brysbaert, M. (2013). Norms of valence, arousal, and dominance for 13,915 English lemmas. Behavior Research Methods 45(4), 1191-1207. doi:10.3758/s13428-012-0314-x",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "jones2014",
+      "citation": "Jones, D. N. and Paulhus, D. L. (2014). Introducing the Short Dark Triad (SD3): a brief measure of dark personality traits. Assessment 21(1), 28-41. doi:10.1177/1073191113514105",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "veselka2011",
+      "citation": "Veselka, L., Schermer, J. A. and Vernon, P. A. (2011). Beyond the Big Five: the Dark Triad and the Supernumerary Personality Inventory. Twin Research and Human Genetics 14(2), 158-168. doi:10.1375/twin.14.2.158",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "mccullough2010",
+      "citation": "McCullough, M. E., Luna, L. R., Berry, J. W., Tabak, B. A. and Bono, G. (2010). On the form and function of forgiving: modeling the time-forgiveness relationship and testing the valuable relationships hypothesis. Emotion 10(3), 358-376. doi:10.1037/a0019349",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "whisman2007",
+      "citation": "Whisman, M. A., Gordon, K. C. and Chatav, Y. (2007). Predicting sexual infidelity in a population-based sample of married individuals. Journal of Family Psychology 21(2), 320-324. doi:10.1037/0893-3200.21.2.320",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -31,9 +56,147 @@
           ],
           "rows": [
             {
-              "label": "sadness",
+              "label": "disgust",
               "values": [
-                120.0
+                0.5
+              ]
+            },
+            {
+              "label": "shame",
+              "values": [
+                0.5
+              ]
+            },
+            {
+              "label": "fear",
+              "values": [
+                0.7
+              ]
+            },
+            {
+              "label": "humiliation",
+              "values": [
+                0.8
+              ]
+            },
+            {
+              "label": "compassion",
+              "values": [
+                1.3
+              ]
+            },
+            {
+              "label": "irritation",
+              "values": [
+                1.3
+              ]
+            },
+            {
+              "label": "surprise",
+              "values": [
+                2.0
+              ]
+            },
+            {
+              "label": "boredom",
+              "values": [
+                2.0
+              ]
+            },
+            {
+              "label": "anger",
+              "values": [
+                2.0
+              ]
+            },
+            {
+              "label": "being_touched",
+              "values": [
+                2.5
+              ]
+            },
+            {
+              "label": "pride",
+              "values": [
+                2.6
+              ]
+            },
+            {
+              "label": "stress",
+              "values": [
+                3.0
+              ]
+            },
+            {
+              "label": "guilt",
+              "values": [
+                3.5
+              ]
+            },
+            {
+              "label": "relaxation",
+              "values": [
+                4.3
+              ]
+            },
+            {
+              "label": "gratitude",
+              "values": [
+                5.0
+              ]
+            },
+            {
+              "label": "admiration",
+              "values": [
+                5.0
+              ]
+            },
+            {
+              "label": "enthusiasm",
+              "values": [
+                6.0
+              ]
+            },
+            {
+              "label": "relief",
+              "values": [
+                8.0
+              ]
+            },
+            {
+              "label": "jealousy",
+              "values": [
+                15.0
+              ]
+            },
+            {
+              "label": "contentment",
+              "values": [
+                24.0
+              ]
+            },
+            {
+              "label": "disappointment",
+              "values": [
+                24.0
+              ]
+            },
+            {
+              "label": "anxiety",
+              "values": [
+                24.0
+              ]
+            },
+            {
+              "label": "hope",
+              "values": [
+                24.0
+              ]
+            },
+            {
+              "label": "desperation",
+              "values": [
+                24.0
               ]
             },
             {
@@ -41,11 +204,23 @@
               "values": [
                 35.0
               ]
+            },
+            {
+              "label": "hatred",
+              "values": [
+                60.0
+              ]
+            },
+            {
+              "label": "sadness",
+              "values": [
+                120.0
+              ]
             }
           ]
         }
       },
-      "note": "Recalled by 233 Belgian high-school students (mean age 17). The paper shows the values only in a figure; these are as reported by the British Psychological Society's Research Digest, which calls them averages. Roseman and Steele (2018) quote the paper's hatred figure (60 h) as the median until a permanent return to normal, so these are read the same way. Recall by teenagers stands in for everyone."
+      "note": "Median hours until a permanent return to normal, read from the values printed in the paper's figure 1 (right panel). Recalled by 233 Belgian high-school students (mean age 17). Recall by teenagers stands in for everyone."
     },
     {
       "key": "mood_activity_odds",
@@ -114,6 +289,878 @@
         }
       },
       "note": "28,212 phone users, mean age 28. The source gives each ratio in the direction in which it exceeds 1: for a mood ten points lower (first four rows, second column its inverse) or higher (the rest). Which of the engine's actions stands for which activity is ours (D48)."
+    },
+    {
+      "key": "emotion_word_ratings",
+      "description": "How pleasant, stirring and commanding people rate the word for each emotion",
+      "unit": "rating from 1 to 9",
+      "source": "warriner2013",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "emotion",
+          "columns": [
+            "valence",
+            "arousal",
+            "dominance"
+          ],
+          "rows": [
+            {
+              "label": "joy",
+              "values": [
+                8.21,
+                5.55,
+                7.0
+              ]
+            },
+            {
+              "label": "sadness",
+              "values": [
+                2.4,
+                2.81,
+                3.84
+              ]
+            },
+            {
+              "label": "anger",
+              "values": [
+                2.5,
+                5.93,
+                5.14
+              ]
+            },
+            {
+              "label": "fear",
+              "values": [
+                2.93,
+                6.14,
+                3.32
+              ]
+            },
+            {
+              "label": "disgust",
+              "values": [
+                3.32,
+                5.0,
+                4.84
+              ]
+            },
+            {
+              "label": "surprise",
+              "values": [
+                7.44,
+                6.57,
+                5.17
+              ]
+            },
+            {
+              "label": "joy_primary",
+              "values": [
+                8.21,
+                5.55,
+                7.0
+              ]
+            },
+            {
+              "label": "connection_love",
+              "values": [
+                6.0,
+                4.45,
+                7.21
+              ]
+            },
+            {
+              "label": "contentment_peace",
+              "values": [
+                7.75,
+                4.65,
+                7.17
+              ]
+            },
+            {
+              "label": "amusement_play",
+              "values": [
+                7.0,
+                4.82,
+                6.59
+              ]
+            },
+            {
+              "label": "malice_intent",
+              "values": [
+                2.81,
+                4.81,
+                4.56
+              ]
+            },
+            {
+              "label": "vengeance_revenge",
+              "values": [
+                2.75,
+                6.14,
+                5.72
+              ]
+            },
+            {
+              "label": "sadism_pleasure",
+              "values": [
+                2.62,
+                5.25,
+                3.43
+              ]
+            },
+            {
+              "label": "hatred_permanent",
+              "values": [
+                2.38,
+                5.22,
+                4.0
+              ]
+            },
+            {
+              "label": "envy_desire",
+              "values": [
+                3.05,
+                4.35,
+                3.16
+              ]
+            },
+            {
+              "label": "jealousy_fear",
+              "values": [
+                2.58,
+                5.45,
+                3.89
+              ]
+            },
+            {
+              "label": "greed_infinite",
+              "values": [
+                2.48,
+                4.45,
+                4.0
+              ]
+            },
+            {
+              "label": "possessiveness_control",
+              "values": [
+                3.26,
+                4.86,
+                5.26
+              ]
+            },
+            {
+              "label": "nihilism_void",
+              "values": [
+                4.65,
+                3.95,
+                4.19
+              ]
+            },
+            {
+              "label": "despair_hopeless",
+              "values": [
+                2.2,
+                4.52,
+                2.84
+              ]
+            },
+            {
+              "label": "apathy_flat",
+              "values": [
+                3.68,
+                3.8,
+                5.15
+              ]
+            },
+            {
+              "label": "self_loathing",
+              "values": [
+                2.42,
+                4.5,
+                3.95
+              ]
+            },
+            {
+              "label": "love",
+              "values": [
+                8.0,
+                5.36,
+                5.92
+              ]
+            },
+            {
+              "label": "fear_complex",
+              "values": [
+                2.93,
+                6.14,
+                3.32
+              ]
+            },
+            {
+              "label": "anger_complex",
+              "values": [
+                2.5,
+                5.93,
+                5.14
+              ]
+            },
+            {
+              "label": "disgust_complex",
+              "values": [
+                3.32,
+                5.0,
+                4.84
+              ]
+            },
+            {
+              "label": "surprise_complex",
+              "values": [
+                7.44,
+                6.57,
+                5.17
+              ]
+            },
+            {
+              "label": "sadness_complex",
+              "values": [
+                2.4,
+                2.81,
+                3.84
+              ]
+            },
+            {
+              "label": "shame",
+              "values": [
+                2.62,
+                5.4,
+                5.21
+              ]
+            },
+            {
+              "label": "guilt",
+              "values": [
+                2.29,
+                4.48,
+                4.35
+              ]
+            },
+            {
+              "label": "pride",
+              "values": [
+                6.5,
+                5.54,
+                5.83
+              ]
+            },
+            {
+              "label": "embarrassment",
+              "values": [
+                2.72,
+                5.45,
+                2.92
+              ]
+            },
+            {
+              "label": "curiosity",
+              "values": [
+                6.37,
+                5.9,
+                6.21
+              ]
+            },
+            {
+              "label": "confusion",
+              "values": [
+                3.32,
+                4.64,
+                3.08
+              ]
+            },
+            {
+              "label": "anticipation",
+              "values": [
+                5.26,
+                5.39,
+                5.53
+              ]
+            },
+            {
+              "label": "awe",
+              "values": [
+                6.85,
+                3.83,
+                5.85
+              ]
+            },
+            {
+              "label": "humility",
+              "values": [
+                5.65,
+                3.95,
+                5.6
+              ]
+            },
+            {
+              "label": "arrogance",
+              "values": [
+                2.55,
+                4.65,
+                5.0
+              ]
+            },
+            {
+              "label": "confidence",
+              "values": [
+                6.71,
+                4.04,
+                6.5
+              ]
+            },
+            {
+              "label": "insecurity",
+              "values": [
+                2.24,
+                4.81,
+                3.56
+              ]
+            },
+            {
+              "label": "compassion",
+              "values": [
+                7.9,
+                4.5,
+                6.36
+              ]
+            },
+            {
+              "label": "contempt",
+              "values": [
+                3.22,
+                4.61,
+                4.45
+              ]
+            },
+            {
+              "label": "gratitude",
+              "values": [
+                6.67,
+                5.09,
+                6.71
+              ]
+            },
+            {
+              "label": "resentment",
+              "values": [
+                3.0,
+                5.19,
+                4.05
+              ]
+            },
+            {
+              "label": "beauty",
+              "values": [
+                7.58,
+                4.89,
+                5.6
+              ]
+            },
+            {
+              "label": "sublime",
+              "values": [
+                5.95,
+                3.82,
+                5.21
+              ]
+            },
+            {
+              "label": "kitsch",
+              "values": [
+                3.68,
+                4.05,
+                4.58
+              ]
+            },
+            {
+              "label": "angst",
+              "values": [
+                3.5,
+                5.76,
+                3.62
+              ]
+            },
+            {
+              "label": "dread",
+              "values": [
+                3.0,
+                4.5,
+                3.62
+              ]
+            },
+            {
+              "label": "hope_existential",
+              "values": [
+                7.48,
+                5.29,
+                6.78
+              ]
+            },
+            {
+              "label": "despair_existential",
+              "values": [
+                3.61,
+                4.64,
+                4.05
+              ]
+            },
+            {
+              "label": "dominance",
+              "values": [
+                5.19,
+                5.5,
+                4.59
+              ]
+            },
+            {
+              "label": "submission",
+              "values": [
+                4.6,
+                4.29,
+                4.97
+              ]
+            },
+            {
+              "label": "rebellion",
+              "values": [
+                4.79,
+                5.09,
+                4.83
+              ]
+            },
+            {
+              "label": "conformity",
+              "values": [
+                4.78,
+                3.9,
+                3.67
+              ]
+            },
+            {
+              "label": "libido",
+              "values": [
+                6.86,
+                5.68,
+                4.95
+              ]
+            },
+            {
+              "label": "lust",
+              "values": [
+                6.26,
+                6.44,
+                4.64
+              ]
+            },
+            {
+              "label": "passion",
+              "values": [
+                7.53,
+                6.08,
+                6.23
+              ]
+            },
+            {
+              "label": "intimacy",
+              "values": [
+                7.0,
+                6.0,
+                6.59
+              ]
+            },
+            {
+              "label": "call_of_the_void",
+              "values": [
+                4.48,
+                3.71,
+                3.79
+              ]
+            },
+            {
+              "label": "deja_vu",
+              "values": [
+                6.19,
+                2.5,
+                7.21
+              ]
+            },
+            {
+              "label": "jamais_vu",
+              "values": [
+                4.14,
+                5.18,
+                4.0
+              ]
+            },
+            {
+              "label": "grandiosity",
+              "values": [
+                5.24,
+                4.84,
+                5.1
+              ]
+            },
+            {
+              "label": "manipulation",
+              "values": [
+                2.84,
+                4.86,
+                5.39
+              ]
+            },
+            {
+              "label": "empathy_deficit",
+              "values": [
+                2.9,
+                3.85,
+                4.26
+              ]
+            },
+            {
+              "label": "hunger",
+              "values": [
+                3.2,
+                4.8,
+                3.18
+              ]
+            },
+            {
+              "label": "thirst",
+              "values": [
+                4.14,
+                4.12,
+                6.0
+              ]
+            },
+            {
+              "label": "fatigue",
+              "values": [
+                3.64,
+                3.26,
+                4.05
+              ]
+            },
+            {
+              "label": "pain",
+              "values": [
+                2.0,
+                6.27,
+                3.47
+              ]
+            },
+            {
+              "label": "trust",
+              "values": [
+                7.24,
+                4.3,
+                6.95
+              ]
+            },
+            {
+              "label": "betrayal",
+              "values": [
+                2.24,
+                5.71,
+                3.12
+              ]
+            },
+            {
+              "label": "loyalty",
+              "values": [
+                7.18,
+                4.52,
+                7.0
+              ]
+            },
+            {
+              "label": "solitude",
+              "values": [
+                4.76,
+                3.18,
+                6.53
+              ]
+            },
+            {
+              "label": "triumph",
+              "values": [
+                7.34,
+                5.6,
+                7.5
+              ]
+            },
+            {
+              "label": "defeat",
+              "values": [
+                3.74,
+                4.14,
+                3.87
+              ]
+            },
+            {
+              "label": "frustration",
+              "values": [
+                2.45,
+                5.94,
+                3.27
+              ]
+            },
+            {
+              "label": "satisfaction",
+              "values": [
+                7.18,
+                3.18,
+                6.44
+              ]
+            },
+            {
+              "label": "clarity",
+              "values": [
+                7.26,
+                3.64,
+                6.59
+              ]
+            },
+            {
+              "label": "bewilderment",
+              "values": [
+                4.32,
+                4.57,
+                4.42
+              ]
+            },
+            {
+              "label": "insight",
+              "values": [
+                6.76,
+                3.96,
+                6.3
+              ]
+            },
+            {
+              "label": "delusion",
+              "values": [
+                3.3,
+                4.6,
+                3.91
+              ]
+            },
+            {
+              "label": "nostalgia",
+              "values": [
+                6.65,
+                4.38,
+                5.36
+              ]
+            },
+            {
+              "label": "regret",
+              "values": [
+                3.41,
+                4.9,
+                5.63
+              ]
+            },
+            {
+              "label": "optimism",
+              "values": [
+                7.21,
+                4.95,
+                6.9
+              ]
+            },
+            {
+              "label": "pessimism",
+              "values": [
+                3.9,
+                4.48,
+                4.0
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Mean ratings by US adults, from the authors' published table. Labels are the 85 entries of the canon's taxonomy; each has the rating of its own word where that was rated. Stand-ins: joy_primary as 'joy', connection_love as 'connection', contentment_peace as 'peace', amusement_play as 'amusement', malice_intent as 'malice', vengeance_revenge as 'revenge', sadism_pleasure as 'sadistic', hatred_permanent as 'hatred', envy_desire as 'envy', jealousy_fear as 'jealousy', greed_infinite as 'greed', possessiveness_control as 'possessive', nihilism_void as 'void', despair_hopeless as 'hopeless', apathy_flat as 'apathy', self_loathing as 'loathing', fear_complex as 'fear', anger_complex as 'anger', disgust_complex as 'disgust', surprise_complex as 'surprise', sadness_complex as 'sadness', kitsch as 'tacky', hope_existential as 'hope', despair_existential as 'despair', conformity as 'conform', call_of_the_void as 'vertigo', deja_vu as 'familiar', jamais_vu as 'unfamiliar', grandiosity as 'grandiose', empathy_deficit as 'callous', bewilderment as 'bewildered', pessimism as 'pessimistic'."
+    },
+    {
+      "key": "dark_triad_norms",
+      "description": "Scores of adults on the Short Dark Triad (1 to 5), and Cronbach's alpha of each nine-question scale",
+      "unit": "score",
+      "source": "jones2014",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "trait",
+          "columns": [
+            "men_mean",
+            "men_sd",
+            "women_mean",
+            "women_sd",
+            "alpha"
+          ],
+          "rows": [
+            {
+              "label": "narcissism",
+              "values": [
+                2.96,
+                0.54,
+                2.77,
+                0.59,
+                0.68
+              ]
+            },
+            {
+              "label": "machiavellianism",
+              "values": [
+                3.19,
+                0.57,
+                3.03,
+                0.53,
+                0.74
+              ]
+            },
+            {
+              "label": "psychopathy",
+              "values": [
+                2.38,
+                0.63,
+                2.0,
+                0.54,
+                0.72
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Study 2: 279 adults recruited online, chosen over the paper's student samples as nearest to a town's adults. Self-reports."
+    },
+    {
+      "key": "dark_triad_correlations",
+      "description": "How the three scores go together in the same adults",
+      "unit": "correlation",
+      "source": "jones2014",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "pair",
+          "columns": [
+            "r"
+          ],
+          "rows": [
+            {
+              "label": "machiavellianism_psychopathy",
+              "values": [
+                0.4
+              ]
+            },
+            {
+              "label": "machiavellianism_narcissism",
+              "values": [
+                0.22
+              ]
+            },
+            {
+              "label": "psychopathy_narcissism",
+              "values": [
+                0.31
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Study 2, table 4."
+    },
+    {
+      "key": "dark_triad_heritability",
+      "description": "Share of the differences between people in each trait put down to additive genes",
+      "unit": "fraction",
+      "source": "veselka2011",
+      "confidence": "low",
+      "value": {
+        "table": {
+          "row_label": "trait",
+          "columns": [
+            "additive_genetic"
+          ],
+          "rows": [
+            {
+              "label": "narcissism",
+              "values": [
+                0.4
+              ]
+            },
+            {
+              "label": "machiavellianism",
+              "values": [
+                0.01
+              ]
+            },
+            {
+              "label": "psychopathy",
+              "values": [
+                0.34
+              ]
+            }
+          ]
+        }
+      },
+      "note": "358 identical and 98 fraternal twin pairs, North American adults."
+    },
+    {
+      "key": "forgiveness_over_time",
+      "description": "How far the typical person's forgiveness of somebody who wronged them had risen after three months",
+      "unit": "log-odds",
+      "source": "mccullough2010",
+      "confidence": "low",
+      "value": {
+        "table": {
+          "row_label": "after",
+          "columns": [
+            "log_odds"
+          ],
+          "rows": [
+            {
+              "label": "3_months",
+              "values": [
+                2.0
+              ]
+            }
+          ]
+        }
+      },
+      "note": "From the abstract, which also says that a logarithmic curve fitted the course of forgiveness better than any other tried, and that forgiveness went with the relationship keeping its value. Young adults in the United States."
+    },
+    {
+      "key": "affair_in_a_year",
+      "description": "Share of married people who had sex with somebody other than their spouse in the last 12 months",
+      "unit": "fraction",
+      "source": "whisman2007",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "people",
+          "columns": [
+            "share"
+          ],
+          "rows": [
+            {
+              "label": "married",
+              "values": [
+                0.023
+              ]
+            }
+          ]
+        }
+      },
+      "note": "From the abstract. Representative sample of 2,291 married people in the United States, asked face to face; people under-report affairs when asked that way, so the true share may be higher."
     }
   ]
 }
