@@ -238,10 +238,7 @@ fn the_founders_estate_has_every_building_bedroom_vehicle_tool_computer_and_acco
         .iter()
         .find(|p| p.owner_agent_ids.iter().any(|id| id == "Gem-D"))
         .unwrap();
-    assert_eq!(
-        estate.owner_agent_ids,
-        vec!["Gem-D".to_string(), "Gem-K".to_string()]
-    );
+    assert_eq!(estate.owner_agent_ids, vec!["Gem-D".to_string()]);
     for kind in [
         PropertyBuildingKind::House,
         PropertyBuildingKind::Shed,

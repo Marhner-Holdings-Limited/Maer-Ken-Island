@@ -268,6 +268,20 @@ pub const ESTATE_FARM: &str = "Gem Estate Farm";
 pub const FORESTRY: &str = "Gem Forestry";
 pub const FISHERY: &str = "Gem Fishery";
 
+/// What an hour's work at one of the town's businesses is paid: the median for
+/// its industry, or for its occupation where that says more.
+pub fn hourly_cents(
+    pay: &super::economy::enterprise::PayReference,
+    enterprise: &str,
+) -> Option<super::economy::money::Cents> {
+    match enterprise {
+        HEALTH => pay.industry_rate("Health Care and Social Assistance"),
+        SCHOOL => pay.industry_rate("Education and Training"),
+        ESTATE_FARM => pay.occupation_rate("Labourers"),
+        _ => None,
+    }
+}
+
 /// The household of a founding townsperson, from their id
 /// (`town-<household>-<member>`).
 pub fn household_of(id: &str) -> Option<&str> {

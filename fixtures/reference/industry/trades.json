@@ -1,0 +1,65 @@
+{
+  "id": "trades",
+  "domain": "industry",
+  "title": "How long it takes to train as a teacher, a nurse or a doctor",
+  "retrieved": "2026-12-28",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "nzqa_credits",
+      "citation": "New Zealand Qualifications Authority. About New Zealand qualifications and credentials. www2.nzqa.govt.nz/qualifications-and-standards/about-qualifications-and-credentials",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "nzqa_teaching",
+      "citation": "New Zealand Qualifications Authority. Bachelor of Teaching (Primary), qualification 4255. www.nzqa.govt.nz/nzqf/search/viewQualification.do?selectedItemKey=4255",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "nursing_council",
+      "citation": "Nursing Council of New Zealand. Registered nurse. nursingcouncil.org.nz/Public/NCNZ/Education-section/Registered_Nurse.aspx",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "careers_gp",
+      "citation": "Careers New Zealand. General Practitioner. careers.govt.nz/jobs-database/health-and-community/health/general-practitioner",
+      "licence": "Facts cited with attribution"
+    }
+  ],
+  "items": [
+    {
+      "key": "study_hours_per_year",
+      "description": "Hours of learning in a year of full-time study",
+      "unit": "hours/year",
+      "source": "nzqa_credits",
+      "confidence": "high",
+      "value": { "point": 1200.0 },
+      "note": "120 credits, each of ten notional hours."
+    },
+    {
+      "key": "years_to_train_teacher",
+      "description": "Years of full-time study to become a primary teacher",
+      "unit": "years",
+      "source": "nzqa_teaching",
+      "confidence": "high",
+      "value": { "point": 3.0 }
+    },
+    {
+      "key": "years_to_train_nurse",
+      "description": "Years of full-time study to become a registered nurse",
+      "unit": "years",
+      "source": "nursing_council",
+      "confidence": "high",
+      "value": { "point": 3.0 }
+    },
+    {
+      "key": "years_to_train_doctor",
+      "description": "Years to become a general practitioner",
+      "unit": "years",
+      "source": "careers_gp",
+      "confidence": "high",
+      "value": { "point": 11.0 },
+      "note": "Six years' degree, two as a house officer and three of specialist training."
+    }
+  ]
+}

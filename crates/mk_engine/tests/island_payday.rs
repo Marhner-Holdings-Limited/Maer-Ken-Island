@@ -252,9 +252,37 @@ fn a_business_with_money_pays_its_staff_without_being_asked() {
     life.audit_society().unwrap();
 }
 
+/// Move all that Gem-D has to the bank, or $100,000 back.
+fn owners_money(life: &mut IslandLife, take: bool) {
+    let ledger = &mut life.money.as_mut().unwrap().ledger;
+    let (owner, bank) = (person("Gem-D"), Holder::Bank);
+    let (from, to, cents) = if take {
+        (&owner, &bank, ledger.balance(&owner))
+    } else {
+        (&bank, &owner, 10_000_000)
+    };
+    ledger.transfer(0, from, to, cents, "for the test").unwrap();
+}
+
 #[test]
-fn a_business_that_is_short_owes_its_staff_until_the_founders_fund_it() {
+fn the_owner_pays_the_wages_his_business_cannot() {
     let (mut life, nurse) = clinic_with_a_nurse();
+    let of = |life: &IslandLife, id: &str| balance(life, &person(id));
+    let before = (of(&life, "Gem-D"), of(&life, &nurse));
+    assert_eq!(of(&life, "Gem-K"), 0, "all the money is Gem-D's");
+    reach_payday(&mut life);
+    assert_eq!(of(&life, &nurse) - before.1, 10 * RATE);
+    assert_eq!(owed(&life, &nurse), Some(0));
+    assert!(before.0 - of(&life, "Gem-D") >= 10 * RATE);
+    // Not a cent more than the wages and the KiwiSaver on them.
+    assert_eq!(balance(&life, &Holder::Enterprise(town::HEALTH.into())), 0);
+    life.audit_society().unwrap();
+}
+
+#[test]
+fn a_business_that_is_short_owes_its_staff_when_its_owner_is_too() {
+    let (mut life, nurse) = clinic_with_a_nurse();
+    owners_money(&mut life, true);
     let before = balance(&life, &person(&nurse));
     reach_payday(&mut life);
     assert_eq!(
@@ -263,11 +291,9 @@ fn a_business_that_is_short_owes_its_staff_until_the_founders_fund_it() {
         "no money to pay with"
     );
     assert_eq!(owed(&life, &nurse), Some(10 * RATE));
+    owners_money(&mut life, false);
 
-    let (d, k) = (
-        balance(&life, &person("Gem-D")),
-        balance(&life, &person("Gem-K")),
-    );
+    let d = balance(&life, &person("Gem-D"));
     // Enough for the townspeople on the clinic's staff too, who are owed
     // for full-time shifts.
     let applied = fund(&mut life, 1_000_001).unwrap();
@@ -278,8 +304,7 @@ fn a_business_that_is_short_owes_its_staff_until_the_founders_fund_it() {
             ..
         }
     ));
-    assert_eq!(d - balance(&life, &person("Gem-D")), 500_001);
-    assert_eq!(k - balance(&life, &person("Gem-K")), 500_000);
+    assert_eq!(d - balance(&life, &person("Gem-D")), 1_000_001);
 
     reach_payday(&mut life);
     assert_eq!(balance(&life, &person(&nurse)) - before, 10 * RATE);
@@ -288,9 +313,9 @@ fn a_business_that_is_short_owes_its_staff_until_the_founders_fund_it() {
 }
 
 #[test]
-fn founders_money_is_refused_where_it_may_not_go() {
+fn the_owners_money_is_refused_where_it_may_not_go() {
     let (mut life, nurse) = clinic_with_a_nurse();
-    let everything = 2 * balance(&life, &person("Gem-D")) + 2;
+    let everything = balance(&life, &person("Gem-D")) + 1;
     life.money
         .as_mut()
         .unwrap()
@@ -312,8 +337,8 @@ fn founders_money_is_refused_where_it_may_not_go() {
     }
     assert_eq!(life.state_digest(), digest, "a refusal changes nothing");
 
-    // A dead founder's money is their estate's, not the business's.
-    kill(&mut life, "Gem-K");
+    // A dead owner's money is his estate's, not the business's.
+    kill(&mut life, "Gem-D");
     assert!(fund(&mut life, 100).is_err());
 }
 
@@ -350,9 +375,12 @@ fn wages_that_arrive_after_an_estate_is_settled_follow_it() {
     let (mut life, nurse) = clinic_with_a_nurse();
     kill(&mut life, &nurse);
     life.advance(STEP).unwrap();
-    // The clinic has nothing, so this payday only records the debt.
+    // Neither the clinic nor its owner has anything, so this payday only
+    // records the debt.
+    owners_money(&mut life, true);
     reach_payday(&mut life);
     assert_eq!(owed(&life, &nurse), Some(10 * RATE));
+    owners_money(&mut life, false);
     life.apply_command(IslandCommand::SettleDeceasedEstate {
         deceased_id: nurse.clone(),
     })
@@ -425,10 +453,7 @@ fn an_owner_processes_the_pay_and_it_takes_their_time() {
     let before = balance(&life, &person(&nurse));
     call_payday(&mut life);
     assert!(pay_waiting(&life));
-    assert_eq!(
-        life.payroll_processors(town::HEALTH),
-        ["Gem-D".to_string(), "Gem-K".to_string()]
-    );
+    assert_eq!(life.payroll_processors(town::HEALTH), ["Gem-D".to_string()]);
 
     let started_s = life.sim_time_s;
     until_paid(&mut life);
@@ -436,8 +461,7 @@ fn an_owner_processes_the_pay_and_it_takes_their_time() {
     let hours = (life.sim_time_s - started_s) as f64 / 3_600.0;
     assert!(hours >= pay().pay_run_hours, "took {hours} h");
     assert!(balance(&life, &person(&nurse)) > before);
-    let by = processed_by(&life).unwrap();
-    assert!(by == "Gem-D" || by == "Gem-K", "{by}");
+    assert_eq!(processed_by(&life).as_deref(), Some("Gem-D"));
 }
 
 #[test]
@@ -447,7 +471,6 @@ fn with_nobody_to_process_it_the_pay_waits() {
     let before = balance(&life, &person(&nurse));
     // The nurse is no administrator and no owner.
     kill(&mut life, "Gem-D");
-    kill(&mut life, "Gem-K");
     call_payday(&mut life);
     for _ in 0..240 {
         life.advance(STEP).unwrap();
@@ -508,10 +531,7 @@ fn an_administrator_takes_the_pay_over_from_the_owners() {
 
     // An administrator who dies leaves it to the owners again.
     kill(&mut life, &admin);
-    assert_eq!(
-        life.payroll_processors(town::HEALTH),
-        ["Gem-D".to_string(), "Gem-K".to_string()]
-    );
+    assert_eq!(life.payroll_processors(town::HEALTH), ["Gem-D".to_string()]);
 }
 
 #[test]
@@ -521,11 +541,11 @@ fn nobody_is_made_an_administrator_who_is_not_free_and_willing() {
         enterprise: enterprise.to_string(),
     };
     assert!(life.apply_command(hire("No Such Business")).is_err());
-    // Gem-K stands in for a townsperson who wants for nothing: beside their
+    // Gem-D stands in for a townsperson who wants for nothing: beside their
     // savings the wage is no reason to give up their rest.
-    life.townsfolk = std::iter::once("Gem-K".to_string()).collect();
-    let gem_k = life.humans.registry.get_human_mut("Gem-K").unwrap();
-    gem_k.needs.fatigue = 0.5;
+    life.townsfolk = std::iter::once("Gem-D".to_string()).collect();
+    let gem_d = life.humans.registry.get_human_mut("Gem-D").unwrap();
+    gem_d.needs.fatigue = 0.5;
     let digest = life.state_digest();
     assert!(life.apply_command(hire(town::HEALTH)).is_err());
     assert_eq!(life.state_digest(), digest, "a refusal changes nothing");

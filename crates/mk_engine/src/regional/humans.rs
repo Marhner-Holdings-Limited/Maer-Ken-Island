@@ -211,7 +211,7 @@ pub fn bootstrap_regional_humans(
     layout: &EstateLayout,
     domain: &IslandDomain,
 ) -> Result<(HumanSystem, HumanEstatePositions), RegionalHumanError> {
-    let estate = founders_estate(property).ok_or(RegionalHumanError::NoFoundersEstate)?;
+    founders_estate(property).ok_or(RegionalHumanError::NoFoundersEstate)?;
     let mut humans = HumanSystem::new();
     humans
         .registry
@@ -220,19 +220,19 @@ pub fn bootstrap_regional_humans(
     // They come to the island as a couple who know each other well.
     humans.spend_time_together("Gem-D", "Gem-K", crate::humans::bonds::CLOSE_FRIEND_H);
     let mut positions = HumanEstatePositions::default();
-    for agent in &estate.owner_agent_ids {
+    for agent in super::economy::island::FOUNDERS {
         let label = format!("{agent}'s Bedroom");
         let room = layout
             .spaces
             .iter()
             .find(|s| s.label == label)
-            .ok_or_else(|| RegionalHumanError::NoBedroom(agent.clone()))?;
+            .ok_or_else(|| RegionalHumanError::NoBedroom(agent.to_string()))?;
         let at = centre(&room.rect_m);
         if let Some(h) = humans.registry.get_human_mut(agent) {
             h.set_runtime_position(medium_cell_of(domain, at));
         }
         positions.0.insert(
-            agent.clone(),
+            agent.to_string(),
             EstatePosition {
                 space: Space::Inside(room.id),
                 position_m: at,

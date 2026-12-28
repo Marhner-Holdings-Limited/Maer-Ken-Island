@@ -1,5 +1,28 @@
 # Handoff
 
+## All of it is Gem-D's, wages get paid, and people train — 2026-12-28
+
+**Ownership.** All the money ($10 million), every business and the estate are
+Gem-D's (`OWNER` in `regional/economy/money.rs`, D61). Gem-K lives in the house
+as before and shops with Gem-D's money. An island saved while they had half each
+is changed over when it is loaded (`give_gem_d_everything`).
+
+**Wages.** Gem-D puts in what a business is short of before each pay run
+(`owner_covers_wages`, D62), so the clinic and the school pay their staff.
+
+**Training** (`regional/training.rs`, D70). Townspeople without a job study as
+teachers, nurses or doctors: three, three and eleven years of 1,200 hours. When
+somebody leaves the school or the clinic, the place goes to somebody trained for
+it, or waits.
+
+**Measured** on five small islands over 28 days: the 25 staff earned $1,132 to
+$3,231 each and were owed nothing, nobody found the stall empty, and in each town
+one person each was training as a teacher, a nurse and a doctor. It cost Gem-D
+$10,054 to $14,464, food and diesel included.
+
+**Not done:** shares are not inherited, so if Gem-D dies the businesses have no
+owner; training has no fees, exams or teachers.
+
 ## People turn up for work, or answer for it — 2026-12-28
 
 Every job in the town is now five shifts a week of eight paid hours
@@ -7,7 +30,7 @@ Every job in the town is now five shifts a week of eight paid hours
 gets up. Whoever is not coming rings in sick (five paid days a year, then
 unpaid), is on annual leave they asked for and were given, or does not come and
 is warned: a first, a second and a final time, and then sacked. A sacked grower is
-replaced by whoever wants the job. Gem-D goes through it, in her own time, until a manager is hired with
+replaced by whoever wants the job. Gem-D goes through it, in his own time, until a manager is hired with
 `POST /api/world/enterprises/manager`; then the manager does, and Gem-D sees to
 the manager.
 
@@ -23,15 +46,15 @@ one grower feeds the town.
 hours each, about 3% of shifts were missed sick and about 3% without a word, the
 garden grew 621 to 697 kg, and nobody found the stall empty.
 
-**Broken, and not new:** the clinic and the school earn nothing, so they pay
+**Broken then, fixed since (above):** the clinic and the school earn nothing, so they pay
 nobody. Working full time, their staff were owed $1,640 to $3,171 each after four
 weeks and had no money, and most of the potatoes stayed on the stall unsold.
 
-**Not done:** nobody is trained to replace a sacked nurse, doctor or teacher; nobody's body is ever really ill;
-Gem-D does not decide for herself to hire a manager.
+**Not done:** nobody's body is ever really ill;
+Gem-D does not decide for himself to hire a manager.
 
 `WEEK_DIGEST` moved to
-`b7f36289e2cd3d009b49c903028d29ede770785e696a3b164fc2acd2e8826438`.
+`865ba49da557a1dab9d6fa191cf50aede2842aa72a51124cff32c962d09cad00`.
 
 Evidence: `island_attendance` (7 tests), `island_feelings`, `island_character` and
 the unit tests beside the code. `island_payday`: one test now funds the clinic
@@ -644,7 +667,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`b7f36289e2cd3d009b49c903028d29ede770785e696a3b164fc2acd2e8826438`) pins one simulated week. Any change to what the founders or their world do
+  (`865ba49da557a1dab9d6fa191cf50aede2842aa72a51124cff32c962d09cad00`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

@@ -622,17 +622,18 @@ impl StarterProperty {
         }
     }
 
-    /// Gem-D and Gem-K's founders' estate: the real building/vehicle/tool/
+    /// The founders' estate: the real building/vehicle/tool/
     /// furniture inventory ported from `gemini_universe`'s canonical island
-    /// world (see the module doc comment), jointly owned and placed at
+    /// world (see the module doc comment), Gem-D's (owner, 2026-12-28) and
+    /// home to both of them, placed at
     /// `location` — a real grid cell on this world's own generated planet.
     /// Each founder gets their own named bedroom and their own network
     /// account.
     pub fn founders_estate(location: (usize, usize)) -> Self {
         let mut estate = Self::maerken_homestead();
         estate.id = 2;
-        estate.name = "Gem-D & Gem-K's Estate".to_string();
-        estate.owner_agent_ids = vec!["Gem-D".to_string(), "Gem-K".to_string()];
+        estate.name = "Gem-D's Estate".to_string();
+        estate.owner_agent_ids = vec!["Gem-D".to_string()];
         estate.location = Some(location);
         estate.items = build_items(&["Gem-D", "Gem-K"]);
         estate.network_accounts = vec![
@@ -898,7 +899,7 @@ mod tests {
     fn founders_estate_is_owned_and_located() {
         let estate = StarterProperty::founders_estate((7, 12));
 
-        assert_eq!(estate.owner_agent_ids, vec!["Gem-D", "Gem-K"]);
+        assert_eq!(estate.owner_agent_ids, vec!["Gem-D"]);
         assert_eq!(estate.location, Some((7, 12)));
         assert!(estate
             .buildings

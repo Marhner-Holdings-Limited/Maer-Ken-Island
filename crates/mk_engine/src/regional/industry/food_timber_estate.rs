@@ -26,8 +26,8 @@ use super::livestock::{LivestockModel, Meat, Stock};
 use super::petroleum::MissingReference;
 use super::sawmill::SawmillModel;
 use crate::regional::ecology::RegionalEcologyState;
-use crate::regional::economy::island::{IslandEconomy, IslandEconomyError, FOUNDERS};
-use crate::regional::economy::money::{Cents, Holder, MoneyError};
+use crate::regional::economy::island::{IslandEconomy, IslandEconomyError};
+use crate::regional::economy::money::{Cents, Holder, MoneyError, OWNER};
 use crate::regional::materials::{composition, Material, MaterialError, MaterialLedger};
 use crate::validation::{ReferenceDomain, ReferenceLibrary};
 
@@ -215,7 +215,7 @@ impl From<MoneyError> for EstateError {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EstateMarketSettlement {
     pub enterprise_name: String,
-    /// Optional individual buyer; when `None`, the founders' household pays 50/50.
+    /// Optional individual buyer; when `None`, the estate's owner pays.
     pub buyer_id: Option<String>,
     pub plant_food_cents_per_kg: f64,
     pub meat_cents_per_kg: f64,
@@ -697,18 +697,7 @@ impl FoodTimberEstate {
                     .holder();
                 let shares: Vec<(Holder, Cents)> = match cfg.buyer_id.as_deref() {
                     Some(buyer_id) => vec![(Holder::Person(buyer_id.to_string()), total_cents)],
-                    None => FOUNDERS
-                        .iter()
-                        .enumerate()
-                        .map(|(i, f)| {
-                            let share = if i == 0 {
-                                total_cents - total_cents / 2
-                            } else {
-                                total_cents / 2
-                            };
-                            (Holder::Person((*f).to_string()), share)
-                        })
-                        .collect(),
+                    None => vec![(Holder::Person(OWNER.to_string()), total_cents)],
                 };
                 for (payer, share) in &shares {
                     let held = economy.ledger.balance(payer);

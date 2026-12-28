@@ -17,6 +17,7 @@ use mk_engine::regional::economy::attendance::{
 use mk_engine::regional::economy::enterprise::Employee;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::town;
+use mk_engine::regional::training::{Trade, STUDY_YEAR_H};
 use mk_engine::validation::{default_reference_dir, ReferenceDomain, ReferenceLibrary};
 use mk_island::{IslandProfile, IslandScenario};
 
@@ -299,4 +300,46 @@ fn rosters_survive_a_save_and_older_saves_have_none() {
     old.as_object_mut().unwrap().remove("attendance");
     let old: Employee = serde_json::from_value(old).unwrap();
     assert_eq!(old.attendance, Attendance::default());
+}
+
+#[test]
+fn people_without_jobs_train_and_then_fill_the_places_that_need_it() {
+    let mut life = island();
+    assert!(until(&mut life, 3 * DAY, |l| {
+        l.training.studying.values().any(|s| s.hours > 1.0)
+    }));
+    let employed: Vec<String> = staff(&life).iter().map(|s| s.person.clone()).collect();
+    for id in life.training.studying.keys() {
+        assert!(!employed.contains(id), "{id} has a job");
+    }
+    let teacher = |life: &IslandLife| {
+        let school = life.money.as_ref().unwrap().enterprise(town::SCHOOL);
+        school.unwrap().staff.first().map(|s| s.person.clone())
+    };
+    let first = teacher(&life).expect("a teacher came with the town");
+    assert!(life.training.is_trained(&first, Trade::Teacher));
+
+    // The teacher is gone, and nobody untrained is given the class.
+    let school = life
+        .money
+        .as_mut()
+        .unwrap()
+        .register_enterprise(town::SCHOOL);
+    school.sack(&first).unwrap();
+    life.advance(DAY).unwrap();
+    assert_eq!(teacher(&life), None);
+    assert!(!life.training.is_trained(&first, Trade::Nurse));
+
+    // Three years of study later, somebody can take it.
+    let (student, study) = life
+        .training
+        .studying
+        .iter_mut()
+        .find(|(_, s)| s.trade == Trade::Teacher)
+        .expect("somebody is training to teach");
+    let student = student.clone();
+    study.hours = 3.0 * STUDY_YEAR_H;
+    assert!(until(&mut life, 5 * DAY, |l| teacher(l).is_some()));
+    assert_eq!(teacher(&life), Some(student.clone()));
+    assert!(!life.training.studying.contains_key(&student));
 }

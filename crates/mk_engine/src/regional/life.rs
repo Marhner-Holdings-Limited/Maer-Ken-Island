@@ -29,10 +29,11 @@ use mk_island::{
 
 use super::ecology::{RegionalEcologyError, RegionalEcologyState};
 use super::economy::attendance::{Began, Verdict, SHIFT_H};
+use super::economy::enterprise::ROSTER_DAY_S;
 use super::economy::enterprise::{Enterprise, PayReference};
 use super::economy::island::{IslandEconomy, IslandEconomyError, PETROLEUM};
 use super::economy::market::Tariffs;
-use super::economy::money::founders_shares;
+use super::economy::money::owner_shares;
 use super::economy::money::FinanceReference;
 use super::energy::{solar_output_kw, EstateEnergy, FuelKind, ROOM_LIGHT_LUX};
 use super::estate_layout::{Space, SpaceId};
@@ -58,6 +59,7 @@ use super::scheduler::IslandScheduler;
 use super::skills::{LearningRates, Skills, Task};
 use super::timber::{self, HaulJob, HaulTask};
 use super::town;
+use super::training::{Trade, Training};
 use super::wood_burner::{WoodBurner, WoodBurnerSpec};
 use crate::humans::emotion::{
     Feeling, A_JOB_IS_LOST, FOOD_IS_FOUND_OR_GONE, PAY_ARRIVES_OR_DOES_NOT,
@@ -108,6 +110,7 @@ const HOME_RANGE_CELLS: usize = 3;
 const LOOKING_EPOCH: u32 = 0x4C4F_4F4B;
 /// Randomness of who is ill, or stays away, for a shift.
 const ATTENDANCE_EPOCH: u32 = 0x5348_4946;
+const STUDY_EPOCH: u32 = 0x5354_5544;
 /// Hunger at which someone gathering eats of what they have picked, and
 /// someone at home stops waiting for whoever is out: a third of their
 /// glycogen is gone, about eight hours of an ordinary day. A choice, not a
@@ -430,6 +433,9 @@ pub struct IslandLifeSnapshot {
     /// saved before anyone remembered places: they learn by looking.
     #[serde(default)]
     pub known_places: super::place_memory::PlaceMemory,
+    /// Who is trained for what, and who is studying.
+    #[serde(default)]
+    pub training: Training,
     #[serde(default)]
     pub industry: Option<IndustryChain>,
     /// The town's medium cell (Task 8); none on an island without one yet.
@@ -626,6 +632,8 @@ pub struct IslandLife {
     pub at_table: BTreeSet<String>,
     /// Where each person knows of food and water (realism programme R6).
     pub known_places: super::place_memory::PlaceMemory,
+    /// Who is trained for what, and who is studying.
+    pub training: Training,
     /// The oil fields and the refinery, run as one plant (Phase 4b Task 4,
     /// D58), and the models they run on (read from the reference packs, so
     /// not saved).
@@ -994,6 +1002,7 @@ impl IslandLife {
             foraging: BTreeMap::new(),
             at_table: BTreeSet::new(),
             known_places: Default::default(),
+            training: Default::default(),
             industry: None,
             town_cell: None,
             townsfolk: Default::default(),
@@ -1130,6 +1139,7 @@ impl IslandLife {
             foraging: self.foraging.clone(),
             at_table: self.at_table.clone(),
             known_places: self.known_places.clone(),
+            training: self.training.clone(),
             industry: self.industry.clone(),
             town_cell: self.town_cell,
             townsfolk: self.townsfolk.clone(),
@@ -1361,6 +1371,7 @@ impl IslandLife {
             foraging: snapshot.foraging,
             at_table: snapshot.at_table,
             known_places: snapshot.known_places,
+            training: snapshot.training,
             industry: snapshot.industry,
             town_cell: snapshot.town_cell,
             townsfolk: snapshot.townsfolk,
@@ -1397,6 +1408,7 @@ impl IslandLife {
         life.install_industry()?;
         // Saved before the island kept money, or newly built.
         life.install_economy()?;
+        life.give_gem_d_everything()?;
         let needs_physique_migration = life.physiques.genomes.is_empty();
         let townsfolk_before = life.townsfolk.len();
         // Saved before the island had a town, or newly built.
@@ -1652,6 +1664,7 @@ impl IslandLife {
         self.sleep_seconds.remove(id);
         self.skills.0.remove(id);
         self.known_places.0.remove(id);
+        self.training.forget(id);
         self.physiques.forget(id);
         self.wills.0.remove(id);
         self.actions.cancel_for(id);
@@ -4459,36 +4472,31 @@ impl IslandLife {
                 }
             }
         }
-        let industry = |name: &str| match name {
-            town::HEALTH => Some("Health Care and Social Assistance"),
-            town::SCHOOL => Some("Education and Training"),
-            _ => None,
-        };
         let money = self.money.as_mut().expect("checked above");
         for name in [town::HEALTH, town::SCHOOL, town::ESTATE_FARM] {
             money
                 .enterprises
-                .push(Enterprise::new(name, founders_shares()));
+                .push(Enterprise::new(name, owner_shares()));
         }
         for person in &founded.people {
-            let Some((enterprise, _role)) = &person.job else {
+            let Some((enterprise, role)) = &person.job else {
                 continue;
             };
-            let rate = industry(enterprise)
-                .and_then(|i| pay.industry_rate(i))
-                .or_else(|| {
-                    (enterprise == town::ESTATE_FARM)
-                        .then(|| pay.occupation_rate("Labourers"))
-                        .flatten()
-                })
+            let rate = town::hourly_cents(&pay, enterprise)
                 .ok_or_else(|| missing(format!("no wage for {enterprise}")))?;
-            money
+            let business = money
                 .enterprises
                 .iter_mut()
                 .find(|e| &e.name == enterprise)
-                .ok_or_else(|| missing(format!("no business {enterprise}")))?
-                .hire(&pay, &person.id, rate)
+                .ok_or_else(|| missing(format!("no business {enterprise}")))?;
+            business
+                .hire_as(&pay, &person.id, rate, role)
                 .map_err(|e| missing(format!("{e:?}")))?;
+            *business.places.entry(role.clone()).or_default() += 1;
+            // They came trained.
+            if let Some(trade) = Trade::for_role(role) {
+                self.training.qualify(&person.id, trade);
+            }
         }
         self.town_cell = Some(cell);
         self.open_stall()
@@ -4498,10 +4506,13 @@ impl IslandLife {
     /// days off go on the books. External agents turn up by their own word.
     fn attendance_step(&mut self) -> Result<(), IslandLifeError> {
         let now_s = self.sim_time_s;
-        // A place in the garden is offered around once an hour.
+        // Empty places are offered around once an hour, and studies taken up
+        // once a day.
+        if self.town_cell.is_some() && now_s.is_multiple_of(ROSTER_DAY_S) {
+            self.take_up_study().map_err(IslandLifeError::Society)?;
+        }
         if now_s.is_multiple_of(3_600) {
-            self.replace_the_grower()
-                .map_err(IslandLifeError::Society)?;
+            self.fill_places().map_err(IslandLifeError::Society)?;
         }
         let staff: Vec<(usize, usize)> = self.money.as_ref().map_or_else(Vec::new, |m| {
             m.enterprises
@@ -4558,7 +4569,41 @@ impl IslandLife {
                     .map_err(|e| IslandLifeError::Economy(e.into()))?,
             }
         }
+        self.study_step();
         Ok(())
+    }
+
+    /// The students' days, which go as the staff's do, and whoever has
+    /// finished.
+    fn study_step(&mut self) {
+        let now_s = self.sim_time_s;
+        self.training.finish();
+        for (id, study) in &mut self.training.studying {
+            let Some(human) = self.humans.registry.get_human(id) else {
+                continue;
+            };
+            if !study.in_term(now_s) {
+                study.attendance.shift = None;
+                continue;
+            }
+            let (rng, tick) = (&self.rng, self.tick);
+            let draw = |which: u32| {
+                rng.gen_f64_01(mk_core::rng::RngKey::new(
+                    mk_core::rng::SubsystemId::Humans,
+                    human.profile.human_id.0 as u32,
+                    STUDY_EPOCH + which,
+                    tick,
+                ))
+            };
+            study.attendance.step(
+                now_s,
+                human.circadian.asleep,
+                crate::humans::character::CONSCIENTIOUSNESS
+                    .deviations(human.profile.temperament_matrix.conscientiousness as f64),
+                0.0,
+                || [draw(0), draw(1)],
+            );
+        }
     }
 
     /// Who sees to attendance at `name`: its living managers, or while it has
@@ -4718,6 +4763,19 @@ impl IslandLife {
                 },
             );
         }
+        for (id, study) in &self.training.studying {
+            let shift = study.attendance.shift.as_ref();
+            if shift.is_some_and(|s| s.is_on(self.sim_time_s)) && !self.is_on_an_errand(id) {
+                jobs.insert(
+                    id.clone(),
+                    super::humans::OpenJob {
+                        wage_need: super::training::PULL_OF_THE_JOB,
+                        on_duty: true,
+                        workplace,
+                    },
+                );
+            }
+        }
         jobs
     }
 
@@ -4773,6 +4831,9 @@ impl IslandLife {
             .map(|h| h.agent_id().to_string())
             .collect();
         for id in at_work {
+            if let Some(study) = self.training.studying.get_mut(&id) {
+                study.study(dt_s / 3_600.0);
+            }
             for enterprise in &mut money.enterprises {
                 if let Some(worker) = enterprise.staff.iter().position(|s| s.person == id) {
                     let mut hours = dt_s / 3_600.0;
@@ -4809,6 +4870,26 @@ impl IslandLife {
         self.take_up_attendance()?;
         if let Some(economy) = self.money.as_mut() {
             economy.advance(now_s).map_err(IslandLifeError::Economy)?;
+        }
+        Ok(())
+    }
+
+    /// An island saved while the founders still had half each: all of it is
+    /// Gem-D's now (owner, 2026-12-28). Both go on living in the house.
+    fn give_gem_d_everything(&mut self) -> Result<(), IslandLifeError> {
+        use super::economy::money::OWNER;
+        if !self.is_a_living_adult(OWNER) {
+            return Ok(());
+        }
+        for property in &mut self.placed.property.properties {
+            if property.owner_agent_ids.iter().any(|id| id == OWNER) {
+                property.owner_agent_ids.retain(|id| id == OWNER);
+            }
+        }
+        if let Some(money) = self.money.as_mut() {
+            money
+                .give_the_owner_everything(self.sim_time_s)
+                .map_err(IslandLifeError::Economy)?;
         }
         Ok(())
     }
@@ -4948,6 +5029,9 @@ impl IslandLife {
                 .record_hours(&pay, processor, worked_s / 3_600.0)
                 .map_err(|e| IslandLifeError::Economy(e.into()))?;
         }
+        money
+            .owner_covers_wages(name, &pay, now_s)
+            .map_err(IslandLifeError::Economy)?;
         let slips = money
             .pay_staff_of(name, &pay, now_s, processor)
             .map_err(IslandLifeError::Economy)?;
@@ -6222,6 +6306,7 @@ impl IslandLife {
                 self.labour_kcal.remove(&id);
                 self.skills.0.remove(&id);
                 self.known_places.0.remove(&id);
+                self.training.forget(&id);
                 self.physiques.forget(&id);
                 self.wills.0.remove(&id);
                 self.actions.cancel_for(&id);
@@ -6354,6 +6439,7 @@ impl IslandLife {
         h.update(canonical(&self.foraging).as_bytes());
         h.update(canonical(&self.at_table).as_bytes());
         h.update(canonical(&self.known_places).as_bytes());
+        h.update(canonical(&self.training).as_bytes());
         h.update(canonical(&self.industry).as_bytes());
         h.update(canonical(&self.money).as_bytes());
         h.update(canonical(&self.town_cell).as_bytes());
@@ -8122,8 +8208,8 @@ mod tests {
         );
     }
 
-    /// The island keeps the founders' money (Task 7, D61): their sourced
-    /// deposits open the books, the oil business is theirs 50/50, each
+    /// The island keeps the founders' money (Task 7, D61): the opening
+    /// deposit opens the books, the oil business is Gem-D's, each
     /// month closes and the money balances, and a restored island carries
     /// the books on.
     #[test]
@@ -8140,7 +8226,7 @@ mod tests {
         assert!(life.townsfolk.iter().all(|id| {
             life.physiques.genomes.contains_key(id) && life.physiques.fitness.contains_key(id)
         }));
-        assert_eq!(economy.ledger.issued(), 2 * finance.founder_opening_cents);
+        assert_eq!(economy.ledger.issued(), finance.owner_opening_cents);
         assert!(
             economy.enterprise(PETROLEUM).is_some(),
             "the island has oil"
@@ -8165,6 +8251,43 @@ mod tests {
         let restored = IslandLife::restore(life.canon.clone(), life.snapshot()).expect("restores");
         assert_eq!(restored.money, life.money);
         assert_eq!(restored.state_digest(), life.state_digest());
+
+        // Gem-K has no money of her own and shops with Gem-D's.
+        let gem = |id: &str| super::super::economy::money::Holder::Person(id.to_string());
+        assert_eq!(life.purse_of("Gem-K"), gem("Gem-D"));
+        assert_eq!(life.purse_of("villager"), gem("villager"));
+
+        // An island saved while they had half each comes back all Gem-D's.
+        let mut old = life.snapshot();
+        let books = old.money.as_mut().unwrap();
+        for business in &mut books.enterprises {
+            business.shareholders = vec![(gem("Gem-D"), 0.5), (gem("Gem-K"), 0.5)];
+        }
+        let half = books.ledger.balance(&gem("Gem-D")) / 2;
+        books
+            .ledger
+            .transfer(life.sim_time_s, &gem("Gem-D"), &gem("Gem-K"), half, "hers")
+            .unwrap();
+        for p in &mut old.placed.property.properties {
+            if p.owner_agent_ids == ["Gem-D"] {
+                p.owner_agent_ids.push("Gem-K".to_string());
+            }
+        }
+        let restored = IslandLife::restore(life.canon.clone(), old).expect("restores");
+        let properties = &restored.placed.property.properties;
+        assert!(properties.iter().any(|p| p.owner_agent_ids == ["Gem-D"]));
+        assert!(properties
+            .iter()
+            .all(|p| !p.owner_agent_ids.contains(&"Gem-K".to_string())));
+        let (now, then) = (restored.money.unwrap(), life.money.unwrap());
+        assert_eq!(now.ledger.balance(&gem("Gem-K")), 0);
+        assert_eq!(
+            now.ledger.balance(&gem("Gem-D")),
+            then.ledger.balance(&gem("Gem-D"))
+        );
+        for (a, b) in now.enterprises.iter().zip(&then.enterprises) {
+            assert_eq!(a.shareholders, b.shareholders);
+        }
     }
 
     /// The log burner cooks, heats and runs the wetback on the house's

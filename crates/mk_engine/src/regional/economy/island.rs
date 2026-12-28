@@ -10,10 +10,10 @@ use super::enterprise::{
 };
 use super::market::{MeteredBill, Meters, Tariffs};
 use super::money::{
-    founders_shares, BillingAccount, Cents, FinanceReference, Holder, MoneyError, MoneyLedger,
+    owner_shares, BillingAccount, Cents, FinanceReference, Holder, MoneyError, MoneyLedger, OWNER,
 };
 
-/// The founders, who own every business (the owner, 2026-10-15).
+/// The couple who came to the island first. All of it is Gem-D's ([`OWNER`]).
 pub const FOUNDERS: [&str; 2] = ["Gem-D", "Gem-K"];
 
 /// The business that runs the oil fields and the refinery (Task 4, D58).
@@ -119,8 +119,8 @@ pub struct RentSettlement {
 }
 
 impl IslandEconomy {
-    /// Open the books at `now_s`: each founder's sourced opening deposit, and
-    /// the named businesses, owned 50/50 by the founders.
+    /// Open the books at `now_s`: the owner's opening deposit, and the named
+    /// businesses, all his.
     pub fn open(
         finance: &FinanceReference,
         year_s: u64,
@@ -128,20 +128,18 @@ impl IslandEconomy {
         enterprises: &[&str],
     ) -> Result<Self, IslandEconomyError> {
         let mut ledger = MoneyLedger::default();
-        for founder in FOUNDERS {
-            ledger.issue(
-                now_s,
-                Holder::Person(founder.to_string()),
-                finance.founder_opening_cents,
-                "opening net worth",
-            )?;
-        }
+        ledger.issue(
+            now_s,
+            Holder::Person(OWNER.to_string()),
+            finance.owner_opening_cents,
+            "opening net worth",
+        )?;
         let month_s = (year_s / 12).max(1);
         Ok(Self {
             ledger,
             enterprises: enterprises
                 .iter()
-                .map(|name| Enterprise::new(name, founders_shares()))
+                .map(|name| Enterprise::new(name, owner_shares()))
                 .collect(),
             month_s,
             next_month_s: now_s + month_s,
@@ -153,13 +151,12 @@ impl IslandEconomy {
         self.enterprises.iter().find(|e| e.name == name)
     }
 
-    /// Idempotently register a 50/50 founder-owned enterprise by name.
+    /// Idempotently register one of the owner's enterprises by name.
     pub fn register_enterprise(&mut self, name: &str) -> &mut Enterprise {
         if let Some(pos) = self.enterprises.iter().position(|e| e.name == name) {
             return &mut self.enterprises[pos];
         }
-        self.enterprises
-            .push(Enterprise::new(name, founders_shares()));
+        self.enterprises.push(Enterprise::new(name, owner_shares()));
         self.enterprises.last_mut().expect("just pushed")
     }
 
@@ -225,6 +222,56 @@ impl IslandEconomy {
             self.call_payday(at_s);
             self.next_payroll_s = Some(at_s + PAY_PERIOD_S);
         }
+    }
+
+    /// What `name` is short of its wages, Gem-D puts in before they are paid,
+    /// or what he has if that is less (owner, 2026-12-28). A business that
+    /// somebody else has bought is theirs to keep in money.
+    pub fn owner_covers_wages(
+        &mut self,
+        name: &str,
+        pay: &PayReference,
+        at_s: u64,
+    ) -> Result<Cents, IslandEconomyError> {
+        let Some(business) = self.enterprise(name) else {
+            return Ok(0);
+        };
+        if business.shareholders != owner_shares() {
+            return Ok(0);
+        }
+        let account = business.holder();
+        let owner = Holder::Person(OWNER.to_string());
+        let short = business.wages_due(pay) - self.ledger.balance(&account);
+        let put_in = short.min(self.ledger.balance(&owner)).max(0);
+        if put_in > 0 {
+            self.ledger
+                .transfer(at_s, &owner, &account, put_in, "owner's money for wages")?;
+        }
+        Ok(put_in)
+    }
+
+    /// Books kept before Gem-D had everything split it between the founders:
+    /// make every business that was half Gem-K's all his, and give him what
+    /// she had. Books already his are left alone, whatever she has since.
+    pub fn give_the_owner_everything(&mut self, at_s: u64) -> Result<(), IslandEconomyError> {
+        let halves: Vec<(Holder, f64)> = FOUNDERS
+            .iter()
+            .map(|f| (Holder::Person(f.to_string()), 0.5))
+            .collect();
+        let mut split = false;
+        for business in &mut self.enterprises {
+            if business.shareholders == halves {
+                business.shareholders = owner_shares();
+                split = true;
+            }
+        }
+        let [owner, partner] = FOUNDERS.map(|f| Holder::Person(f.to_string()));
+        let cents = self.ledger.balance(&partner);
+        if split && cents > 0 {
+            self.ledger
+                .transfer(at_s, &partner, &owner, cents, "all to the owner")?;
+        }
+        Ok(())
     }
 
     /// Pay `name`'s staff, once `processed_by` has done the work of it.
@@ -466,7 +513,7 @@ impl IslandEconomy {
         true
     }
 
-    /// Sell a town home from the founders (50/50) to `buyer`. If `buyer` lacks
+    /// Sell a town home from the owner to `buyer`. If `buyer` lacks
     /// the full `price_cents` and `mortgage_months` is `Some(months)` with
     /// `months > 0`, the bank lends the shortfall at `finance.lending_rate`.
     pub fn sell_home_to_villager(
@@ -483,7 +530,7 @@ impl IslandEconomy {
         Ok(())
     }
 
-    /// Sell `enterprise_name` from the founders (50/50) to `buyer`, optionally
+    /// Sell `enterprise_name` from the owner to `buyer`, optionally
     /// financing any shortfall via a bank loan, and transfer 100% of future
     /// shareholder dividends to `buyer`.
     pub fn sell_enterprise_to_villager(
@@ -551,76 +598,43 @@ impl IslandEconomy {
                 .into());
             }
         }
-        for (i, founder) in FOUNDERS.iter().enumerate() {
-            let share = if i == 0 {
-                price_cents - price_cents / 2
-            } else {
-                price_cents / 2
-            };
-            if share > 0 {
-                self.ledger.transfer(
-                    at_s,
-                    &buyer_holder,
-                    &Holder::Person((*founder).to_string()),
-                    share,
-                    memo,
-                )?;
-            }
-        }
+        self.ledger.transfer(
+            at_s,
+            &buyer_holder,
+            &Holder::Person(OWNER.to_string()),
+            price_cents,
+            memo,
+        )?;
         Ok(())
     }
 
-    /// The most the founders' household can pay for diesel: Gem-D pays the
-    /// larger half of a price, Gem-K the smaller. `None` when the island has
-    /// no petroleum business to buy from.
+    /// The most the estate can pay for diesel: what its owner has. `None` when
+    /// the island has no petroleum business to buy from.
     pub fn diesel_budget(&self) -> Option<Cents> {
         self.enterprise(PETROLEUM)?;
-        let [d, k] = FOUNDERS.map(|f| self.ledger.balance(&Holder::Person(f.to_string())));
-        Some((2 * d).min(2 * k + 1).max(0))
+        let owner = Holder::Person(OWNER.to_string());
+        Some(self.ledger.balance(&owner).max(0))
     }
 
-    /// The estate buys `cents` of diesel from the petroleum business, the
-    /// founders paying half each (their household is both of theirs). Both
-    /// shares are paid or neither: a household that cannot pay the whole
-    /// price is refused, and nothing moves.
+    /// The estate buys `cents` of diesel from the petroleum business on its
+    /// owner's account. If he cannot pay the whole price nothing moves.
     pub fn sell_diesel(&mut self, at_s: u64, cents: Cents) -> Result<(), IslandEconomyError> {
         let Some(company) = self.enterprises.iter_mut().find(|e| e.name == PETROLEUM) else {
             return Ok(());
         };
         let seller = company.holder();
-        let shares: Vec<(Holder, Cents)> = FOUNDERS
-            .iter()
-            .enumerate()
-            .map(|(i, f)| {
-                let share = if i == 0 { cents - cents / 2 } else { cents / 2 };
-                (Holder::Person(f.to_string()), share)
-            })
-            .collect();
-        for (buyer, share) in &shares {
-            let held = self.ledger.balance(buyer);
-            if held < *share {
-                return Err(MoneyError::Insufficient {
-                    holder: buyer.clone(),
-                    held,
-                    asked: *share,
-                }
-                .into());
-            }
-        }
-        for (buyer, share) in &shares {
-            if *share > 0 {
-                self.ledger
-                    .transfer(at_s, buyer, &seller, *share, "diesel")?;
-            }
+        if cents > 0 {
+            let owner = Holder::Person(OWNER.to_string());
+            self.ledger
+                .transfer(at_s, &owner, &seller, cents, "diesel")?;
         }
         company.book_income(cents);
         Ok(())
     }
 
-    /// Founders fund a capital expansion or renovation for `enterprise_name`,
-    /// paying half each (`Gem-D` pays the larger half of an odd cent).
-    /// Checked atomically before any transfer; booked directly to the
-    /// enterprise's account rather than operating income.
+    /// Gem-D funds a capital expansion or renovation for `enterprise_name`, or
+    /// nothing moves. It goes to the enterprise's account and is not operating
+    /// income.
     pub fn fund_capital_expansion(
         &mut self,
         at_s: u64,
@@ -635,30 +649,8 @@ impl IslandEconomy {
             .enterprise(enterprise_name)
             .ok_or_else(|| IslandEconomyError::UnknownEnterprise(enterprise_name.to_string()))?
             .holder();
-        let shares: Vec<(Holder, Cents)> = FOUNDERS
-            .iter()
-            .enumerate()
-            .map(|(i, f)| {
-                let share = if i == 0 { cents - cents / 2 } else { cents / 2 };
-                (Holder::Person(f.to_string()), share)
-            })
-            .collect();
-        for (buyer, share) in &shares {
-            let held = self.ledger.balance(buyer);
-            if held < *share {
-                return Err(MoneyError::Insufficient {
-                    holder: buyer.clone(),
-                    held,
-                    asked: *share,
-                }
-                .into());
-            }
-        }
-        for (buyer, share) in &shares {
-            if *share > 0 {
-                self.ledger.transfer(at_s, buyer, &target, *share, memo)?;
-            }
-        }
+        let owner = Holder::Person(OWNER.to_string());
+        self.ledger.transfer(at_s, &owner, &target, cents, memo)?;
         Ok(())
     }
 
@@ -695,13 +687,13 @@ mod tests {
         let finance = finance();
         let year_s = 12 * 1_000;
         let mut economy = IslandEconomy::open(&finance, year_s, 0, &[PETROLEUM]).unwrap();
-        assert_eq!(economy.ledger.issued(), 2 * finance.founder_opening_cents);
+        assert_eq!(economy.ledger.issued(), finance.owner_opening_cents);
         assert!(
             economy.advance(999).unwrap().is_empty(),
             "the month runs on"
         );
 
-        // A month of takings: half the profit goes to the founders.
+        // A month of takings: half the profit goes to the owner.
         let company = economy.enterprise(PETROLEUM).unwrap().holder();
         economy
             .ledger
@@ -713,26 +705,23 @@ mod tests {
         assert_eq!(closes[0].profit, 10_000);
         assert_eq!(
             closes[0].dividends,
-            vec![
-                (Holder::Person("Gem-D".into()), 2_500),
-                (Holder::Person("Gem-K".into()), 2_500)
-            ]
+            vec![(Holder::Person("Gem-D".into()), 5_000)]
         );
         assert_eq!(closes[1].profit, 0);
 
-        // The estate's diesel: half from each founder, takings for the month.
+        // The estate's diesel: Gem-D pays, takings for the month.
         let before = economy.ledger.balance(&Holder::Person("Gem-D".into()));
-        assert_eq!(economy.diesel_budget(), Some(2 * before));
+        assert_eq!(economy.diesel_budget(), Some(before));
         economy.sell_diesel(2_600, 1_001).unwrap();
         assert_eq!(
             economy.ledger.balance(&Holder::Person("Gem-D".into())),
-            before - 501
+            before - 1_001
         );
         assert_eq!(economy.enterprise(PETROLEUM).unwrap().month_income, 1_001);
 
         // A household that cannot pay the whole price is refused outright.
         let budget = economy.diesel_budget().unwrap();
-        assert!(economy.sell_diesel(2_700, budget + 2).is_err());
+        assert!(economy.sell_diesel(2_700, budget + 1).is_err());
         assert_eq!(economy.enterprise(PETROLEUM).unwrap().month_income, 1_001);
         economy.ledger.audit().unwrap();
         assert_eq!(economy.next_month_s, 3_000);
@@ -740,22 +729,40 @@ mod tests {
     }
 
     #[test]
-    fn founders_can_fund_capital_expansion_atomically_without_distorting_profit() {
+    fn older_books_split_between_the_founders_become_the_owners() {
+        let mut economy = IslandEconomy::open(&finance(), 12_000, 0, &[PETROLEUM, "Shop"]).unwrap();
+        let gem = |id: &str| Holder::Person(id.to_string());
+        let (d, k) = (gem("Gem-D"), gem("Gem-K"));
+        economy.ledger.issue(0, k.clone(), 700, "hers").unwrap();
+        let before = economy.ledger.balance(&d);
+
+        // Already his: what she has is hers.
+        economy.give_the_owner_everything(1).unwrap();
+        assert_eq!(economy.ledger.balance(&k), 700);
+
+        economy.enterprises[0].shareholders = vec![(d.clone(), 0.5), (k.clone(), 0.5)];
+        let sold = vec![(gem("villager"), 1.0)];
+        economy.enterprises[1].shareholders = sold.clone();
+        economy.give_the_owner_everything(2).unwrap();
+        assert_eq!(economy.enterprises[0].shareholders, owner_shares());
+        assert_eq!(economy.enterprises[1].shareholders, sold, "it was bought");
+        assert_eq!(economy.ledger.balance(&k), 0);
+        assert_eq!(economy.ledger.balance(&d), before + 700);
+        economy.ledger.audit().unwrap();
+    }
+
+    #[test]
+    fn the_owner_can_fund_capital_expansion_atomically_without_distorting_profit() {
         let finance = finance();
         let mut economy = IslandEconomy::open(&finance, 12 * 1_000, 0, &[PETROLEUM]).unwrap();
         let d_before = economy.ledger.balance(&Holder::Person("Gem-D".into()));
-        let k_before = economy.ledger.balance(&Holder::Person("Gem-K".into()));
 
         economy
             .fund_capital_expansion(100, PETROLEUM, 1_001, "expand refinery")
             .unwrap();
         assert_eq!(
             economy.ledger.balance(&Holder::Person("Gem-D".into())),
-            d_before - 501
-        );
-        assert_eq!(
-            economy.ledger.balance(&Holder::Person("Gem-K".into())),
-            k_before - 500
+            d_before - 1_001
         );
         assert_eq!(
             economy
@@ -767,7 +774,7 @@ mod tests {
         assert_eq!(economy.enterprise(PETROLEUM).unwrap().month_income, 0);
 
         // Insufficient funds or unknown enterprise or non-positive amount fail atomically.
-        let too_much = 2 * d_before + 10;
+        let too_much = d_before + 10;
         assert!(matches!(
             economy.fund_capital_expansion(200, PETROLEUM, too_much, "too big"),
             Err(IslandEconomyError::Money(MoneyError::Insufficient { .. }))

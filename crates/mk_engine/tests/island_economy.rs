@@ -10,7 +10,7 @@ use mk_core::canon::CanonLocked;
 use mk_engine::regional::economy::enterprise::{Enterprise, PayReference, PAY_PERIOD_S};
 use mk_engine::regional::economy::market::{Meters, Tariffs};
 use mk_engine::regional::economy::money::{
-    founders_shares, BillingAccount, FinanceReference, Holder, MoneyLedger, PAYOUT_SHARE,
+    owner_shares, BillingAccount, FinanceReference, Holder, MoneyLedger, PAYOUT_SHARE,
 };
 use mk_engine::validation::{default_reference_dir, ReferenceLibrary};
 
@@ -111,7 +111,7 @@ fn island_economy_runs_fortnightly_payroll_and_bills_household_utilities() {
 }
 
 #[test]
-fn founders_can_sell_homes_and_enterprises_with_optional_mortgages() {
+fn the_owner_can_sell_homes_and_enterprises_with_optional_mortgages() {
     use mk_engine::regional::economy::island::{IslandEconomy, FOUNDERS};
     use mk_engine::regional::town;
 
@@ -134,7 +134,7 @@ fn founders_can_sell_homes_and_enterprises_with_optional_mortgages() {
         200_000
     );
 
-    // Mortgage-backed home sale lends the 300,000-cent shortfall and pays founders 50/50.
+    // Mortgage-backed home sale lends the 300,000-cent shortfall and pays Gem-D.
     let d_before = economy.ledger.balance(&Holder::Person(FOUNDERS[0].into()));
     economy
         .sell_home_to_villager(
@@ -152,7 +152,7 @@ fn founders_can_sell_homes_and_enterprises_with_optional_mortgages() {
     );
     assert_eq!(
         economy.ledger.balance(&Holder::Person(FOUNDERS[0].into())),
-        d_before + 250_000
+        d_before + 500_000
     );
 
     // Sale of an enterprise transfers 100% of future monthly dividends to the buyer.
@@ -198,30 +198,21 @@ fn a_year_of_the_town_s_money_is_conserved_and_pays_out_by_the_owner_s_rules() {
     assert!(month_s > PAY_PERIOD_S, "a local month spans a pay period");
 
     let mut ledger = MoneyLedger::default();
-    for founder in ["Gem-D", "Gem-K"] {
-        ledger
-            .issue(
-                0,
-                Holder::Person(founder.into()),
-                finance.founder_opening_cents,
-                "opening net worth",
-            )
-            .unwrap();
-    }
+    let owner = Holder::Person("Gem-D".into());
+    ledger
+        .issue(
+            0,
+            owner.clone(),
+            finance.owner_opening_cents,
+            "opening net worth",
+        )
+        .unwrap();
 
-    // The founders capitalise the utility out of their own deposits.
-    let mut utility = Enterprise::new("Gem Utilities", founders_shares());
-    for founder in ["Gem-D", "Gem-K"] {
-        ledger
-            .transfer(
-                0,
-                &Holder::Person(founder.into()),
-                &utility.holder(),
-                20_000_000,
-                "capital",
-            )
-            .unwrap();
-    }
+    // Gem-D capitalises the utility out of his deposit.
+    let mut utility = Enterprise::new("Gem Utilities", owner_shares());
+    ledger
+        .transfer(0, &owner, &utility.holder(), 40_000_000, "capital")
+        .unwrap();
     let lines_rate = pay
         .industry_rate("Electricity, Gas, Water and Waste Services")
         .unwrap();

@@ -1,7 +1,7 @@
 //! Enterprises and payroll (Phase 4b Task 7, second part).
 //!
 //! An [`Enterprise`] is a business with an account in the [`MoneyLedger`],
-//! shareholders (Gem-D and Gem-K, half each, by default), staff and a
+//! shareholders (all Gem-D's, by default), staff and a
 //! month's takings and costs. It pays its staff **every 14 roster days**
 //! (the plan; a roster day is 24 hours, not the island's 36-hour sun), once
 //! somebody has processed the pay: its administration team, or its owners
@@ -131,6 +131,9 @@ pub struct Employee {
     /// Manages the business: sees to who turns up and who has leave.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub manager: bool,
+    /// Which of the business's [`Enterprise::places`] they fill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
     /// Their shifts, sick days, leave and warnings.
     #[serde(default)]
     pub attendance: Attendance,
@@ -142,6 +145,14 @@ fn is_zero(hours: &f64) -> bool {
 }
 
 impl Employee {
+    /// Gross pay since the last pay run, and the KiwiSaver on top of it.
+    fn earned(&self, pay: &PayReference) -> (Cents, Cents) {
+        let hours = self.hours_unpaid + self.leave_hours_unpaid + self.sick_hours_unpaid;
+        let gross = (hours * self.hourly_cents as f64).round() as Cents;
+        let kiwisaver = (gross as f64 * pay.kiwisaver_employer_rate).round() as Cents;
+        (gross, kiwisaver)
+    }
+
     /// Whether they have worked or taken leave, or carry arrears, unpaid.
     pub fn is_owed(&self) -> bool {
         self.hours_unpaid > 0.0
@@ -220,6 +231,9 @@ pub struct Enterprise {
     /// on here again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sacked: Vec<Employee>,
+    /// How many people it wants in each role.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub places: BTreeMap<String, u32>,
     /// Takings since the month began.
     pub month_income: Cents,
     /// What the business paid out since the month began.
@@ -238,6 +252,7 @@ impl Enterprise {
             shareholders,
             staff: Vec::new(),
             sacked: Vec::new(),
+            places: BTreeMap::new(),
             month_income: 0,
             month_costs: 0,
             payslips: Vec::new(),
@@ -292,6 +307,7 @@ impl Enterprise {
             kiwisaver_owed: 0,
             admin: false,
             manager: false,
+            role: None,
             attendance: Attendance::default(),
         });
         Ok(())
@@ -307,6 +323,29 @@ impl Enterprise {
         self.hire(pay, person, hourly_cents)?;
         self.employee_mut(person)?.admin = true;
         Ok(())
+    }
+
+    /// Take `person` on in one of the business's places.
+    pub fn hire_as(
+        &mut self,
+        pay: &PayReference,
+        person: &str,
+        hourly_cents: Cents,
+        role: &str,
+    ) -> Result<(), EnterpriseError> {
+        self.hire(pay, person, hourly_cents)?;
+        self.employee_mut(person)?.role = Some(role.to_string());
+        Ok(())
+    }
+
+    /// What it would take to pay everybody all they are owed now.
+    pub fn wages_due(&self, pay: &PayReference) -> Cents {
+        self.payees()
+            .map(|e| {
+                let (gross, kiwisaver) = e.earned(pay);
+                e.wages_owed + e.kiwisaver_owed + gross + kiwisaver
+            })
+            .sum()
     }
 
     /// Take `person` on to manage the business.
@@ -434,10 +473,7 @@ impl Enterprise {
         let mut slips = Vec::new();
         let owed = self.sacked.iter_mut().filter(|e| e.is_owed());
         for employee in self.staff.iter_mut().chain(owed) {
-            let paid_hours =
-                employee.hours_unpaid + employee.leave_hours_unpaid + employee.sick_hours_unpaid;
-            let gross = (paid_hours * employee.hourly_cents as f64).round() as Cents;
-            let kiwisaver = (gross as f64 * pay.kiwisaver_employer_rate).round() as Cents;
+            let (gross, kiwisaver) = employee.earned(pay);
             let wages_due = employee.wages_owed + gross;
             let kiwisaver_due = employee.kiwisaver_owed + kiwisaver;
 
@@ -519,7 +555,7 @@ impl Enterprise {
 
 #[cfg(test)]
 mod tests {
-    use super::super::money::founders_shares;
+    use super::super::money::owner_shares;
     use super::*;
 
     fn pay() -> PayReference {
@@ -544,7 +580,7 @@ mod tests {
     #[test]
     fn nobody_is_hired_below_the_minimum_wage_or_twice() {
         let pay = pay();
-        let mut shop = Enterprise::new("Gem Store", founders_shares());
+        let mut shop = Enterprise::new("Gem Store", owner_shares());
         assert_eq!(
             shop.hire(&pay, "v1", 2_394),
             Err(EnterpriseError::BelowMinimumWage {
@@ -563,7 +599,7 @@ mod tests {
     fn a_fortnight_pays_gross_plus_kiwisaver_and_earns_leave() {
         let pay = pay();
         let mut ledger = MoneyLedger::default();
-        let mut hydro = Enterprise::new("Gem Hydro", founders_shares());
+        let mut hydro = Enterprise::new("Gem Hydro", owner_shares());
         ledger
             .issue(0, hydro.holder(), 1_000_000, "working capital")
             .unwrap();
@@ -592,7 +628,7 @@ mod tests {
     fn leave_is_paid_from_the_balance_and_no_more() {
         let pay = pay();
         let mut ledger = MoneyLedger::default();
-        let mut farm = Enterprise::new("Gem Farms", founders_shares());
+        let mut farm = Enterprise::new("Gem Farms", owner_shares());
         ledger
             .issue(0, farm.holder(), 1_000_000, "capital")
             .unwrap();
@@ -612,7 +648,7 @@ mod tests {
     fn wages_a_business_cannot_cover_are_owed_and_paid_first_next_time() {
         let pay = pay();
         let mut ledger = MoneyLedger::default();
-        let mut cafe = Enterprise::new("Gem Cafe", founders_shares());
+        let mut cafe = Enterprise::new("Gem Cafe", owner_shares());
         ledger.issue(0, cafe.holder(), 100_000, "capital").unwrap();
         ledger
             .issue(0, Holder::Person("diner".into()), 1_000_000, "savings")
@@ -647,7 +683,7 @@ mod tests {
     fn a_month_closes_with_half_the_profit_to_the_founders() {
         let pay = pay();
         let mut ledger = MoneyLedger::default();
-        let mut hydro = Enterprise::new("Gem Hydro", founders_shares());
+        let mut hydro = Enterprise::new("Gem Hydro", owner_shares());
         let town = Holder::Person("town".into());
         ledger
             .issue(0, town.clone(), 10_000_000, "savings")
@@ -662,13 +698,9 @@ mod tests {
         let close = hydro.close_month(&mut ledger, 2 * PAY_PERIOD_S).unwrap();
         assert_eq!(close.costs, costs);
         assert_eq!(close.profit, 1_000_000 - costs);
-        let half_each = (close.profit / 2) / 2;
         assert_eq!(
             close.dividends,
-            vec![
-                (Holder::Person("Gem-D".into()), half_each),
-                (Holder::Person("Gem-K".into()), half_each)
-            ]
+            vec![(Holder::Person("Gem-D".into()), close.profit / 2)]
         );
         assert_eq!(hydro.month_income, 0);
         ledger.audit().unwrap();

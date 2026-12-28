@@ -28,8 +28,8 @@ use super::gas_plant::{process, GasDelivery, GasPlantModel, GasStore};
 use super::petroleum::{PetroleumField, PetroleumModel, BARREL_M3};
 use super::refinery::{products_kgc, refine, Product, RefineryModel, PRODUCTS};
 use crate::regional::deposits::MineralDeposit;
-use crate::regional::economy::island::{IslandEconomy, IslandEconomyError, FOUNDERS, PETROLEUM};
-use crate::regional::economy::money::{Cents, Holder, MoneyError};
+use crate::regional::economy::island::{IslandEconomy, IslandEconomyError, PETROLEUM};
+use crate::regional::economy::money::{Cents, Holder, MoneyError, OWNER};
 
 const SECONDS_PER_YEAR: f64 = 365.25 * 86_400.0;
 
@@ -351,18 +351,7 @@ impl IndustryChain {
 
         let shares: Vec<(Holder, Cents)> = match buyer {
             Some(buyer_id) => vec![(Holder::Person(buyer_id.to_string()), total_cents)],
-            None => FOUNDERS
-                .iter()
-                .enumerate()
-                .map(|(i, f)| {
-                    let share = if i == 0 {
-                        total_cents - total_cents / 2
-                    } else {
-                        total_cents / 2
-                    };
-                    (Holder::Person((*f).to_string()), share)
-                })
-                .collect(),
+            None => vec![(Holder::Person(OWNER.to_string()), total_cents)],
         };
 
         for (payer, share) in &shares {

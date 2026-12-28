@@ -296,7 +296,7 @@ impl IslandLife {
         let (Some(models), Some(money)) = (self.stall_models.as_ref(), self.money.as_ref()) else {
             return 0.0;
         };
-        let cents = money.ledger.balance(&Holder::Person(id.to_string())).max(0);
+        let cents = money.ledger.balance(&self.purse_of(id)).max(0);
         self.stall_kg().min(cents as f64 / models.cents_per_kg)
     }
 
@@ -406,11 +406,11 @@ impl IslandLife {
     /// pantry; a townsperson's is theirs.
     pub(super) fn buy_food(&mut self, id: &str, wanted_kg: f64) -> Result<(), IslandLifeError> {
         let kg = wanted_kg.min(self.can_afford_kg(id));
+        let buyer = self.purse_of(id);
         let now_s = self.sim_time_s;
         let (Some(models), Some(money)) = (self.stall_models.as_ref(), self.money.as_mut()) else {
             return Ok(());
         };
-        let buyer = Holder::Person(id.to_string());
         let cents = ((kg * models.cents_per_kg).round() as Cents).min(money.ledger.balance(&buyer));
         if kg < CRUMBS_KG || cents <= 0 {
             self.shortfalls.food += 1;

@@ -15,14 +15,15 @@ use serde::{Deserialize, Serialize};
 
 use super::choice::{EnterpriseJob, JobDecision, Work};
 use super::economy::enterprise::{Enterprise, EnterpriseError, PayReference, Payslip};
-use super::economy::island::{IslandEconomy, IslandEconomyError, FOUNDERS};
-use super::economy::money::{founders_shares, Cents, Holder, MoneyError};
+use super::economy::island::{IslandEconomy, IslandEconomyError};
+use super::economy::money::{owner_shares, Cents, Holder, MoneyError, OWNER};
 use super::embodiment::{
     valid_identifier, CognitionProvider, EmbodimentError, MINIMUM_ADULT_CONSENT_AGE_YEARS,
 };
 use super::geophysics::RegionalGeophysics;
 use super::life::IslandLife;
 use super::materials::{Material, MaterialLedger, ALL_MATERIALS};
+use super::training::{Study, Trade, SPARE};
 use crate::humans::genetics::GeneticsSnapshot;
 use crate::humans::HumanSystem;
 
@@ -1418,11 +1419,8 @@ impl IslandLife {
     /// one. Each decides by their own will, and the keenest who would take it
     /// is hired. Returns who.
     pub fn hire_administrator(&mut self, enterprise: &str) -> Result<String, SocietyError> {
-        self.offer_a_job(
-            enterprise,
-            "Clerical and administrative workers",
-            Enterprise::hire_admin,
-        )
+        let rate = self.occupation_rate("Clerical and administrative workers")?;
+        self.offer_a_job(enterprise, rate, None, Enterprise::hire_admin)
     }
 
     /// The same for the manager's job, which one person at a time has.
@@ -1439,66 +1437,150 @@ impl IslandLife {
         if has_one {
             return Err(SocietyError::HasAManager(enterprise.to_string()));
         }
-        self.offer_a_job(enterprise, "Managers", Enterprise::hire_manager)
+        let rate = self.occupation_rate("Managers")?;
+        self.offer_a_job(enterprise, rate, None, Enterprise::hire_manager)
     }
 
-    /// Take on a new grower where the garden has none left: it feeds the town.
-    /// Nobody may want it today. The clinic and the school need training
-    /// that nobody else on the island has, so their places stay empty.
-    pub(crate) fn replace_the_grower(&mut self) -> Result<(), SocietyError> {
-        let farm = super::town::ESTATE_FARM;
-        let needs_one = self.stall.is_some()
-            && self
-                .money
-                .as_ref()
-                .and_then(|m| m.enterprise(farm))
-                .is_some_and(|e| {
-                    !e.staff
-                        .iter()
-                        .any(|s| !s.admin && !s.manager && self.is_alive(&s.person))
-                });
-        if !needs_one {
-            return Ok(());
-        }
-        match self.offer_a_job(farm, "Labourers", Enterprise::hire) {
-            Ok(_)
-            | Err(SocietyError::NobodyTookTheJob(_) | SocietyError::InhabitantDeceased(_)) => {
-                Ok(())
+    fn occupation_rate(&self, job: &str) -> Result<Cents, SocietyError> {
+        self.pay_reference()?
+            .occupation_rate(job)
+            .ok_or_else(|| SocietyError::InvalidAmount(format!("no wage for {job}")))
+    }
+
+    /// Offer every empty place at the founders' businesses to the townspeople
+    /// trained for it. Nobody may be, or want it today.
+    pub(crate) fn fill_places(&mut self) -> Result<(), SocietyError> {
+        let mut empty: Vec<(String, String)> = Vec::new();
+        for business in self.money.iter().flat_map(|m| &m.enterprises) {
+            for (role, wanted) in &business.places {
+                let have = business
+                    .staff
+                    .iter()
+                    .filter(|s| s.role.as_ref() == Some(role) && self.is_alive(&s.person))
+                    .count();
+                let missing = (*wanted as usize).saturating_sub(have);
+                empty.extend(vec![(business.name.clone(), role.clone()); missing]);
             }
-            Err(e) => Err(e),
         }
+        for (enterprise, role) in empty {
+            let pay = self.pay_reference()?;
+            let rate = super::town::hourly_cents(&pay, &enterprise)
+                .ok_or_else(|| SocietyError::InvalidAmount(format!("no wage for {enterprise}")))?;
+            let taken = self.offer_a_job(
+                &enterprise,
+                rate,
+                Trade::for_role(&role),
+                |business, pay, person, cents| business.hire_as(pay, person, cents, &role),
+            );
+            match taken {
+                Ok(_)
+                | Err(SocietyError::NobodyTookTheJob(_) | SocietyError::InhabitantDeceased(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
     }
 
-    /// Offer a job of the Stats NZ occupation `job` and take on the keenest,
-    /// as `hire` does.
+    /// Once a day: for each trade the town's businesses need, somebody
+    /// without a job who wants it takes up its study, until there are enough
+    /// trained or in training to fill the empty places and [`SPARE`] more.
+    pub(crate) fn take_up_study(&mut self) -> Result<(), SocietyError> {
+        let mut wanted: BTreeMap<Trade, (usize, String)> = BTreeMap::new();
+        for business in self.money.iter().flat_map(|m| &m.enterprises) {
+            for (role, places) in &business.places {
+                if let Some(trade) = Trade::for_role(role) {
+                    let entry = wanted.entry(trade).or_insert((0, business.name.clone()));
+                    entry.0 += *places as usize;
+                }
+            }
+        }
+        for (trade, (places, enterprise)) in wanted {
+            let trained = self
+                .training
+                .trained
+                .iter()
+                .filter(|(id, trades)| trades.contains(&trade) && self.is_alive(id))
+                .count();
+            let studying = self.training.studying.values();
+            let coming = studying.filter(|s| s.trade == trade).count();
+            if trained + coming >= places + SPARE {
+                continue;
+            }
+            let pay = self.pay_reference()?;
+            let Some(rate) = super::town::hourly_cents(&pay, &enterprise) else {
+                continue;
+            };
+            let keenest = self.keenest_for(&enterprise, rate, |life, id| {
+                !life.training.studying.contains_key(id) && !life.training.is_trained(id, trade)
+            });
+            if let Some(id) = keenest {
+                let study = Study::new(trade, self.sim_time_s);
+                self.training.studying.insert(id, study);
+            }
+        }
+        Ok(())
+    }
+
+    fn pay_reference(&self) -> Result<PayReference, SocietyError> {
+        PayReference::from_reference(self.labour.library())
+            .map_err(|e| SocietyError::InvalidAmount(format!("pay reference unavailable: {e:?}")))
+    }
+
+    /// Offer a job at `hourly_cents` to every grown townsperson without one,
+    /// trained for `trade` if it needs that, and take on the keenest as
+    /// `hire` does. A student is asked only if nobody else will, and gives up
+    /// their studies for it.
     fn offer_a_job(
         &mut self,
         enterprise: &str,
-        job_title: &str,
-        hire: fn(
-            &mut Enterprise,
-            &PayReference,
-            &str,
-            i64,
-        ) -> Result<(), super::economy::enterprise::EnterpriseError>,
+        hourly_cents: Cents,
+        trade: Option<Trade>,
+        hire: impl Fn(&mut Enterprise, &PayReference, &str, Cents) -> Result<(), EnterpriseError>,
     ) -> Result<String, SocietyError> {
-        if !FOUNDERS.iter().any(|founder| self.is_alive(founder)) {
-            return Err(SocietyError::InhabitantDeceased(FOUNDERS[0].to_string()));
+        if !self.is_alive(OWNER) {
+            return Err(SocietyError::InhabitantDeceased(OWNER.to_string()));
         }
-        let pay = PayReference::from_reference(self.labour.library()).map_err(|e| {
-            SocietyError::InvalidAmount(format!("pay reference unavailable: {e:?}"))
-        })?;
-        let rate = pay
-            .occupation_rate(job_title)
-            .ok_or_else(|| SocietyError::InvalidAmount(format!("no wage for {job_title}")))?;
-        let economy = self.money.as_ref().ok_or(SocietyError::EconomyNotOpened)?;
-        let business = economy
+        let pay = self.pay_reference()?;
+        let business = self
+            .money
+            .as_ref()
+            .ok_or(SocietyError::EconomyNotOpened)?
             .enterprise(enterprise)
             .ok_or_else(|| SocietyError::UnknownEnterprise(enterprise.to_string()))?;
-        if business.shareholders != founders_shares() {
+        if business.shareholders != owner_shares() {
             return Err(SocietyError::NotEnterpriseOwner(enterprise.to_string()));
         }
-        let fortnight_cents = rate as f64 * FORTNIGHT_HOURS;
+        let fit = |life: &Self, id: &str| trade.is_none_or(|t| life.training.is_trained(id, t));
+        let person = self
+            .keenest_for(enterprise, hourly_cents, |life, id| {
+                fit(life, id) && !life.training.studying.contains_key(id)
+            })
+            .or_else(|| self.keenest_for(enterprise, hourly_cents, fit))
+            .ok_or_else(|| SocietyError::NobodyTookTheJob(enterprise.to_string()))?;
+        let economy = self.money.as_mut().ok_or(SocietyError::EconomyNotOpened)?;
+        hire(
+            economy.register_enterprise(enterprise),
+            &pay,
+            &person,
+            hourly_cents,
+        )?;
+        self.training.studying.remove(&person);
+        Ok(person)
+    }
+
+    /// Of the grown townspeople without a job, not sacked from `enterprise`
+    /// and `fit` for it, whoever wants work there at `hourly_cents` most.
+    /// Each decides by their own will, and they take it if they want it at
+    /// least as much as rest.
+    fn keenest_for(
+        &self,
+        enterprise: &str,
+        hourly_cents: Cents,
+        fit: impl Fn(&Self, &str) -> bool,
+    ) -> Option<String> {
+        let economy = self.money.as_ref()?;
+        let business = economy.enterprise(enterprise)?;
+        let fortnight_cents = hourly_cents as f64 * FORTNIGHT_HOURS;
         let mut keenest: Option<(f64, String)> = None;
         for id in &self.townsfolk {
             let free = self.require_adult_for_contract(id, "HireAdmin").is_ok()
@@ -1507,7 +1589,8 @@ impl IslandLife {
                     .enterprises
                     .iter()
                     .any(|e| e.staff.iter().any(|s| &s.person == id))
-                && !business.sacked.iter().any(|s| &s.person == id);
+                && !business.sacked.iter().any(|s| &s.person == id)
+                && fit(self, id);
             let Some(human) = self.humans.registry.get_human(id).filter(|_| free) else {
                 continue;
             };
@@ -1523,7 +1606,6 @@ impl IslandLife {
             let openness = GeneticsSnapshot::from_profile(&human.profile).openness;
             let fatigue = human.needs.fatigue;
             let will = self.wills.view(&self.scenario.seed, id, openness);
-            // They take it if they want it at least as much as rest.
             if !matches!(
                 will.choose_enterprise_job(std::slice::from_ref(&job), fatigue, fatigue, &[]),
                 JobDecision::Take(_)
@@ -1535,11 +1617,7 @@ impl IslandLife {
                 keenest = Some((score, id.clone()));
             }
         }
-        let (_, person) =
-            keenest.ok_or_else(|| SocietyError::NobodyTookTheJob(enterprise.to_string()))?;
-        let economy = self.money.as_mut().ok_or(SocietyError::EconomyNotOpened)?;
-        hire(economy.register_enterprise(enterprise), &pay, &person, rate)?;
-        Ok(person)
+        keenest.map(|(_, id)| id)
     }
 
     /// After a pay run: each payslip goes into its worker's folder, and wages
@@ -1608,24 +1686,29 @@ impl IslandLife {
             .is_some_and(|h| matches!(h.profile.status, HumanStatus::Alive))
     }
 
-    /// Move `cents` from the founders, half each, into `enterprise`, on the
-    /// owner's approval. Only a business the founders own may be funded, and
-    /// only while both are alive: a dead founder's money is their estate's.
+    /// Whose money `id` shops with: Gem-K, who lives with him, shops with
+    /// Gem-D's while he is alive; everybody else with their own.
+    pub(super) fn purse_of(&self, id: &str) -> Holder {
+        let shared = is_founder(id) && self.is_alive(OWNER);
+        Holder::Person(if shared { OWNER } else { id }.to_string())
+    }
+
+    /// Move `cents` from Gem-D into `enterprise`, on the owner's approval. Only
+    /// a business that is his may be funded, and only while he is alive: a
+    /// dead man's money is his estate's.
     pub fn fund_enterprise(&mut self, enterprise: &str, cents: Cents) -> Result<(), SocietyError> {
-        for founder in FOUNDERS {
-            if !self.is_alive(founder) {
-                return Err(SocietyError::InhabitantDeceased(founder.to_string()));
-            }
+        if !self.is_alive(OWNER) {
+            return Err(SocietyError::InhabitantDeceased(OWNER.to_string()));
         }
         let now_s = self.sim_time_s;
         let economy = self.money.as_mut().ok_or(SocietyError::EconomyNotOpened)?;
         let business = economy
             .enterprise(enterprise)
             .ok_or_else(|| SocietyError::UnknownEnterprise(enterprise.to_string()))?;
-        if business.shareholders != founders_shares() {
+        if business.shareholders != owner_shares() {
             return Err(SocietyError::NotEnterpriseOwner(enterprise.to_string()));
         }
-        economy.fund_capital_expansion(now_s, enterprise, cents, "founders' capital")?;
+        economy.fund_capital_expansion(now_s, enterprise, cents, "owner's capital")?;
         self.audit_society()
     }
 
