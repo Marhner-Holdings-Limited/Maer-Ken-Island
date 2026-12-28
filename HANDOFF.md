@@ -1,5 +1,18 @@
 # Handoff
 
+## Gem-D's personality is worked out from the birth time — 2026-12-28
+
+The owner gave 3 March 1998, 2:10 to 2:15 pm, Pukekohe. That is Pisces sun,
+**Taurus** moon and **Gemini** rising (the island's engine and Swiss Ephemeris
+agree); the first profile said Scorpio and Leo and its traits followed no
+working. Eight traits are now as far from the usual among people as the chart's
+scores are among all charts (`tests/founder_chart.rs`). Conscientiousness went
+from 0.20 to 0.46, so Gem-D is no longer slow to a will: about a month.
+
+Not touched: sensitivity, drives, values, attention and the words Gem-D is told
+they are, none of which the engine reads from a chart. **Gem-K's rising sign is
+wrong too:** born 11:40 pm in Auckland it is Cancer, not Scorpio.
+
 ## People make wills, and what the dead leave is inherited — 2026-12-28
 
 Nobody writes a will for anybody (owner). Gem-D, or any adult with something to
@@ -15,9 +28,8 @@ businesses: the executor, or else the first grown heir. Then
 who has the estate and the unsold businesses, Gem-D until somebody inherits.
 With several owners each pays their share, or nobody does.
 
-Somebody of usual conscientiousness takes about a month. Gem-D's is 0.20 against a
-usual 0.44, so about four and a half months: they put it off, and the law stands
-in meanwhile.
+Somebody of usual conscientiousness, as Gem-D is, takes about a month, and the law
+stands in meanwhile.
 
 **Changed:** estates used to be divided equally between partner and children, and
 only on command.
@@ -78,7 +90,7 @@ weeks and had no money, and most of the potatoes stayed on the stall unsold.
 Gem-D does not decide for himself to hire a manager.
 
 `WEEK_DIGEST` moved to
-`865ba49da557a1dab9d6fa191cf50aede2842aa72a51124cff32c962d09cad00`.
+`9873df57f9c318ac5f7d8da59c0ce41b4f0419401fed7c98af5efb513cbbf4ff`.
 
 Evidence: `island_attendance` (7 tests), `island_feelings`, `island_character` and
 the unit tests beside the code. `island_payday`: one test now funds the clinic
@@ -691,7 +703,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`865ba49da557a1dab9d6fa191cf50aede2842aa72a51124cff32c962d09cad00`) pins one simulated week. Any change to what the founders or their world do
+  (`9873df57f9c318ac5f7d8da59c0ce41b4f0419401fed7c98af5efb513cbbf4ff`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

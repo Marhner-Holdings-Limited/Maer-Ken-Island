@@ -10,6 +10,7 @@
 - **Release, Slow, Render, Benchmark & Audit Verification (2026-12-03, `48c1798` + `WEEK_DIGEST` re-pin):**
   - `--release` `slow_a_year_of_island_weather_matches_the_reference_packs`: **1/1 passed** (`62.78s`).
   - `--release` `slow_a_week_on_the_island_matches_the_reference_packs`: **1/1 passed** (`92.70s`), owner-approved re-pin to `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5` (`28,563` audits, `0` shortfalls, `108` economy events, `200,000` trees, `471 g C/m²/yr`).
+  - Re-pinned 2026-12-28 to `9873df57f9c318ac5f7d8da59c0ce41b4f0419401fed7c98af5efb513cbbf4ff`: Gem-D's temperament is worked out from the birth time the owner gave.
   - Re-pinned 2026-12-28 to `865ba49da557a1dab9d6fa191cf50aede2842aa72a51124cff32c962d09cad00`: all the money, businesses and the estate are Gem-D's, with $10 million; Gem-D covers wages; and people may be training (saved with the island).
   - Re-pinned 2026-12-28 to `b7f36289e2cd3d009b49c903028d29ede770785e696a3b164fc2acd2e8826438`: the town's staff work shifts, with sick leave, annual leave and warnings, and setbacks weigh more on the less emotionally stable. Every other check of the week passed first.
   - Re-pinned 2026-12-26 to `108483260fe82b85c005d10b8baf7d3403ad8c1a9e17f2ad96a346652f700ac0`: each founder now keeps how long they have spent talking with the other, and they tell each other where food and water are.
