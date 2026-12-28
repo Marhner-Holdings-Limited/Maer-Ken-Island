@@ -10,6 +10,7 @@
 - **Release, Slow, Render, Benchmark & Audit Verification (2026-12-03, `48c1798` + `WEEK_DIGEST` re-pin):**
   - `--release` `slow_a_year_of_island_weather_matches_the_reference_packs`: **1/1 passed** (`62.78s`).
   - `--release` `slow_a_week_on_the_island_matches_the_reference_packs`: **1/1 passed** (`92.70s`), owner-approved re-pin to `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5` (`28,563` audits, `0` shortfalls, `108` economy events, `200,000` trees, `471 g C/m²/yr`).
+  - Re-pinned 2026-12-28 to `50cf75b6fb9dd80aef5937756e1fbfb941d96749aa97711954e4a6abf81ba770`: what people learn settles instead of adding up for ever, and company satisfies them (D77).
   - Re-pinned 2026-12-28 to `9e7d0afab2783ebd363fa75b2f87fb71ea79c32bcb98df874ec6e5620d0cb63f`: the town has homes, power, bills, a clinic and school that charge, sheep and bottled gas; growth follows the soil; hauls go round buildings; and the founders twice found the stall sold out and ate elsewhere. That is now counted apart from finding no food.
   - Re-pinned 2026-12-26 to `108483260fe82b85c005d10b8baf7d3403ad8c1a9e17f2ad96a346652f700ac0`: each founder now keeps how long they have spent talking with the other, and they tell each other where food and water are.
   - Re-pinned 2026-12-26 to `028ae548c8ce9719f7a5fbb4bb56c6b95237f74efe2fed0a015305a61dc9d04b`: people carry the joy and sadness events stir up; the week's figures are unchanged.

@@ -1,7 +1,7 @@
 {
   "id": "relationships",
   "domain": "humans",
-  "title": "How long it takes to make a friend and how people share out their company",
+  "title": "How long it takes to make a friend, how people share out their company and how much of it they want",
   "retrieved": "2026-12-26",
   "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
   "sources": [
@@ -13,6 +13,16 @@
     {
       "key": "dunbar2020",
       "citation": "Dunbar, R. I. M. (2020). Structure and function in human and primate social networks: implications for diffusion, network stability and health. Proceedings of the Royal Society A 476, 20200446. doi:10.1098/rspa.2020.0446",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "atus2023",
+      "citation": "U.S. Bureau of Labor Statistics (2024). American Time Use Survey: 2023 results, Table 1. News release USDL-24-1208, 27 June 2024. https://www.bls.gov/news.release/archives/atus_06272024.htm",
+      "licence": "US government work; facts cited with attribution"
+    },
+    {
+      "key": "tomova2020",
+      "citation": "Tomova, L. et al. (2020). Acute social isolation evokes midbrain craving responses similar to hunger. Nature Neuroscience 23, 1597-1605. doi:10.1038/s41593-020-00742-z",
       "licence": "Facts cited with attribution"
     }
   ],
@@ -53,6 +63,36 @@
         }
       },
       "note": "Effort is how often or how long people interact. The source gives no figure for everybody else."
+    },
+    {
+      "key": "time_use",
+      "description": "Hours a day people spend on each activity, averaged over everybody and over those who did it that day",
+      "unit": "hours per day",
+      "source": "atus2023",
+      "confidence": "high",
+      "value": {
+        "table": {
+          "row_label": "activity",
+          "columns": ["everybody", "those_who_did"],
+          "rows": [
+            { "label": "sleeping", "values": [9.07, 9.08] },
+            { "label": "working", "values": [3.56, 8.13] },
+            { "label": "socialising and communicating", "values": [0.57, 1.96] },
+            { "label": "household activities", "values": [1.92, 2.44] },
+            { "label": "leisure and sports", "values": [5.15, 5.48] }
+          ]
+        }
+      },
+      "note": "United States, people of 15 and over, all days of the week, main activity only: talk during work, meals or anything else is not counted as socialising."
+    },
+    {
+      "key": "isolation_that_brings_craving",
+      "description": "Time alone after which people crave company much as they crave food after as long without",
+      "unit": "hours",
+      "source": "tomova2020",
+      "confidence": "medium",
+      "value": { "point": 10.0 },
+      "note": "Read from the abstract. Forty adults spent 10 hours alone and, on another day, 10 hours fasting. One length of time was tried, so nothing is known of shorter or longer ones."
     }
   ]
 }

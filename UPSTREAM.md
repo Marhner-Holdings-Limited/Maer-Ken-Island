@@ -476,6 +476,14 @@ Human behaviour.
 2. `mk_engine::humans::autonomy` — `choose_in_mood` tilts each action's score by `mood_odds`. `choose_action` keeps its signature and, in the usual mood, nothing changes.
 3. `mk_engine::humans::{mod, lifecycle}` — parents are glad of a birth, and a bereaved partner now grieves as a parent or child does; feelings fade in `step_lifecycle`.
 
+## Learning that settles, and company that satisfies (2026-12-28)
+
+Human behaviour.
+
+1. `mk_engine::humans::autonomy` — `learn_from_outcome` measures each surprise from what the action was already thought to be worth, as Rescorla & Wagner's rule does. It used to add up every surprise, so over months everything people did sank to -1 and the one thing nobody had tried, `Harm`, came out on top: from about day 137 the island's townspeople beat each other to death.
+2. `mk_engine::humans` — `who_is_attacked` draws among those equally near instead of taking the first on the register. The Reverence Veto is unchanged.
+3. `mk_engine::humans::needs` — new `company`, absent from older saves and always zero in steps longer than a day, so the planetary world is unaffected by it. It weighs on `SocialApproach` in `drive_for` and `incentive`.
+
 ## Bonds between people (2026-12-26)
 
 Human behaviour.

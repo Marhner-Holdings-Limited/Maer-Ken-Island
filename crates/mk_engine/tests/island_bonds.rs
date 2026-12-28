@@ -74,6 +74,17 @@ fn the_figures_are_the_reference_packs() {
     assert_eq!(hours.get("casual friend", "hours"), Some(CASUAL_FRIEND_H));
     assert_eq!(hours.get("friend", "hours"), Some(FRIEND_H));
     assert_eq!(hours.get("close friend", "hours"), Some(CLOSE_FRIEND_H));
+    assert_eq!(
+        table("time_use").get("socialising and communicating", "everybody"),
+        Some(mk_engine::humans::needs::COMPANY_SATISFIES_H)
+    );
+    let craving = library
+        .item(ReferenceDomain::Humans, "isolation_that_brings_craving")
+        .unwrap();
+    assert_eq!(
+        craving.point(),
+        Some(mk_engine::humans::needs::COMPANY_WEARS_OFF_H)
+    );
     let effort = table("social_effort_by_layer");
     let get = |layer: &str, column: &str| effort.get(layer, column).unwrap();
     for (layer, closeness) in [

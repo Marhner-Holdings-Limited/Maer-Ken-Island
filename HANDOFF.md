@@ -22,12 +22,21 @@
 **Bugs found on the way.** The new tank limit gave the refinery-gas tank no room, so the refinery
 never ran. Logs on a dead person's vehicle could never be moved again. Both have tests.
 
-`WEEK_DIGEST` moved to `9e7d0afab2783ebd363fa75b2f87fb71ea79c32bcb98df874ec6e5620d0cb63f`. In that
-week a founder twice walked to the stall and found it sold out, then ate elsewhere. That used to
-count as finding no food; it now has its own count (`Shortfalls::sold_out`), shown on the Food page.
+`WEEK_DIGEST` moved to `50cf75b6fb9dd80aef5937756e1fbfb941d96749aa97711954e4a6abf81ba770`. A walk to
+a stall that has sold out now has its own count (`Shortfalls::sold_out`), shown on the Food page, and no
+longer counts as finding no food.
+
+**The town was murdering itself.** The first year test balanced its books and left 13 of 15
+townspeople dead. They were not hungry. What people learned about each action added up for ever
+instead of settling, so after about 137 days everything they had ever done felt worthless and the one
+thing nobody had tried, attacking somebody, won. Attackers also always hit the first person on the
+register. Both are fixed at the cause (D77); violence is not barred, only no longer the default. The
+same change showed people talking for most of every waking hour, so company now satisfies them, as food
+does, and they work more. No save needs converting.
 
 **What to know**
 
+- Attacks can still happen but will be very rare: nothing yet makes people angry (D48, D77).
 - Fees cannot pay for a doctor and two nurses in a town this small, so the clinic will go on owing
   wages unless its owners put money in. That is the owner's decision and has not been made.
 - Nobody buys the refinery's residue, so in the end it stops the refinery.
@@ -644,7 +653,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`9e7d0afab2783ebd363fa75b2f87fb71ea79c32bcb98df874ec6e5620d0cb63f`) pins one simulated week. Any change to what the founders or their world do
+  (`50cf75b6fb9dd80aef5937756e1fbfb941d96749aa97711954e4a6abf81ba770`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

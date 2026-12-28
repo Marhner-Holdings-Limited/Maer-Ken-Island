@@ -1309,30 +1309,14 @@ impl HumanSystem {
         }
 
         for (source_index, source_position, severity) in harm_requests {
-            // Reverence Veto: a protected creator entity can never be a
-            // harm target, regardless of the attacker's state. Filtered out
-            // of the candidate pool entirely, not merely deprioritized.
-            let target_index = self
-                .registry
-                .get_all_humans()
-                .iter()
-                .enumerate()
-                .filter(|(index, human)| {
-                    *index != source_index
-                        && matches!(human.profile.status, HumanStatus::Alive)
-                        && crate::governance::check(human.agent_id()).is_ok()
-                        && (human.position.row - source_position.row).abs()
-                            + (human.position.col - source_position.col).abs()
-                            <= 1
-                })
-                .min_by_key(|(index, human)| {
-                    (
-                        (human.position.row - source_position.row).abs()
-                            + (human.position.col - source_position.col).abs(),
-                        *index,
-                    )
-                })
-                .map(|(index, _)| index);
+            let humans = self.registry.get_all_humans();
+            let draw = rng_registry.gen_f64_01(mk_core::rng::RngKey::new(
+                mk_core::rng::SubsystemId::Humans,
+                humans[source_index].profile.human_id.0 as u32,
+                HARM_TARGET_EPOCH,
+                tick,
+            ));
+            let target_index = who_is_attacked(humans, source_index, source_position, draw);
 
             let success = target_index.is_some();
             self.registry.get_all_humans_mut()[source_index].last_action_success = success;
@@ -1495,6 +1479,17 @@ impl HumanSystem {
         }
         self.rejoice_at_births(before);
         self.step_dialogue(rng_registry, tick);
+        let talking: std::collections::BTreeSet<&str> = self
+            .talking
+            .iter()
+            .flat_map(|(a, b)| [a.as_str(), b.as_str()])
+            .collect();
+        for human in self.registry.get_all_humans_mut() {
+            let talked = talking.contains(human.agent_id());
+            human
+                .needs
+                .pass_time_in_company(dt_years * 365.25 * 24.0, talked);
+        }
 
         // Persist every living human's evolving state/experiences each tick
         // (no-op when storage isn't configured for this registry, or when
@@ -1525,6 +1520,44 @@ const GRIEF_CLOSEST: f64 = 0.6;
 /// friends are worse off for up to four years (Liu et al. 2019, *PLoS ONE*
 /// 14:e0214838), but no measure against kin was found, so this is a choice.
 const GRIEF_CLOSE_FRIEND: f64 = 0.3;
+
+/// Whom an attacker at `from` goes for: the nearest person within reach. Of
+/// several equally near, any may be the one, by `draw` (0-1); taking the first
+/// on the register made one person take every blow.
+///
+/// Reverence Veto: a protected creator entity can never be a target,
+/// regardless of the attacker's state. Filtered out of the candidate pool
+/// entirely, not merely deprioritized.
+fn who_is_attacked(
+    humans: &[HumanBeing],
+    attacker: usize,
+    from: GridPosition,
+    draw: f64,
+) -> Option<usize> {
+    let within_reach: Vec<(i32, usize)> = humans
+        .iter()
+        .enumerate()
+        .filter(|(index, human)| {
+            *index != attacker
+                && matches!(human.profile.status, HumanStatus::Alive)
+                && crate::governance::check(human.agent_id()).is_ok()
+        })
+        .map(|(index, human)| {
+            let cells =
+                (human.position.row - from.row).abs() + (human.position.col - from.col).abs();
+            (cells, index)
+        })
+        .filter(|(cells, _)| *cells <= 1)
+        .collect();
+    let nearest = within_reach.iter().map(|(cells, _)| *cells).min()?;
+    let equally_near: Vec<usize> = within_reach
+        .into_iter()
+        .filter(|(cells, _)| *cells == nearest)
+        .map(|(_, index)| index)
+        .collect();
+    let pick = (draw * equally_near.len() as f64) as usize;
+    equally_near.get(pick.min(equally_near.len() - 1)).copied()
+}
 
 /// Apply one deliberate harmful act to `target`: real physical damage
 /// (`body.vital_energy`/`tension`) and real emotional/mental damage
@@ -1583,6 +1616,9 @@ fn near_enough_for_bed(
         f64::from(home.row - here.row).hypot(f64::from(topology.col_delta(here.col, home.col)));
     cells * cell_km <= WALKING_KM_PER_DAY / 2.0
 }
+
+/// Keyed-RNG epoch for which of several people equally near is attacked.
+const HARM_TARGET_EPOCH: u32 = 0x4841_524D;
 
 /// Keyed-RNG epoch for the cell-crossing roll.
 const CELL_CROSSING_EPOCH: u32 = 0x5741_4C4B;
@@ -2821,6 +2857,32 @@ mod tests {
         assert!(crate::governance::check("Gem-D").is_err());
         assert!(crate::governance::check("gem-k").is_err());
         assert!(crate::governance::check("ordinary_human_42").is_ok());
+    }
+
+    #[test]
+    fn an_attacker_may_go_for_any_of_those_equally_near() {
+        let person = |name: &str, row: i32| {
+            let mut human = HumanBeing::new(name.to_string(), BiologicalSex::Male);
+            human.set_runtime_position(GridPosition::new(row, 2));
+            human
+        };
+        let mut humans = vec![
+            person("Gem-D", 2),
+            person("next-cell", 3),
+            person("first", 2),
+            person("attacker", 2),
+            person("second", 2),
+            person("far", 9),
+        ];
+        let here = GridPosition::new(2, 2);
+        assert_eq!(who_is_attacked(&humans, 3, here, 0.1), Some(2));
+        assert_eq!(who_is_attacked(&humans, 3, here, 0.9), Some(4));
+        for i in [2, 4] {
+            humans[i].profile.status = HumanStatus::Dead;
+        }
+        assert_eq!(who_is_attacked(&humans, 3, here, 0.9), Some(1));
+        humans[1].profile.status = HumanStatus::Dead;
+        assert_eq!(who_is_attacked(&humans, 3, here, 0.9), None);
     }
 
     #[test]
