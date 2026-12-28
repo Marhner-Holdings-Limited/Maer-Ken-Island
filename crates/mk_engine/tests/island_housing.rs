@@ -85,7 +85,7 @@ fn end_the_month(life: &mut IslandLife) {
 
 /// A payslip saying `id` was paid `cents` just now.
 fn payslip(life: &mut IslandLife, id: &str, cents: i64) {
-    let at_s = life.sim_time_s;
+    let at_s = life.sim_time_s + 1;
     let business = &mut life.money.as_mut().unwrap().enterprises[0];
     business.payslips.push(Payslip {
         person: id.to_string(),
@@ -208,10 +208,10 @@ fn rent_is_a_quarter_of_what_a_household_was_paid_and_no_more_than_the_market() 
     assert_eq!(rent_after(0), 0, "nobody was paid, so there is no rent");
     assert_eq!(rent_after(200_000), 50_000);
     let market = rent_after(100_000_000);
-    assert!(
-        (250_000..270_000).contains(&market),
-        "$599 a week: {market}"
-    );
+    // $599 a week, for a month of the island's own year.
+    let month_s = island().money.as_ref().unwrap().month_s;
+    let weeks = month_s as f64 / (7 * DAY) as f64;
+    assert_eq!(market, (59_900.0 * weeks).round() as i64);
     assert_eq!(rent_after(200_000_000), market);
 }
 

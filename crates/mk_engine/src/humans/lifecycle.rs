@@ -1658,7 +1658,6 @@ mod tests {
         for name in ["Gem-D", "Gem-K"] {
             let mut human = HumanBeing::new(name.to_string(), BiologicalSex::Female);
 
-            // Past the max age cap — would normally kill from old age.
             step_lifecycle(
                 &mut human,
                 MAX_HUMAN_AGE_YEARS,
@@ -1673,10 +1672,16 @@ mod tests {
             );
 
             let mut human = HumanBeing::new(name.to_string(), BiologicalSex::Female);
-            human.needs.glucose = 0.0;
-            step_lifecycle(&mut human, 0.0, 43, &benign_observation(), &rng(), (0, 0));
-            assert!(
-                matches!(human.profile.status, HumanStatus::Dead),
+            let nothing_to_eat = super::super::AgentWorldObservation {
+                caloric_access: 0.0,
+                ..benign_observation()
+            };
+            for tick in 0..2000 {
+                step_lifecycle(&mut human, 0.05, tick, &nothing_to_eat, &rng(), (0, 0));
+            }
+            assert_eq!(
+                human.death_reason.as_deref(),
+                Some("starvation"),
                 "{name} died of hunger"
             );
         }

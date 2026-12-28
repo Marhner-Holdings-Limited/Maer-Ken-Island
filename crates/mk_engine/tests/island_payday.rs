@@ -479,8 +479,14 @@ fn the_founders_make_up_the_clinics_pay_while_they_have_the_money() {
     assert_eq!(balance(&life, &person(&nurse)) - had, 10 * RATE);
     assert_eq!(owed(&life, &nurse), Some(0));
     let [d_after, k_after] = founders(&life);
-    let slips = &clinic(&life).payslips;
-    let bill: i64 = slips.iter().map(|s| s.paid + s.kiwisaver_paid).sum();
+    // The school's teacher may have been paid the same way meanwhile.
+    let businesses = &life.money.as_ref().unwrap().enterprises;
+    let bill: i64 = businesses
+        .iter()
+        .filter(|e| town::OWNERS_COVER_PAY.contains(&e.name.as_str()))
+        .flat_map(|e| &e.payslips)
+        .map(|s| s.paid + s.kiwisaver_paid)
+        .sum();
     assert_eq!(k_after, 0);
     assert_eq!(
         (d + k) - (d_after + k_after),
