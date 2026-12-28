@@ -28,7 +28,7 @@ use mk_island::{
 };
 
 use super::ecology::{RegionalEcologyError, RegionalEcologyState};
-use super::economy::attendance::{Began, SHIFT_H};
+use super::economy::attendance::{Began, Verdict, SHIFT_H};
 use super::economy::enterprise::{Enterprise, PayReference};
 use super::economy::island::{IslandEconomy, IslandEconomyError, PETROLEUM};
 use super::economy::market::Tariffs;
@@ -59,7 +59,9 @@ use super::skills::{LearningRates, Skills, Task};
 use super::timber::{self, HaulJob, HaulTask};
 use super::town;
 use super::wood_burner::{WoodBurner, WoodBurnerSpec};
-use crate::humans::emotion::{Feeling, FOOD_IS_FOUND_OR_GONE, PAY_ARRIVES_OR_DOES_NOT};
+use crate::humans::emotion::{
+    Feeling, A_JOB_IS_LOST, FOOD_IS_FOUND_OR_GONE, PAY_ARRIVES_OR_DOES_NOT,
+};
 use crate::humans::lifecycle::WALKING_MET;
 
 /// What a finished job teaches the one who did it: it went as planned.
@@ -4496,6 +4498,11 @@ impl IslandLife {
     /// days off go on the books. External agents turn up by their own word.
     fn attendance_step(&mut self) -> Result<(), IslandLifeError> {
         let now_s = self.sim_time_s;
+        // A place in the garden is offered around once an hour.
+        if now_s.is_multiple_of(3_600) {
+            self.replace_the_grower()
+                .map_err(IslandLifeError::Society)?;
+        }
         let staff: Vec<(usize, usize)> = self.money.as_ref().map_or_else(Vec::new, |m| {
             m.enterprises
                 .iter()
@@ -4612,8 +4619,8 @@ impl IslandLife {
     }
 
     /// `reviewer` has been through `name`'s attendance: warnings for shifts
-    /// missed without a word, and answers to requests for leave. Returns how
-    /// many warnings they gave.
+    /// missed without a word, the sack after a final one, and answers to
+    /// requests for leave. Returns how many they warned or sacked.
     pub(super) fn review_attendance(
         &mut self,
         name: &str,
@@ -4636,7 +4643,7 @@ impl IslandLife {
         else {
             return Ok(0);
         };
-        let mut warned = Vec::new();
+        let (mut warned, mut sacked) = (Vec::new(), Vec::new());
         for i in 0..business.staff.len() {
             if !theirs[usize::from(business.staff[i].manager)] {
                 continue;
@@ -4646,20 +4653,29 @@ impl IslandLife {
                 j != i && other.attendance.leave.as_ref().is_some_and(|l| l.approved)
             });
             let worker = &mut business.staff[i];
-            let given = worker.attendance.go_through(now_s, reviewer, another_away);
-            if given > 0 {
-                warned.push((worker.person.clone(), given));
+            match worker.attendance.go_through(now_s, reviewer, another_away) {
+                Verdict::NothingWrong => {}
+                Verdict::Warned => warned.push(worker.person.clone()),
+                Verdict::Sacked => sacked.push(worker.person.clone()),
             }
+        }
+        for id in &sacked {
+            business
+                .sack(id)
+                .map_err(|e| IslandLifeError::Economy(e.into()))?;
         }
         if business.staff.iter().any(|s| s.person == reviewer) {
             business
                 .record_hours(&pay, reviewer, worked_s / 3_600.0)
                 .map_err(|e| IslandLifeError::Economy(e.into()))?;
         }
-        for (id, _) in &warned {
+        for id in &warned {
             self.feels(id, Feeling::Sadness, PAY_ARRIVES_OR_DOES_NOT);
         }
-        Ok(warned.iter().map(|(_, given)| given).sum())
+        for id in &sacked {
+            self.feels(id, Feeling::Sadness, A_JOB_IS_LOST);
+        }
+        Ok(warned.len() + sacked.len())
     }
 
     /// Who has a job in the town that they are due at now, or are on shift

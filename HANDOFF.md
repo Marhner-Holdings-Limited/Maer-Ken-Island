@@ -6,7 +6,8 @@ Every job in the town is now five shifts a week of eight paid hours
 (`regional/economy/attendance.rs`, D70). A shift starts an hour after its worker
 gets up. Whoever is not coming rings in sick (five paid days a year, then
 unpaid), is on annual leave they asked for and were given, or does not come and
-is warned. Gem-D goes through it, in her own time, until a manager is hired with
+is warned: a first, a second and a final time, and then sacked. A sacked grower is
+replaced by whoever wants the job. Gem-D goes through it, in her own time, until a manager is hired with
 `POST /api/world/enterprises/manager`; then the manager does, and Gem-D sees to
 the manager.
 
@@ -26,13 +27,13 @@ garden grew 621 to 697 kg, and nobody found the stall empty.
 nobody. Working full time, their staff were owed $1,640 to $3,171 each after four
 weeks and had no money, and most of the potatoes stayed on the stall unsold.
 
-**Not done:** nothing follows a final warning; nobody's body is ever really ill;
+**Not done:** nobody is trained to replace a sacked nurse, doctor or teacher; nobody's body is ever really ill;
 Gem-D does not decide for herself to hire a manager.
 
 `WEEK_DIGEST` moved to
 `b7f36289e2cd3d009b49c903028d29ede770785e696a3b164fc2acd2e8826438`.
 
-Evidence: `island_attendance` (6 tests), `island_feelings`, `island_character` and
+Evidence: `island_attendance` (7 tests), `island_feelings`, `island_character` and
 the unit tests beside the code. `island_payday`: one test now funds the clinic
 with more, because its other staff are owed full-time wages.
 

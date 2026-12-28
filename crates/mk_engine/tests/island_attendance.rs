@@ -11,8 +11,8 @@ use mk_engine::humans::ActionKind;
 use mk_engine::regional::actions::{NativeTimedActionCommand, TimedActionRequest};
 use mk_engine::regional::commands::{Applied, IslandCommand};
 use mk_engine::regional::economy::attendance::{
-    Attendance, LeaveRequest, Plan, Reason, Shift, WarningLevel, SHIFTS_A_WEEK, SHIFT_H,
-    SICK_DAYS_TAKEN_A_YEAR,
+    Absence, Attendance, LeaveRequest, Plan, Reason, Shift, Warning, WarningLevel, SHIFTS_A_WEEK,
+    SHIFT_H, SICK_DAYS_TAKEN_A_YEAR,
 };
 use mk_engine::regional::economy::enterprise::Employee;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
@@ -177,6 +177,52 @@ fn gem_d_takes_the_time_to_warn_whoever_did_not_come() {
     assert!(warning.at_s >= life.sim_time_s.saturating_sub(2 * STEP));
     let human = life.humans.registry.get_human(&shaky).unwrap();
     assert!(human.emotion.stirred_sadness > 0.0);
+}
+
+#[test]
+fn after_a_final_warning_the_grower_is_sacked_paid_up_and_replaced() {
+    let mut life = island();
+    life.advance(10 * 3_600).unwrap();
+    let now_s = life.sim_time_s;
+    let farm = |life: &IslandLife| {
+        let money = life.money.as_ref().unwrap();
+        money.enterprise(town::ESTATE_FARM).unwrap().clone()
+    };
+    let grower = farm(&life).staff[0].person.clone();
+    let business = life
+        .money
+        .as_mut()
+        .unwrap()
+        .register_enterprise(town::ESTATE_FARM);
+    let worker = &mut business.staff[0];
+    worker.leave_balance_hours = 12.0;
+    worker.attendance.warnings.push(Warning {
+        at_s: now_s - 9 * 3_600,
+        level: WarningLevel::Final,
+        by: "Gem-D".to_string(),
+        shift_s: 0,
+    });
+    worker.attendance.absences.push(Absence {
+        shift_s: now_s - 3_600,
+        reason: Reason::NoShow,
+        seen_by: None,
+    });
+    let feeling = |life: &IslandLife| {
+        let h = life.humans.registry.get_human(&grower).unwrap();
+        h.emotion.stirred_sadness
+    };
+    let before = feeling(&life);
+    assert!(until(&mut life, 2 * DAY, |l| !farm(l).sacked.is_empty()));
+    assert!(feeling(&life) > before);
+    let gone = farm(&life).sacked[0].clone();
+    assert_eq!(gone.person, grower);
+    assert!(gone.leave_hours_unpaid >= 12.0, "their leave is paid out");
+    assert!(gone.is_owed() && life.money.as_ref().unwrap().owes_wages(&grower));
+
+    // Somebody else has the garden before long, and never them.
+    assert!(until(&mut life, 2 * DAY, |l| !farm(l).staff.is_empty()));
+    assert_ne!(farm(&life).staff[0].person, grower);
+    life.audit_society().unwrap();
 }
 
 #[test]

@@ -536,7 +536,7 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
 - **D39** closes here: the hydro plant's wear, overhaul and failure need **cited overhaul
   intervals**, and maintenance labour restores it; flood closure of the intake needs a **cited
   flow threshold**.
-- **Done 2026-12-28:** shifts, sick leave, annual leave and warnings, seen to by Gem-D or a hired manager (`regional/economy/attendance.rs`, D70). Left: what follows a final warning, illness itself, Gem-D hiring a manager without being told to, and an income for the clinic and the school, which cannot pay full-time staff.
+- **Done 2026-12-28:** shifts, sick leave, annual leave and warnings, seen to by Gem-D or a hired manager (`regional/economy/attendance.rs`, D70). After a final warning they are sacked, and a sacked grower is replaced. Left: illness itself, training for the clinic's and the school's jobs, Gem-D hiring a manager without being told to, and an income for the clinic and the school, which cannot pay full-time staff.
 - **Tests:** `tests/industry_jobs.rs` and `cargo test -p mk_engine --lib -- humans::`.
 
 ### 4e. Task 7: money, enterprises, payroll

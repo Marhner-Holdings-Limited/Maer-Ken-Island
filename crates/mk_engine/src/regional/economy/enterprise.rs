@@ -216,6 +216,10 @@ pub struct Enterprise {
     pub name: String,
     pub shareholders: Vec<(Holder, f64)>,
     pub staff: Vec<Employee>,
+    /// Whoever was sacked. They are paid what they are owed, and not taken
+    /// on here again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sacked: Vec<Employee>,
     /// Takings since the month began.
     pub month_income: Cents,
     /// What the business paid out since the month began.
@@ -233,6 +237,7 @@ impl Enterprise {
             name: name.to_string(),
             shareholders,
             staff: Vec::new(),
+            sacked: Vec::new(),
             month_income: 0,
             month_costs: 0,
             payslips: Vec::new(),
@@ -330,6 +335,21 @@ impl Enterprise {
         Ok(self.staff.remove(index))
     }
 
+    /// Sack `person`. The leave they had saved is paid out with their last
+    /// wages.
+    pub fn sack(&mut self, person: &str) -> Result<(), EnterpriseError> {
+        let mut employee = self.release(person)?;
+        employee.leave_hours_unpaid += employee.leave_balance_hours;
+        employee.leave_balance_hours = 0.0;
+        self.sacked.push(employee);
+        Ok(())
+    }
+
+    /// Everyone the business owes, or may come to owe, wages.
+    pub fn payees(&self) -> impl Iterator<Item = &Employee> {
+        self.staff.iter().chain(&self.sacked)
+    }
+
     /// `person` worked `hours`, which earns leave as well as pay.
     pub fn record_hours(
         &mut self,
@@ -412,7 +432,8 @@ impl Enterprise {
     ) -> Result<Vec<Payslip>, EnterpriseError> {
         let business = self.holder();
         let mut slips = Vec::new();
-        for employee in &mut self.staff {
+        let owed = self.sacked.iter_mut().filter(|e| e.is_owed());
+        for employee in self.staff.iter_mut().chain(owed) {
             let paid_hours =
                 employee.hours_unpaid + employee.leave_hours_unpaid + employee.sick_hours_unpaid;
             let gross = (paid_hours * employee.hourly_cents as f64).round() as Cents;

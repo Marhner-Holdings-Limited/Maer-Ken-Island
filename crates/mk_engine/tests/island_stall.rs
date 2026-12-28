@@ -8,6 +8,7 @@ use mk_core::canon::CanonLocked;
 use mk_core::human::BiologicalSex;
 use mk_engine::regional::commands::{Applied, IslandCommand};
 use mk_engine::regional::create_human::{CreateLocation, IslandCreateHuman};
+use mk_engine::regional::economy::enterprise::Employee;
 use mk_engine::regional::economy::money::Holder;
 use mk_engine::regional::embodiment::{
     AdmitExternalAccountRequest, DisconnectFallbackPolicy, ExternalActionIntent,
@@ -120,8 +121,19 @@ fn the_garden_yields_only_what_it_was_worked_for() {
     assert_eq!(worked.stall_kg(), 0.0, "a new stall has nothing on it");
     let id = grower(&worked);
     let mut idle = island();
+    // Nobody has the job, and nobody may be given it: the farm has sacked
+    // the whole town.
+    let town: Vec<String> = idle.townsfolk.iter().cloned().collect();
     let farm = idle.money.as_mut().unwrap();
-    farm.register_enterprise(ESTATE_FARM).staff.clear();
+    let farm = farm.register_enterprise(ESTATE_FARM);
+    let grower = farm.staff.pop().unwrap();
+    farm.sacked = town
+        .into_iter()
+        .map(|person| Employee {
+            person,
+            ..grower.clone()
+        })
+        .collect();
     std::thread::scope(|s| {
         s.spawn(|| idle.advance(3 * DAY).unwrap());
         s.spawn(|| worked.advance(3 * DAY).unwrap());

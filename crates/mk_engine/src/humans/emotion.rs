@@ -227,6 +227,8 @@ const GONE: f64 = 0.05;
 /// that of ordinary life; the sizes are choices, not measurements.
 pub const A_CHILD_IS_BORN: f64 = 0.6;
 pub const PAY_ARRIVES_OR_DOES_NOT: f64 = 0.2;
+/// Losing a job. Between a missed payday and a birth: a choice.
+pub const A_JOB_IS_LOST: f64 = 0.4;
 pub const FOOD_IS_FOUND_OR_GONE: f64 = 0.1;
 
 impl EmotionSnapshot {

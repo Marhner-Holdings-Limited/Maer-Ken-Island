@@ -186,6 +186,14 @@ pub enum Began {
     LeaveDay,
 }
 
+/// What came of going through somebody's attendance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    NothingWrong,
+    Warned,
+    Sacked,
+}
+
 impl Attendance {
     pub fn sick_days_left(&self) -> u32 {
         SICK_DAYS_A_YEAR.saturating_sub(self.sick_days_taken)
@@ -316,38 +324,51 @@ impl Attendance {
         });
     }
 
-    /// `by` goes through what waits here: a warning for each shift missed
-    /// without a word, and an answer to a request for leave, which is yes
-    /// unless `another_away`. Whoever rang in sick is left alone, paid or
-    /// not. Returns the warnings given.
-    pub fn go_through(&mut self, now_s: u64, by: &str, another_away: bool) -> usize {
-        let mut given = 0;
+    /// `by` goes through what waits here: a warning if they have missed
+    /// shifts without a word, or the sack if they have had their final one,
+    /// and an answer to a request for leave, which is yes unless
+    /// `another_away`. Whoever rang in sick is left alone, paid or not.
+    pub fn go_through(&mut self, now_s: u64, by: &str, another_away: bool) -> Verdict {
+        let mut missed = None;
         for absence in &mut self.absences {
-            if absence.seen_by.is_some() {
-                continue;
+            if absence.seen_by.is_none() {
+                absence.seen_by = Some(by.to_string());
+                if absence.reason == Reason::NoShow {
+                    missed = Some(absence.shift_s);
+                }
             }
-            absence.seen_by = Some(by.to_string());
-            if absence.reason != Reason::NoShow {
-                continue;
+        }
+        // A warning counts for a year. A choice, though a usual one.
+        let live: Vec<&Warning> = self
+            .warnings
+            .iter()
+            .filter(|w| now_s < w.at_s + YEAR_S)
+            .collect();
+        let verdict = match missed {
+            None => Verdict::NothingWrong,
+            // Only a shift missed since they were told is held against them.
+            Some(shift_s)
+                if live
+                    .iter()
+                    .any(|w| w.level == WarningLevel::Final && shift_s > w.at_s) =>
+            {
+                return Verdict::Sacked;
             }
-            // A warning counts for a year. A choice, though a usual one.
-            let live = self
-                .warnings
-                .iter()
-                .filter(|w| now_s < w.at_s + YEAR_S)
-                .count();
-            self.warnings.push(Warning {
-                at_s: now_s,
-                level: match live {
+            Some(shift_s) => {
+                let level = match live.len() {
                     0 => WarningLevel::First,
                     1 => WarningLevel::Second,
                     _ => WarningLevel::Final,
-                },
-                by: by.to_string(),
-                shift_s: absence.shift_s,
-            });
-            given += 1;
-        }
+                };
+                self.warnings.push(Warning {
+                    at_s: now_s,
+                    level,
+                    by: by.to_string(),
+                    shift_s,
+                });
+                Verdict::Warned
+            }
+        };
         if self.leave.as_ref().is_some_and(|l| !l.approved) {
             if another_away {
                 self.leave = None;
@@ -356,7 +377,7 @@ impl Attendance {
                 leave.approved = true;
             }
         }
-        given
+        verdict
     }
 }
 
@@ -437,36 +458,53 @@ mod tests {
         };
         assert_eq!((paid(&a), a.absences.len()), (5, 8));
         // Being ill is no offence, with sick days left or without.
-        assert_eq!(a.go_through(11 * 24 * H, "Gem-D", false), 0);
+        assert_eq!(
+            a.go_through(11 * 24 * H, "Gem-D", false),
+            Verdict::NothingWrong
+        );
         assert!(a.warnings.is_empty() && !a.needs_a_look());
         a.step(YEAR_S + H, false, 0.0, 0.0, || WELL);
         assert_eq!(a.sick_days_left(), SICK_DAYS_A_YEAR);
     }
 
     #[test]
-    fn not_turning_up_is_warned_about_once_somebody_has_looked() {
+    fn three_warnings_and_then_the_sack() {
         let mut a = Attendance::default();
         run(&mut a, 5, 0.0, |_| [0.99, 0.0]);
-        assert!(a.needs_a_look());
+        assert!(a.absences.len() >= 4 && a.needs_a_look());
         assert!(a.warnings.is_empty(), "nobody has looked yet");
-        let missed = a.absences.len();
-        assert!(missed >= 4);
-        assert_eq!(a.go_through(5 * 24 * H, "Gem-D", false), missed);
+        // However many shifts it was, they are told once before the next.
+        let day = |d: u64| d * 24 * H;
+        assert_eq!(a.go_through(day(5), "Gem-D", false), Verdict::Warned);
+        assert_eq!(a.go_through(day(5), "Gem-D", false), Verdict::NothingWrong);
+        let miss = |a: &mut Attendance, d: u64| {
+            a.absent(day(d), Reason::NoShow);
+            a.go_through(day(d) + H, "Gem-D", false)
+        };
+        assert_eq!(miss(&mut a, 6), Verdict::Warned);
+        assert_eq!(miss(&mut a, 7), Verdict::Warned);
         let levels: Vec<_> = a.warnings.iter().map(|w| w.level).collect();
         assert_eq!(
-            levels[..4],
+            levels,
             [
                 WarningLevel::First,
                 WarningLevel::Second,
-                WarningLevel::Final,
                 WarningLevel::Final
             ]
         );
-        assert_eq!(a.go_through(5 * 24 * H, "Gem-D", false), 0, "only once");
-        // A year on they no longer count.
-        a.absent(YEAR_S * 2, Reason::NoShow);
-        a.go_through(YEAR_S * 2, "Gem-D", false);
-        assert_eq!(a.warnings.last().unwrap().level, WarningLevel::First);
+        // A shift missed before the final warning was given is part of it.
+        assert_eq!(
+            {
+                a.absent(day(7), Reason::NoShow);
+                a.go_through(day(8), "Gem-D", false)
+            },
+            Verdict::Warned
+        );
+        let mut later = a.clone();
+        assert_eq!(miss(&mut a, 9), Verdict::Sacked);
+        // A year on the warnings no longer count.
+        assert_eq!(miss(&mut later, 400), Verdict::Warned);
+        assert_eq!(later.warnings.last().unwrap().level, WarningLevel::First);
     }
 
     #[test]

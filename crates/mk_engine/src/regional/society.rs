@@ -1442,6 +1442,33 @@ impl IslandLife {
         self.offer_a_job(enterprise, "Managers", Enterprise::hire_manager)
     }
 
+    /// Take on a new grower where the garden has none left: it feeds the town.
+    /// Nobody may want it today. The clinic and the school need training
+    /// that nobody else on the island has, so their places stay empty.
+    pub(crate) fn replace_the_grower(&mut self) -> Result<(), SocietyError> {
+        let farm = super::town::ESTATE_FARM;
+        let needs_one = self.stall.is_some()
+            && self
+                .money
+                .as_ref()
+                .and_then(|m| m.enterprise(farm))
+                .is_some_and(|e| {
+                    !e.staff
+                        .iter()
+                        .any(|s| !s.admin && !s.manager && self.is_alive(&s.person))
+                });
+        if !needs_one {
+            return Ok(());
+        }
+        match self.offer_a_job(farm, "Labourers", Enterprise::hire) {
+            Ok(_)
+            | Err(SocietyError::NobodyTookTheJob(_) | SocietyError::InhabitantDeceased(_)) => {
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     /// Offer a job of the Stats NZ occupation `job` and take on the keenest,
     /// as `hire` does.
     fn offer_a_job(
@@ -1479,7 +1506,8 @@ impl IslandLife {
                 && !economy
                     .enterprises
                     .iter()
-                    .any(|e| e.staff.iter().any(|s| &s.person == id));
+                    .any(|e| e.staff.iter().any(|s| &s.person == id))
+                && !business.sacked.iter().any(|s| &s.person == id);
             let Some(human) = self.humans.registry.get_human(id).filter(|_| free) else {
                 continue;
             };
