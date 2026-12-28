@@ -1974,7 +1974,6 @@ impl HumanBeing {
             self.last_action_success,
         );
         self.economy_action = self.autonomous_mind.choose_in_mood(
-            self.profile.temperament_matrix.conscientiousness as f64,
             self.emotion.mood_points(),
             &self.needs,
             observation,

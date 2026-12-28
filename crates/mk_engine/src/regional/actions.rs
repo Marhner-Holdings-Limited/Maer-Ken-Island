@@ -117,6 +117,10 @@ pub enum TimedActionRequest {
     ProcessPayroll {
         enterprise: String,
     },
+    /// Go through who missed a shift and who has asked for leave.
+    ReviewAttendance {
+        enterprise: String,
+    },
 }
 
 /// Command submitting a timed action for a native inhabitant.
@@ -217,6 +221,10 @@ pub enum ActiveTimedActionKind {
     ProcessPayroll {
         enterprise: String,
     },
+    /// Go through who missed a shift and who has asked for leave.
+    ReviewAttendance {
+        enterprise: String,
+    },
 }
 
 impl ActiveTimedActionKind {
@@ -234,6 +242,7 @@ impl ActiveTimedActionKind {
             Self::ConsumeWater { .. } => "ConsumeWater",
             Self::WorkEnterpriseShift { .. } => "WorkEnterpriseShift",
             Self::ProcessPayroll { .. } => "ProcessPayroll",
+            Self::ReviewAttendance { .. } => "ReviewAttendance",
         }
     }
 }
@@ -323,11 +332,22 @@ impl TimedActionState {
         self.active.contains_key(inhabitant_id)
     }
 
+    /// Whether somebody is going through `name`'s attendance.
+    pub fn attendance_in_hand(&self, name: &str) -> bool {
+        self.active.values().any(|a| {
+            matches!(&a.kind, ActiveTimedActionKind::ReviewAttendance { enterprise } if enterprise == name)
+        })
+    }
+
     /// Whether `inhabitant_id` is processing a business's pay.
     pub fn is_processing_pay(&self, inhabitant_id: &str) -> bool {
-        self.active
-            .get(inhabitant_id)
-            .is_some_and(|a| matches!(a.kind, ActiveTimedActionKind::ProcessPayroll { .. }))
+        self.active.get(inhabitant_id).is_some_and(|a| {
+            matches!(
+                a.kind,
+                ActiveTimedActionKind::ProcessPayroll { .. }
+                    | ActiveTimedActionKind::ReviewAttendance { .. }
+            )
+        })
     }
 
     /// Whether somebody is already processing `name`'s pay.
@@ -549,6 +569,8 @@ pub enum TimedActionError {
     },
     /// No payday is waiting at this business.
     PayrollNotDue(String),
+    /// Nobody's attendance at this business waits for this inhabitant.
+    NoAttendanceToReview(String),
     /// Somebody is already processing this business's pay.
     PayrollInHand(String),
     /// Only the administration team may process pay, or the owners until
@@ -654,6 +676,9 @@ impl std::fmt::Display for TimedActionError {
                 "inhabitant '{inhabitant_id}' is not employed by '{enterprise}'"
             ),
             Self::PayrollNotDue(name) => write!(f, "no pay is waiting at '{name}'"),
+            Self::NoAttendanceToReview(name) => {
+                write!(f, "nobody's attendance at '{name}' waits for them")
+            }
             Self::PayrollInHand(name) => {
                 write!(f, "somebody is already processing the pay at '{name}'")
             }
@@ -1423,6 +1448,20 @@ impl IslandLife {
                     0.0,
                 )
             }
+            TimedActionRequest::ReviewAttendance { enterprise } => {
+                if self.actions.attendance_in_hand(&enterprise)
+                    || !self.attendance_waits_for(&enterprise, inhabitant_id)
+                {
+                    return Err(TimedActionError::NoAttendanceToReview(enterprise));
+                }
+                let met = self.labour.met(AWAKE_AT_HOME_ACTIVITY)?;
+                (
+                    ActiveTimedActionKind::ReviewAttendance { enterprise },
+                    super::economy::attendance::REVIEW_S,
+                    met,
+                    0.0,
+                )
+            }
             TimedActionRequest::ProcessPayroll { enterprise } => {
                 let ent = self
                     .money
@@ -1856,6 +1895,9 @@ impl IslandLife {
                 }
                 ActiveTimedActionKind::ProcessPayroll { enterprise } => {
                     amount = self.pay_staff(&enterprise, &id, action.duration_s)? as f64;
+                }
+                ActiveTimedActionKind::ReviewAttendance { enterprise } => {
+                    amount = self.review_attendance(&enterprise, &id, action.duration_s)? as f64;
                 }
             }
 

@@ -284,6 +284,8 @@ pub enum SocietyError {
     EconomyNotOpened,
     /// Nobody free in the town wanted the job offered at this business.
     NobodyTookTheJob(String),
+    /// The business has a manager already.
+    HasAManager(String),
     Money(MoneyError),
     Enterprise(EnterpriseError),
     InvalidIdentifier(String),
@@ -348,8 +350,9 @@ impl std::fmt::Display for SocietyError {
         match self {
             Self::NobodyTookTheJob(name) => write!(
                 f,
-                "nobody free in the town took the administrator's job at '{name}'"
+                "nobody free in the town took the job offered at '{name}'"
             ),
+            Self::HasAManager(name) => write!(f, "'{name}' has a manager already"),
             Self::Embodiment(e) => write!(f, "{e}"),
             Self::NotNativeInhabitant(id) => {
                 write!(f, "inhabitant '{id}' is externally controlled, not native")
@@ -1415,7 +1418,43 @@ impl IslandLife {
     /// one. Each decides by their own will, and the keenest who would take it
     /// is hired. Returns who.
     pub fn hire_administrator(&mut self, enterprise: &str) -> Result<String, SocietyError> {
-        const JOB: &str = "Clerical and administrative workers";
+        self.offer_a_job(
+            enterprise,
+            "Clerical and administrative workers",
+            Enterprise::hire_admin,
+        )
+    }
+
+    /// The same for the manager's job, which one person at a time has.
+    pub fn hire_manager(&mut self, enterprise: &str) -> Result<String, SocietyError> {
+        let has_one = self
+            .money
+            .as_ref()
+            .and_then(|m| m.enterprise(enterprise))
+            .is_some_and(|e| {
+                e.staff
+                    .iter()
+                    .any(|s| s.manager && self.is_alive(&s.person))
+            });
+        if has_one {
+            return Err(SocietyError::HasAManager(enterprise.to_string()));
+        }
+        self.offer_a_job(enterprise, "Managers", Enterprise::hire_manager)
+    }
+
+    /// Offer a job of the Stats NZ occupation `job` and take on the keenest,
+    /// as `hire` does.
+    fn offer_a_job(
+        &mut self,
+        enterprise: &str,
+        job_title: &str,
+        hire: fn(
+            &mut Enterprise,
+            &PayReference,
+            &str,
+            i64,
+        ) -> Result<(), super::economy::enterprise::EnterpriseError>,
+    ) -> Result<String, SocietyError> {
         if !FOUNDERS.iter().any(|founder| self.is_alive(founder)) {
             return Err(SocietyError::InhabitantDeceased(FOUNDERS[0].to_string()));
         }
@@ -1423,8 +1462,8 @@ impl IslandLife {
             SocietyError::InvalidAmount(format!("pay reference unavailable: {e:?}"))
         })?;
         let rate = pay
-            .occupation_rate(JOB)
-            .ok_or_else(|| SocietyError::InvalidAmount(format!("no wage for {JOB}")))?;
+            .occupation_rate(job_title)
+            .ok_or_else(|| SocietyError::InvalidAmount(format!("no wage for {job_title}")))?;
         let economy = self.money.as_ref().ok_or(SocietyError::EconomyNotOpened)?;
         let business = economy
             .enterprise(enterprise)
@@ -1471,9 +1510,7 @@ impl IslandLife {
         let (_, person) =
             keenest.ok_or_else(|| SocietyError::NobodyTookTheJob(enterprise.to_string()))?;
         let economy = self.money.as_mut().ok_or(SocietyError::EconomyNotOpened)?;
-        economy
-            .register_enterprise(enterprise)
-            .hire_admin(&pay, &person, rate)?;
+        hire(economy.register_enterprise(enterprise), &pay, &person, rate)?;
         Ok(person)
     }
 

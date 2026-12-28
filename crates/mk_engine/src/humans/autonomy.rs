@@ -17,8 +17,6 @@ use mk_core::rng::{RngExt, RngKey, RngRegistry, SubsystemId};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
-use super::character::CONSCIENTIOUSNESS;
-
 const ACTIONS: [ActionKind; 19] = [
     ActionKind::Idle,
     ActionKind::Rest,
@@ -87,24 +85,6 @@ fn mood_score(action: ActionKind, mood_points: f64) -> f64 {
     MOOD_SCORE_PER_LOG_ODDS * mood_odds(action, mood_points).ln()
 }
 
-/// Score that being one standard deviation more conscientious than usual adds
-/// to going to work. Fitted, not measured: with it, 63 grown townspeople on
-/// seven islands worked more by r = 0.16 (standard error 0.03) over ten days,
-/// against the 0.16 to 0.18 of Rohrer & Lucas (2018), `trait_time_use` in the
-/// humans pack. 0.05 gave 0.26.
-pub const WORK_SCORE_PER_CONSCIENTIOUSNESS_SD: f64 = 0.03;
-
-/// What somebody's character adds to an action's score. Extraversion and
-/// novelty seeking are in the drives already ([`drive_for`]).
-fn character_score(action: ActionKind, conscientiousness: f64) -> f64 {
-    match action {
-        ActionKind::Work => {
-            WORK_SCORE_PER_CONSCIENTIOUSNESS_SD * CONSCIENTIOUSNESS.deviations(conscientiousness)
-        }
-        _ => 0.0,
-    }
-}
-
 /// How much likelier (as odds) someone is to take up `action` for being
 /// `mood_points` above their usual mood on a scale of 100: Taquet et al.
 /// (2016), `mood_activity_odds` in the humans pack, read as the odds for each
@@ -129,6 +109,9 @@ pub fn mood_odds(action: ActionKind, mood_points: f64) -> f64 {
 }
 
 const MAX_EXPERIENCES: usize = 2_000;
+/// Score that being due at work adds to working: enough that most people work
+/// through a shift and rest only once they are very tired. A choice.
+const DUTY: f64 = 0.5;
 const AUTONOMY_EPOCH: u32 = 0x4155_544F;
 
 /// The 8 grid neighbours a human can step to in one tick.
@@ -219,7 +202,7 @@ impl Default for AutonomousMind {
 }
 
 impl AutonomousMind {
-    /// Choose as somebody of usual character in their usual mood ([`Self::choose_in_mood`]).
+    /// Choose in their usual mood ([`Self::choose_in_mood`]).
     #[allow(clippy::too_many_arguments)]
     pub fn choose_action(
         &mut self,
@@ -238,7 +221,6 @@ impl AutonomousMind {
         rng_registry: &RngRegistry,
     ) -> AgentAction {
         self.choose_in_mood(
-            CONSCIENTIOUSNESS.usual,
             0.0,
             needs,
             observation,
@@ -256,8 +238,7 @@ impl AutonomousMind {
         )
     }
 
-    /// Choose what to do next as somebody this conscientious (0-1;
-    /// [`character_score`]), `mood_points` from their usual mood
+    /// Choose what to do next, `mood_points` from their usual mood
     /// (`EmotionSnapshot::mood_points`).
     ///
     /// Mood tilts the choice toward the odds Taquet et al. (2016) measured
@@ -268,7 +249,6 @@ impl AutonomousMind {
     #[allow(clippy::too_many_arguments)]
     pub fn choose_in_mood(
         &mut self,
-        conscientiousness: f64,
         mood_points: f64,
         needs: &NeedsSnapshot,
         observation: &AgentWorldObservation,
@@ -330,6 +310,20 @@ impl AutonomousMind {
             if action == ActionKind::Work && observation.wage_need <= 0.0 {
                 continue;
             }
+            // Due at work, they put off everything but the body's needs.
+            let on_duty = observation.on_duty && action == ActionKind::Work;
+            if observation.on_duty
+                && !matches!(
+                    action,
+                    ActionKind::Work
+                        | ActionKind::Rest
+                        | ActionKind::SeekWater
+                        | ActionKind::SeekFood
+                        | ActionKind::SeekShelter
+                )
+            {
+                continue;
+            }
             // What was learned about an action that serves a need is worth
             // only as much as the need is felt now (alliesthesia; see
             // [`incentive`]): without it a learned taste for eating outbids
@@ -354,7 +348,7 @@ impl AutonomousMind {
                 // the goal deficit, and what its critic has learned did.
                 + policy.map_or(0.0, |p| p.decision_bias(action))
  + mood_score(action, mood_points)
-                + character_score(action, conscientiousness);
+                + if on_duty { DUTY } else { 0.0 };
             // Someone who feels themselves dying wants to live.
             let score = dying.map_or(score, |d| d.weigh(action, score));
             if score > best_score {

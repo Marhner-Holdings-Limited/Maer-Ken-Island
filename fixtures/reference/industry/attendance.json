@@ -1,0 +1,27 @@
+{
+  "id": "attendance",
+  "domain": "industry",
+  "title": "Days off sick",
+  "retrieved": "2026-12-28",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "southerncross2025",
+      "citation": "Southern Cross Health Insurance & BusinessNZ (2025). Workplace Wellness Report, seventh edition. southerncross.co.nz/news/2025/2025-workplace-wellness-report-reveals-major-shifts-in-absence",
+      "licence": "Facts cited with attribution"
+    }
+  ],
+  "items": [
+    {
+      "key": "days_absent_per_employee",
+      "description": "Average days absent per employee, New Zealand, 2024",
+      "unit": "days/year",
+      "source": "southerncross2025",
+      "confidence": "medium",
+      "value": {
+        "point": 6.7
+      },
+      "note": "111 organisations employing 173,982 people. 5.5 days in 2022. By law these workers could take ten paid sick days a year; the island gives five."
+    }
+  ]
+}

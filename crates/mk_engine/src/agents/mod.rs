@@ -401,6 +401,9 @@ pub struct AgentWorldObservation {
     /// `ActionKind::Work` can only be chosen above 0.
     #[serde(default)]
     pub wage_need: f64,
+    /// Whether they are due at work now: on shift, and going.
+    #[serde(default)]
+    pub on_duty: bool,
     /// The cell (row, col) they work at, while they are somewhere else.
     #[serde(default)]
     pub way_to_work: Option<(i32, i32)>,
@@ -436,6 +439,7 @@ impl Default for AgentWorldObservation {
             daylight_factor: 1.0,
             indoors: false,
             wage_need: 0.0,
+            on_duty: false,
             way_to_work: None,
             meals_are_counted: false,
             at_a_meal: false,

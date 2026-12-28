@@ -70,6 +70,8 @@ pub enum IslandCommand {
     /// The owner approves the founders offering an administrator's job at a
     /// business they own to the townspeople without one.
     HireAdministrator { enterprise: String },
+    /// The same for a manager, who then sees to its staff in Gem-D's place.
+    HireManager { enterprise: String },
     /// Execute a canonical adult courtship, consent, or intimacy command (Hybrid Gate 5).
     SocialLifecycle(super::social_lifecycle::SocialLifecycleCommand),
     /// Execute a social lifecycle command for an autonomous native inhabitant.
@@ -171,6 +173,10 @@ pub enum Applied {
     GatewayReconciled(super::society::ReconciliationReport),
     PaydayCalled {
         businesses: usize,
+    },
+    ManagerHired {
+        enterprise: String,
+        person: String,
     },
     AdministratorHired {
         enterprise: String,

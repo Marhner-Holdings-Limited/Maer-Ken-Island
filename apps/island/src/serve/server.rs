@@ -2020,6 +2020,22 @@ pub fn routes_with_config(
 
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
+    struct HireManagerRequest {
+        enterprise: String,
+    }
+
+    let post_world_manager = queue_world_command_route(
+        warp::path!("api" / "world" / "enterprises" / "manager").boxed(),
+        world.clone(),
+        auth.clone(),
+        "hire a manager",
+        |req: HireManagerRequest| IslandCommand::HireManager {
+            enterprise: req.enterprise,
+        },
+    );
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
     struct EnableCoastalFisheryRequest {
         resilience: mk_engine::regional::industry::fishery::Resilience,
         carrying_capacity_t: f64,
@@ -2290,6 +2306,7 @@ pub fn routes_with_config(
         .or(post_world_payroll)
         .or(post_world_fund)
         .or(post_world_admin)
+        .or(post_world_manager)
         .or(get_world_operator)
         .or(get_world_provenance)
         .or(get_world_human)

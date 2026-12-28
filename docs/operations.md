@@ -35,6 +35,7 @@ When binding `island serve` to a non-loopback address (such as `ISLAND_BIND=0.0.
   - `POST /api/world/fishery` — enable coastal Schaefer fishery (`EnableCoastalFishery`)
   - `POST /api/world/payroll` — call payday now (`RunEnterprisePayroll`); it comes every 14 days without it. The pay then has to be processed by the business's administration team, or its owners until it has one; `pay_waiting` and `pay_processed_by` on `/api/industry` show where that stands
   - `POST /api/world/enterprises/admin` — offer an administrator's job at a business the founders own to townspeople without one (`HireAdministrator`, `{ enterprise }`); refused if nobody free wants it
+  - `POST /api/world/enterprises/manager` — the same for a manager (`HireManager`, `{ enterprise }`), who then goes through its staff's attendance and leave in Gem-D's place; refused while it has one
   - `POST /api/world/enterprises/fund` — approve founders' money, half each, for a business they own (`FundEnterprise`, `{ enterprise, cents }`). A business that cannot cover a payday owes the rest; `wages_owed_cents` on `/api/industry` shows it
   - `POST /api/world/embodiments/admit` — admit external account (`AdmitExternalAccount`)
   - `POST /api/world/embodiments/lifecycle` — update embodiment lifecycle (`ExternalAccountLifecycle`)

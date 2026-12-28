@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::attendance::Attendance;
 use super::money::{pay_dividends, Cents, Holder, MoneyError, MoneyLedger, CENTS_PER_DOLLAR};
 use crate::validation::{ReferenceDomain, ReferenceLibrary};
 
@@ -115,6 +116,9 @@ pub struct Employee {
     pub hours_unpaid: f64,
     /// Hours of leave taken since the last pay run, paid like hours worked.
     pub leave_hours_unpaid: f64,
+    /// Hours off sick since the last pay run, paid like hours worked.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub sick_hours_unpaid: f64,
     /// Leave earned and not yet taken, in hours.
     pub leave_balance_hours: f64,
     /// Pay (and KiwiSaver) earned in past pay runs that the business could
@@ -124,6 +128,17 @@ pub struct Employee {
     /// On the administration team, which processes the business's pay.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub admin: bool,
+    /// Manages the business: sees to who turns up and who has leave.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manager: bool,
+    /// Their shifts, sick days, leave and warnings.
+    #[serde(default)]
+    pub attendance: Attendance,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
+fn is_zero(hours: &f64) -> bool {
+    *hours == 0.0
 }
 
 impl Employee {
@@ -131,6 +146,7 @@ impl Employee {
     pub fn is_owed(&self) -> bool {
         self.hours_unpaid > 0.0
             || self.leave_hours_unpaid > 0.0
+            || self.sick_hours_unpaid > 0.0
             || self.wages_owed > 0
             || self.kiwisaver_owed > 0
     }
@@ -144,6 +160,9 @@ pub struct Payslip {
     pub period_end_s: u64,
     pub hours_worked: f64,
     pub leave_hours_taken: f64,
+    /// Paid hours off sick.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub sick_hours: f64,
     pub hourly_cents: Cents,
     /// This period's gross pay, leave included.
     pub gross: Cents,
@@ -262,10 +281,13 @@ impl Enterprise {
             hourly_cents,
             hours_unpaid: 0.0,
             leave_hours_unpaid: 0.0,
+            sick_hours_unpaid: 0.0,
             leave_balance_hours: 0.0,
             wages_owed: 0,
             kiwisaver_owed: 0,
             admin: false,
+            manager: false,
+            attendance: Attendance::default(),
         });
         Ok(())
     }
@@ -279,6 +301,18 @@ impl Enterprise {
     ) -> Result<(), EnterpriseError> {
         self.hire(pay, person, hourly_cents)?;
         self.employee_mut(person)?.admin = true;
+        Ok(())
+    }
+
+    /// Take `person` on to manage the business.
+    pub fn hire_manager(
+        &mut self,
+        pay: &PayReference,
+        person: &str,
+        hourly_cents: Cents,
+    ) -> Result<(), EnterpriseError> {
+        self.hire(pay, person, hourly_cents)?;
+        self.employee_mut(person)?.manager = true;
         Ok(())
     }
 
@@ -379,7 +413,8 @@ impl Enterprise {
         let business = self.holder();
         let mut slips = Vec::new();
         for employee in &mut self.staff {
-            let paid_hours = employee.hours_unpaid + employee.leave_hours_unpaid;
+            let paid_hours =
+                employee.hours_unpaid + employee.leave_hours_unpaid + employee.sick_hours_unpaid;
             let gross = (paid_hours * employee.hourly_cents as f64).round() as Cents;
             let kiwisaver = (gross as f64 * pay.kiwisaver_employer_rate).round() as Cents;
             let wages_due = employee.wages_owed + gross;
@@ -417,6 +452,7 @@ impl Enterprise {
                 period_end_s: at_s,
                 hours_worked: employee.hours_unpaid,
                 leave_hours_taken: employee.leave_hours_unpaid,
+                sick_hours: employee.sick_hours_unpaid,
                 hourly_cents: employee.hourly_cents,
                 gross,
                 kiwisaver_employer: kiwisaver,
@@ -428,6 +464,7 @@ impl Enterprise {
             };
             employee.hours_unpaid = 0.0;
             employee.leave_hours_unpaid = 0.0;
+            employee.sick_hours_unpaid = 0.0;
             slips.push(slip);
         }
         self.payslips.extend(slips.iter().cloned());

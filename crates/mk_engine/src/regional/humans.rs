@@ -158,6 +158,8 @@ impl CountedFood<'_> {
 pub struct OpenJob {
     /// How far the wage answers their want of money, 0 to 1.
     pub wage_need: f64,
+    /// Whether they are due at it now.
+    pub on_duty: bool,
     /// Where the work is (medium row, col).
     pub workplace: (usize, usize),
 }
@@ -453,6 +455,7 @@ pub fn observe(
         indoors: house_room.is_some(),
     });
     observation.wage_need = job.map_or(0.0, |j| j.wage_need);
+    observation.on_duty = job.is_some_and(|j| j.on_duty);
     observation.way_to_work = job
         .map(|j| j.workplace)
         .filter(|w| *w != (r, c))

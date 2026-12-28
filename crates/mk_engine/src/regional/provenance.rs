@@ -234,6 +234,10 @@ fn apply_result(record: &mut CausalProvenanceEntry, result: &super::commands::Ap
             record.inhabitant_id = Some(person.clone());
             format!("'{enterprise}' hired {person} as an administrator")
         }
+        Applied::ManagerHired { enterprise, person } => {
+            record.inhabitant_id = Some(person.clone());
+            format!("'{enterprise}' hired {person} as a manager")
+        }
         Applied::EnterpriseFunded { enterprise, cents } => {
             format!("founders put {cents} cents into '{enterprise}'")
         }
@@ -763,6 +767,15 @@ fn build_provenance_entry(
             command_id: None,
             command_kind: "HireAdministrator".to_string(),
             outcome: format!("founders offered an administrator's job at '{enterprise}'"),
+        },
+        IslandCommand::HireManager { enterprise } => CausalProvenanceEntry {
+            tick,
+            sequence,
+            account_id: None,
+            inhabitant_id: None,
+            command_id: None,
+            command_kind: "HireManager".to_string(),
+            outcome: format!("founders offered a manager's job at '{enterprise}'"),
         },
         IslandCommand::FundEnterprise { enterprise, cents } => CausalProvenanceEntry {
             tick,

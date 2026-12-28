@@ -28,6 +28,7 @@ use mk_island::{
 };
 
 use super::ecology::{RegionalEcologyError, RegionalEcologyState};
+use super::economy::attendance::{Began, SHIFT_H};
 use super::economy::enterprise::{Enterprise, PayReference};
 use super::economy::island::{IslandEconomy, IslandEconomyError, PETROLEUM};
 use super::economy::market::Tariffs;
@@ -103,6 +104,8 @@ const WATER_RADIUS_CELLS: usize = 2;
 const HOME_RANGE_CELLS: usize = 3;
 /// The random stream for which way someone goes to look for food ("LOOK").
 const LOOKING_EPOCH: u32 = 0x4C4F_4F4B;
+/// Randomness of who is ill, or stays away, for a shift.
+const ATTENDANCE_EPOCH: u32 = 0x5348_4946;
 /// Hunger at which someone gathering eats of what they have picked, and
 /// someone at home stops waiting for whoever is out: a third of their
 /// glycogen is gone, about eight hours of an ordinary day. A choice, not a
@@ -4489,8 +4492,179 @@ impl IslandLife {
         self.open_stall()
     }
 
-    /// Who has a job in the town they could go and work at now: grown, not
-    /// already busy with something else, and with hours of the fortnight left.
+    /// Everybody's roster at every business: shifts end and begin, and paid
+    /// days off go on the books. External agents turn up by their own word.
+    fn attendance_step(&mut self) -> Result<(), IslandLifeError> {
+        let now_s = self.sim_time_s;
+        let staff: Vec<(usize, usize)> = self.money.as_ref().map_or_else(Vec::new, |m| {
+            m.enterprises
+                .iter()
+                .enumerate()
+                .flat_map(|(e, business)| (0..business.staff.len()).map(move |s| (e, s)))
+                .collect()
+        });
+        for (e, s) in staff {
+            let id = &self.money.as_ref().expect("has staff").enterprises[e].staff[s].person;
+            let Some(human) = self.humans.registry.get_human(id).filter(|h| {
+                matches!(h.profile.status, mk_core::human::HumanStatus::Alive)
+                    && matches!(
+                        self.embodiments.cognition_provider(h.agent_id()),
+                        super::embodiment::CognitionProvider::Native
+                    )
+            }) else {
+                continue;
+            };
+            let asleep = human.circadian.asleep;
+            let conscientiousness = crate::humans::character::CONSCIENTIOUSNESS
+                .deviations(human.profile.temperament_matrix.conscientiousness as f64);
+            let human_id = human.profile.human_id.0 as u32;
+            let (rng, tick) = (&self.rng, self.tick);
+            // One draw for their health and one for their will, at each job.
+            let draw = |which: u32| {
+                rng.gen_f64_01(mk_core::rng::RngKey::new(
+                    mk_core::rng::SubsystemId::Humans,
+                    human_id,
+                    ATTENDANCE_EPOCH + 2 * e as u32 + which,
+                    tick,
+                ))
+            };
+            let tended = self.garden_is_tended(id);
+            let business = &mut self.money.as_mut().expect("has staff").enterprises[e];
+            let farm = business.name == town::ESTATE_FARM;
+            let worker = &mut business.staff[s];
+            if let Some(shift) = worker.attendance.shift.as_mut() {
+                shift.nothing_to_do |= farm && tended;
+            }
+            let began = worker.attendance.step(
+                now_s,
+                asleep,
+                conscientiousness,
+                worker.leave_balance_hours,
+                || [draw(0), draw(1)],
+            );
+            let person = worker.person.clone();
+            match began {
+                Began::Nothing => {}
+                Began::PaidSickDay => worker.sick_hours_unpaid += SHIFT_H,
+                Began::LeaveDay => business
+                    .take_leave(&person, SHIFT_H)
+                    .map_err(|e| IslandLifeError::Economy(e.into()))?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Who sees to attendance at `name`: its living managers, or while it has
+    /// none its owners, Gem-D first (owner, 2026-12-28). A manager's own is
+    /// always the owners' to see to.
+    pub fn attendance_reviewers(&self, name: &str, of_a_manager: bool) -> Vec<String> {
+        let managers = self.able_staff(name, |s| s.manager);
+        if managers.is_empty() || of_a_manager {
+            self.able_owners(name)
+        } else {
+            managers
+        }
+    }
+
+    /// Whether anything at `name` waits for `id` to see to it.
+    pub(super) fn attendance_waits_for(&self, name: &str, id: &str) -> bool {
+        let Some(business) = self.money.as_ref().and_then(|m| m.enterprise(name)) else {
+            return false;
+        };
+        business.staff.iter().any(|s| {
+            s.attendance.needs_a_look()
+                && self
+                    .attendance_reviewers(name, s.manager)
+                    .iter()
+                    .any(|r| r == id)
+        })
+    }
+
+    /// Where somebody missed a shift or has asked for leave, whoever manages
+    /// the business sits down to it, on the same terms as the pay
+    /// (`take_up_payroll`).
+    fn take_up_attendance(&mut self) -> Result<(), IslandLifeError> {
+        let waiting: Vec<(String, bool)> = self.money.as_ref().map_or_else(Vec::new, |m| {
+            m.enterprises
+                .iter()
+                .filter(|e| !self.actions.attendance_in_hand(&e.name))
+                .filter_map(|e| {
+                    let staff = e.staff.iter().find(|s| s.attendance.needs_a_look())?;
+                    Some((e.name.clone(), staff.manager))
+                })
+                .collect()
+        });
+        for (enterprise, of_a_manager) in waiting {
+            let taker = self
+                .attendance_reviewers(&enterprise, of_a_manager)
+                .into_iter()
+                .next()
+                .filter(|id| self.is_free_for_a_duty(id));
+            if let Some(inhabitant_id) = taker {
+                self.submit_native_timed_action(super::actions::NativeTimedActionCommand {
+                    inhabitant_id,
+                    request: super::actions::TimedActionRequest::ReviewAttendance { enterprise },
+                })
+                .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `reviewer` has been through `name`'s attendance: warnings for shifts
+    /// missed without a word, and answers to requests for leave. Returns how
+    /// many warnings they gave.
+    pub(super) fn review_attendance(
+        &mut self,
+        name: &str,
+        reviewer: &str,
+        worked_s: f64,
+    ) -> Result<usize, IslandLifeError> {
+        let pay = PayReference::from_reference(self.labour.library()).map_err(|e| {
+            IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
+        })?;
+        let theirs = [false, true].map(|of_a_manager| {
+            self.attendance_reviewers(name, of_a_manager)
+                .iter()
+                .any(|r| r == reviewer)
+        });
+        let now_s = self.sim_time_s;
+        let Some(business) = self
+            .money
+            .as_mut()
+            .and_then(|m| m.enterprises.iter_mut().find(|e| e.name == name))
+        else {
+            return Ok(0);
+        };
+        let mut warned = Vec::new();
+        for i in 0..business.staff.len() {
+            if !theirs[usize::from(business.staff[i].manager)] {
+                continue;
+            }
+            // Two away at once would leave nobody to do the work.
+            let another_away = business.staff.iter().enumerate().any(|(j, other)| {
+                j != i && other.attendance.leave.as_ref().is_some_and(|l| l.approved)
+            });
+            let worker = &mut business.staff[i];
+            let given = worker.attendance.go_through(now_s, reviewer, another_away);
+            if given > 0 {
+                warned.push((worker.person.clone(), given));
+            }
+        }
+        if business.staff.iter().any(|s| s.person == reviewer) {
+            business
+                .record_hours(&pay, reviewer, worked_s / 3_600.0)
+                .map_err(|e| IslandLifeError::Economy(e.into()))?;
+        }
+        for (id, _) in &warned {
+            self.feels(id, Feeling::Sadness, PAY_ARRIVES_OR_DOES_NOT);
+        }
+        Ok(warned.iter().map(|(_, given)| given).sum())
+    }
+
+    /// Who has a job in the town that they are due at now, or are on shift
+    /// for: grown, not already busy with something else, and with hours of
+    /// the fortnight left.
     fn open_jobs(&self) -> BTreeMap<String, super::humans::OpenJob> {
         let (Some(money), Some(workplace)) = (self.money.as_ref(), self.town_cell) else {
             return BTreeMap::new();
@@ -4499,7 +4673,12 @@ impl IslandLife {
         for staff in money.enterprises.iter().flat_map(|e| &e.staff) {
             let id = &staff.person;
             // There is only so much to do in a garden.
-            if staff.hours_unpaid >= super::society::FORTNIGHT_HOURS
+            if !staff
+                .attendance
+                .shift
+                .as_ref()
+                .is_some_and(|s| s.is_on(self.sim_time_s))
+                || staff.hours_unpaid >= super::society::FORTNIGHT_HOURS
                 || self.garden_is_tended(id)
                 || !self.townsfolk.contains(id)
                 || self.is_on_an_errand(id)
@@ -4518,6 +4697,7 @@ impl IslandLife {
                 id.clone(),
                 super::humans::OpenJob {
                     wage_need: fortnight_cents / (fortnight_cents + savings),
+                    on_duty: true,
                     workplace,
                 },
             );
@@ -4538,8 +4718,8 @@ impl IslandLife {
     /// who is alive, awake, in the town and whose own choice right now is
     /// to work (upstream's autonomy chose a working action, not rest, food,
     /// water, shelter or company) works `dt_s` at their job, on the books
-    /// for the next pay run. Nobody is rostered: an hour counts only when
-    /// the person chose to spend it working. Being at work without working
+    /// for the next pay run. An hour counts only when the person is on shift
+    /// (`attendance_step`) and chose to spend it working. Being at work without working
     /// earns nothing (owner, 2026-12-24), nor does a minute already spent out
     /// for food or water.
     fn town_work(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
@@ -4578,7 +4758,7 @@ impl IslandLife {
             .collect();
         for id in at_work {
             for enterprise in &mut money.enterprises {
-                if enterprise.staff.iter().any(|s| s.person == id) {
+                if let Some(worker) = enterprise.staff.iter().position(|s| s.person == id) {
                     let mut hours = dt_s / 3_600.0;
                     if let (town::ESTATE_FARM, Some(stall), Some(models)) = (
                         enterprise.name.as_str(),
@@ -4588,6 +4768,9 @@ impl IslandLife {
                         // Paid for the garden's work, not for standing in it.
                         hours = hours.min(stall.garden.hours_due(&models.garden));
                         stall.garden.record_work(hours);
+                    }
+                    if let Some(shift) = enterprise.staff[worker].attendance.shift.as_mut() {
+                        shift.worked_s += hours * 3_600.0;
                     }
                     enterprise.record_hours(&pay, &id, hours).map_err(|e| {
                         IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
@@ -4607,6 +4790,7 @@ impl IslandLife {
             economy.call_scheduled_paydays(now_s);
         }
         self.take_up_payroll()?;
+        self.take_up_attendance()?;
         if let Some(economy) = self.money.as_mut() {
             economy.advance(now_s).map_err(IslandLifeError::Economy)?;
         }
@@ -4616,32 +4800,69 @@ impl IslandLife {
     /// Who may process `name`'s pay: its living administration team, or its
     /// living owners while it has none.
     pub fn payroll_processors(&self, name: &str) -> Vec<String> {
-        let Some(enterprise) = self.money.as_ref().and_then(|m| m.enterprise(name)) else {
-            return Vec::new();
-        };
-        let able = |id: &str| {
-            self.humans.registry.get_human(id).is_some_and(|h| {
-                matches!(h.profile.status, mk_core::human::HumanStatus::Alive)
-                    && h.development.age_years >= super::embodiment::MINIMUM_ADULT_CONSENT_AGE_YEARS
-            })
-        };
-        let admins: Vec<String> = enterprise
-            .staff
-            .iter()
-            .filter(|s| s.admin && able(&s.person))
-            .map(|s| s.person.clone())
-            .collect();
-        if !admins.is_empty() {
-            return admins;
+        let admins = self.able_staff(name, |s| s.admin);
+        if admins.is_empty() {
+            self.able_owners(name)
+        } else {
+            admins
         }
-        enterprise
-            .shareholders
-            .iter()
-            .filter_map(|(holder, _)| match holder {
-                super::economy::money::Holder::Person(id) if able(id) => Some(id.clone()),
-                _ => None,
+    }
+
+    /// Living adult staff of `name` whom `picked` picks.
+    fn able_staff(
+        &self,
+        name: &str,
+        picked: impl Fn(&super::economy::enterprise::Employee) -> bool,
+    ) -> Vec<String> {
+        self.money
+            .as_ref()
+            .and_then(|m| m.enterprise(name))
+            .map_or_else(Vec::new, |e| {
+                e.staff
+                    .iter()
+                    .filter(|s| picked(s) && self.is_a_living_adult(&s.person))
+                    .map(|s| s.person.clone())
+                    .collect()
             })
-            .collect()
+    }
+
+    /// Living adult owners of `name`.
+    fn able_owners(&self, name: &str) -> Vec<String> {
+        self.money
+            .as_ref()
+            .and_then(|m| m.enterprise(name))
+            .map_or_else(Vec::new, |e| {
+                e.shareholders
+                    .iter()
+                    .filter_map(|(holder, _)| match holder {
+                        super::economy::money::Holder::Person(id) if self.is_a_living_adult(id) => {
+                            Some(id.clone())
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            })
+    }
+
+    fn is_a_living_adult(&self, id: &str) -> bool {
+        self.humans.registry.get_human(id).is_some_and(|h| {
+            matches!(h.profile.status, mk_core::human::HumanStatus::Alive)
+                && h.development.age_years >= super::embodiment::MINIMUM_ADULT_CONSENT_AGE_YEARS
+        })
+    }
+
+    /// Whether `id` acts for themselves, is awake and is at nothing that a
+    /// duty may not interrupt.
+    fn is_free_for_a_duty(&self, id: &str) -> bool {
+        matches!(
+            self.embodiments.cognition_provider(id),
+            super::embodiment::CognitionProvider::Native
+        ) && !self.is_on_an_errand(id)
+            && self
+                .humans
+                .registry
+                .get_human(id)
+                .is_some_and(|h| !h.circadian.asleep && !answers_the_body(h.economy_action.kind))
     }
 
     /// Where pay is waiting, the first of those who may process it, is awake
@@ -4658,15 +4879,10 @@ impl IslandLife {
                 .collect()
         });
         for enterprise in waiting {
-            let taker = self.payroll_processors(&enterprise).into_iter().find(|id| {
-                matches!(
-                    self.embodiments.cognition_provider(id),
-                    super::embodiment::CognitionProvider::Native
-                ) && !self.is_on_an_errand(id)
-                    && self.humans.registry.get_human(id).is_some_and(|h| {
-                        !h.circadian.asleep && !answers_the_body(h.economy_action.kind)
-                    })
-            });
+            let taker = self
+                .payroll_processors(&enterprise)
+                .into_iter()
+                .find(|id| self.is_free_for_a_duty(id));
             if let Some(inhabitant_id) = taker {
                 self.submit_native_timed_action(super::actions::NativeTimedActionCommand {
                     inhabitant_id,
@@ -5858,6 +6074,7 @@ impl IslandLife {
             {
                 let energy = self.energy.clone();
                 at_tasks = self.at_tasks();
+                self.attendance_step()?;
                 let jobs = self.open_jobs();
                 let at_a_meal: BTreeSet<String> = self
                     .foraging

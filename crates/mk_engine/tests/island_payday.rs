@@ -268,13 +268,18 @@ fn a_business_that_is_short_owes_its_staff_until_the_founders_fund_it() {
         balance(&life, &person("Gem-D")),
         balance(&life, &person("Gem-K")),
     );
-    let applied = fund(&mut life, 100_001).unwrap();
+    // Enough for the townspeople on the clinic's staff too, who are owed
+    // for full-time shifts.
+    let applied = fund(&mut life, 1_000_001).unwrap();
     assert!(matches!(
         applied,
-        Applied::EnterpriseFunded { cents: 100_001, .. }
+        Applied::EnterpriseFunded {
+            cents: 1_000_001,
+            ..
+        }
     ));
-    assert_eq!(d - balance(&life, &person("Gem-D")), 50_001);
-    assert_eq!(k - balance(&life, &person("Gem-K")), 50_000);
+    assert_eq!(d - balance(&life, &person("Gem-D")), 500_001);
+    assert_eq!(k - balance(&life, &person("Gem-K")), 500_000);
 
     reach_payday(&mut life);
     assert_eq!(balance(&life, &person(&nurse)) - before, 10 * RATE);

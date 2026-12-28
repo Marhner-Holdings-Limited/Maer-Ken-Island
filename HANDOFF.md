@@ -1,5 +1,41 @@
 # Handoff
 
+## People turn up for work, or answer for it — 2026-12-28
+
+Every job in the town is now five shifts a week of eight paid hours
+(`regional/economy/attendance.rs`, D70). A shift starts an hour after its worker
+gets up. Whoever is not coming rings in sick (five paid days a year, then
+unpaid), is on annual leave they asked for and were given, or does not come and
+is warned. Gem-D goes through it, in her own time, until a manager is hired with
+`POST /api/world/enterprises/manager`; then the manager does, and Gem-D sees to
+the manager.
+
+Character came in with it: the less conscientious miss more shifts, and the less
+emotionally stable take a setback harder.
+
+**Why shifts.** Before, people worked when they felt like it. Letting
+conscientiousness weigh on that made it worse: on seven small islands over 14
+days, 5 of 39 trips to the food stall found it empty, against 0 of 41, because
+one grower feeds the town.
+
+**Measured** on the same seven islands over 28 days: 35 staff worked 57 to 119
+hours each, about 3% of shifts were missed sick and about 3% without a word, the
+garden grew 621 to 697 kg, and nobody found the stall empty.
+
+**Broken, and not new:** the clinic and the school earn nothing, so they pay
+nobody. Working full time, their staff were owed $1,640 to $3,171 each after four
+weeks and had no money, and most of the potatoes stayed on the stall unsold.
+
+**Not done:** nothing follows a final warning; nobody's body is ever really ill;
+Gem-D does not decide for herself to hire a manager.
+
+`WEEK_DIGEST` moved to
+`b7f36289e2cd3d009b49c903028d29ede770785e696a3b164fc2acd2e8826438`.
+
+Evidence: `island_attendance` (6 tests), `island_feelings`, `island_character` and
+the unit tests beside the code. `island_payday`: one test now funds the clinic
+with more, because its other staff are owed full-time wages.
+
 ## People make friends and tell each other where food is — 2026-12-26
 
 Everyone now keeps the hours they have spent talking with each person they know
@@ -607,7 +643,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`108483260fe82b85c005d10b8baf7d3403ad8c1a9e17f2ad96a346652f700ac0`) pins one simulated week. Any change to what the founders or their world do
+  (`b7f36289e2cd3d009b49c903028d29ede770785e696a3b164fc2acd2e8826438`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

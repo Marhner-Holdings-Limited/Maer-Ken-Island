@@ -9,7 +9,7 @@ use mk_core::canon::CanonLocked;
 use mk_core::human::{BiologicalSex, HumanId, HumanSchema};
 use mk_core::rng::RngRegistry;
 use mk_engine::humans::autonomy::mood_odds;
-use mk_engine::humans::character::{Spread, CONSCIENTIOUSNESS, EMOTIONAL_STABILITY};
+use mk_engine::humans::character::{Spread, EMOTIONAL_STABILITY};
 use mk_engine::humans::emotion::{Feeling, JOY_LASTS_H, SADNESS_LASTS_H};
 use mk_engine::humans::lifecycle::conceive_embryo;
 use mk_engine::humans::reproduction::{Pregnancy, GESTATION_YEARS};
@@ -104,7 +104,6 @@ fn choices(mood: f64, hunger: f64, ticks: u64) -> BTreeMap<String, u64> {
     let mut counts = BTreeMap::new();
     for tick in 0..ticks {
         let action = human.autonomous_mind.clone().choose_in_mood(
-            CONSCIENTIOUSNESS.usual,
             mood,
             &human.needs,
             &observation,

@@ -1372,6 +1372,7 @@ mod tests {
             period_end_s: 1_209_600,
             hours_worked: 80.0,
             leave_hours_taken: 0.0,
+            sick_hours: 0.0,
             hourly_cents: 2_850,
             gross: 228_000,
             kiwisaver_employer: 7_980,

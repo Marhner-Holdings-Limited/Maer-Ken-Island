@@ -10,6 +10,7 @@
 - **Release, Slow, Render, Benchmark & Audit Verification (2026-12-03, `48c1798` + `WEEK_DIGEST` re-pin):**
   - `--release` `slow_a_year_of_island_weather_matches_the_reference_packs`: **1/1 passed** (`62.78s`).
   - `--release` `slow_a_week_on_the_island_matches_the_reference_packs`: **1/1 passed** (`92.70s`), owner-approved re-pin to `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5` (`28,563` audits, `0` shortfalls, `108` economy events, `200,000` trees, `471 g C/m²/yr`).
+  - Re-pinned 2026-12-28 to `b7f36289e2cd3d009b49c903028d29ede770785e696a3b164fc2acd2e8826438`: the town's staff work shifts, with sick leave, annual leave and warnings, and setbacks weigh more on the less emotionally stable. Every other check of the week passed first.
   - Re-pinned 2026-12-26 to `108483260fe82b85c005d10b8baf7d3403ad8c1a9e17f2ad96a346652f700ac0`: each founder now keeps how long they have spent talking with the other, and they tell each other where food and water are.
   - Re-pinned 2026-12-26 to `028ae548c8ce9719f7a5fbb4bb56c6b95237f74efe2fed0a015305a61dc9d04b`: people carry the joy and sadness events stir up; the week's figures are unchanged.
   - Re-pinned 2026-12-26 to `ac2f97a2e6e72a75f99e603c5b59c7795c056602fb7b609be83b84669c35e05f`: people gather food only from places they know, and choose the quickest.
@@ -535,6 +536,7 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
 - **D39** closes here: the hydro plant's wear, overhaul and failure need **cited overhaul
   intervals**, and maintenance labour restores it; flood closure of the intake needs a **cited
   flow threshold**.
+- **Done 2026-12-28:** shifts, sick leave, annual leave and warnings, seen to by Gem-D or a hired manager (`regional/economy/attendance.rs`, D70). Left: what follows a final warning, illness itself, Gem-D hiring a manager without being told to, and an income for the clinic and the school, which cannot pay full-time staff.
 - **Tests:** `tests/industry_jobs.rs` and `cargo test -p mk_engine --lib -- humans::`.
 
 ### 4e. Task 7: money, enterprises, payroll

@@ -890,6 +890,14 @@ impl IslandLife {
                 self.record_command(sequence, command);
                 Ok(Applied::AdministratorHired { enterprise, person })
             }
+            IslandCommand::HireManager { enterprise } => {
+                let enterprise = enterprise.clone();
+                let person = self
+                    .hire_manager(&enterprise)
+                    .map_err(CommandError::Society)?;
+                self.record_command(sequence, command);
+                Ok(Applied::ManagerHired { enterprise, person })
+            }
             IslandCommand::FundEnterprise { enterprise, cents } => {
                 let (enterprise, cents) = (enterprise.clone(), *cents);
                 self.fund_enterprise(&enterprise, cents)

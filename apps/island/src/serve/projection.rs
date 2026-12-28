@@ -332,6 +332,9 @@ fn describe(command: &mk_engine::regional::commands::IslandCommand) -> String {
         IslandCommand::HireAdministrator { enterprise } => {
             format!("offered an administrator's job at {enterprise}")
         }
+        IslandCommand::HireManager { enterprise } => {
+            format!("offered a manager's job at {enterprise}")
+        }
         IslandCommand::FundEnterprise { enterprise, cents } => {
             format!("founders put {cents} cents into {enterprise}")
         }
