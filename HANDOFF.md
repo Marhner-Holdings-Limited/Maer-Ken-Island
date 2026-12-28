@@ -35,6 +35,10 @@ while the founders held $527,000 each. The owner decided three things:
   business with no grown owner has its pay processed by its own staff (D81). Use
   `IslandEconomy::owners`, not `FOUNDERS`, for whoever pays or is paid as owner.
 
+`WEEK_DIGEST` moved to `716c4a01a234b684f24a5ff4695efa0c4b1c7d309ccc3c3aa60514e70d06dec7` with the emotions, drinking with meals and these three
+changes. The release week passed every other check first: 62,390 audits, no food or water
+shortfalls, the founders asleep at home 103 of 104 sleeping hours.
+
 ## The town has homes, bills and things to buy — 2026-12-28
 
 - **Homes and power** (`regional/housing.rs`, D70): each founding household rents a home on
@@ -687,7 +691,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`50cf75b6fb9dd80aef5937756e1fbfb941d96749aa97711954e4a6abf81ba770`) pins one simulated week. Any change to what the founders or their world do
+  (`716c4a01a234b684f24a5ff4695efa0c4b1c7d309ccc3c3aa60514e70d06dec7`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

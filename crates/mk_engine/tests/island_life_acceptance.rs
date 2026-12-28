@@ -260,7 +260,14 @@ const DAY: u64 = 86_400;
 /// water shortfalls, Gem-D body carbon 12.9/13.0 kg, 89 minutes a day eating,
 /// asleep at home 52/52 h; Gem-K 10.4/10.4 kg, 74 minutes, 53/54 h; glycogen
 /// never below 0.30 for either; NPP 471 g C/m2/yr.
-const WEEK_DIGEST: &str = "50cf75b6fb9dd80aef5937756e1fbfb941d96749aa97711954e4a6abf81ba770";
+///
+/// Re-pinned on 2026-12-28 when people came to feel what happens to them and
+/// to drink with their meals (D78 to D82). The rest of the test passed first,
+/// in CI: 62,390 ledger audits (167 hourly water audits), 0 food and water
+/// shortfalls, Gem-D body carbon 13.0/13.0 kg, 75 minutes a day eating, asleep
+/// at home 51/51 h; Gem-K 10.4/10.4 kg, 76 minutes, 52/53 h; glycogen never
+/// below 0.33 for either; NPP 471 g C/m2/yr.
+const WEEK_DIGEST: &str = "716c4a01a234b684f24a5ff4695efa0c4b1c7d309ccc3c3aa60514e70d06dec7";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
