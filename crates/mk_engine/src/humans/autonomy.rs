@@ -647,16 +647,12 @@ fn drive_for(
         ActionKind::Idle => 0.05,
         // Driven by this human's own real-time malice/vengeance (dark_triad.rs
         // couples both to hate/anger/resentment/humiliation, gated by
-        // remorse deficit), and requires someone nearby to act on. Currently
-        // rare in practice because most of the emotions that feed
-        // active_malice/vengeance_drive have no real driver of their own
-        // yet — see `docs/plans` human-consciousness audit's "23 undriven
-        // emotions" finding. This is intentional: Harm should stay rare
-        // until that gap closes, not be artificially boosted here to
-        // compensate.
+        // remorse deficit), and requires someone nearby to act on. Nothing
+        // bars it and nothing pushes it: it comes of what people have been
+        // through (`super::feelings`) and who they are.
         ActionKind::Harm => {
             observation.social_density
-                * (dark_triad.active_malice * 0.6 + dark_triad.vengeance_drive * 0.4)
+                * (dark_triad.active_malice * 0.6 + dark_triad.revenge_in_reach() * 0.4)
         }
         // Requires a real Computer Room at this human's position
         // (`observation.computer_access`), driven by the same willed
@@ -683,6 +679,7 @@ fn drive_for(
         // the last act still satisfies, which wears off over days. Without
         // it a willing couple chose intimacy more than half of every waking
         // minute, where real couples manage about once a week.
+        ActionKind::Intimacy if reproduction.nobody_wanted_about => 0.0,
         ActionKind::Intimacy => {
             (reproduction.libido * 0.5
                 + reproduction.arousal * 0.3
@@ -743,7 +740,7 @@ fn intensity_for(
         ActionKind::SeekFood | ActionKind::Gather => needs.hunger,
         ActionKind::SeekWater => needs.thirst,
         ActionKind::Rest | ActionKind::SeekShelter => needs.fatigue,
-        ActionKind::Harm => dark_triad.active_malice,
+        ActionKind::Harm => dark_triad.active_malice.max(dark_triad.revenge_in_reach()),
         ActionKind::Intimacy => reproduction.libido,
         _ => 0.5,
     };
@@ -1038,6 +1035,7 @@ mod tests {
         let ordinary = DarkTriadSnapshot::from_profile(&profile);
         let mut violent = ordinary.clone();
         (violent.active_malice, violent.vengeance_drive) = (1.0, 1.0);
+        violent.offender_in_reach = true;
         let attacks = |dark_triad: &DarkTriadSnapshot| {
             (0..200u64)
                 .filter(|tick| {

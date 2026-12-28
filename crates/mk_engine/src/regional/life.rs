@@ -58,7 +58,7 @@ use super::skills::{LearningRates, Skills, Task};
 use super::timber::{self, HaulJob, HaulTask};
 use super::town;
 use super::wood_burner::{WoodBurner, WoodBurnerSpec};
-use crate::humans::emotion::{Feeling, FOOD_IS_FOUND_OR_GONE, PAY_ARRIVES_OR_DOES_NOT};
+use crate::humans::feelings;
 use crate::humans::lifecycle::WALKING_MET;
 
 /// What a finished job teaches the one who did it: it went as planned.
@@ -627,6 +627,9 @@ pub struct IslandLife {
     /// Who is out gathering their next meal (realism programme R3).
     pub foraging: BTreeMap<String, ForageTrip>,
     pub at_table: BTreeSet<String>,
+    /// Who has eaten this step and has yet to drink with it: empty between
+    /// steps, so it is not saved.
+    ate: BTreeSet<String>,
     /// Where each person knows of food and water (realism programme R6).
     pub known_places: super::place_memory::PlaceMemory,
     /// The oil fields and the refinery, run as one plant (Phase 4b Task 4,
@@ -998,6 +1001,7 @@ impl IslandLife {
             wood_burner: None,
             foraging: BTreeMap::new(),
             at_table: BTreeSet::new(),
+            ate: BTreeSet::new(),
             known_places: Default::default(),
             industry: None,
             town_cell: None,
@@ -1369,6 +1373,7 @@ impl IslandLife {
             wood_burner: snapshot.wood_burner,
             foraging: snapshot.foraging,
             at_table: snapshot.at_table,
+            ate: BTreeSet::new(),
             known_places: snapshot.known_places,
             industry: snapshot.industry,
             town_cell: snapshot.town_cell,
@@ -2883,7 +2888,6 @@ impl IslandLife {
         if eaters.is_empty() && drinkers.is_empty() {
             return Ok(());
         }
-        let area = self.domain.cell_area_m2(DomainLevel::Medium);
         let (rows, cols) = (
             self.domain.rows(DomainLevel::Medium),
             self.domain.cols(DomainLevel::Medium),
@@ -3050,20 +3054,62 @@ impl IslandLife {
                 }
             }
         }
+        self.drink(&drinkers, false, dt_s)
+    }
+
+    /// Whoever has eaten since this last ran drinks with their meal, if
+    /// there is water where they eat: when and how much people drink is
+    /// mostly decided by eating (de Castro 1988, Physiol Behav 43:705-714).
+    fn drink_with_meals(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
+        let dining: Vec<(String, f64)> = std::mem::take(&mut self.ate)
+            .into_iter()
+            .filter(|id| {
+                self.humans.registry.get_human(id).is_some_and(|h| {
+                    matches!(h.profile.status, mk_core::human::HumanStatus::Alive)
+                        && !crate::humans::lifecycle::is_drinking(h.economy_action.kind)
+                })
+            })
+            .filter_map(|id| {
+                let owed = self.lost_since_drink.get(&id).copied()?;
+                (owed > 0.0).then_some((id, owed))
+            })
+            .collect();
+        self.drink(&dining, true, dt_s)
+    }
+
+    /// Everyone in `drinkers` drinks towards the water they owe, no faster
+    /// than they can swallow. Those `at_a_meal` do not leave it for water.
+    fn drink(
+        &mut self,
+        drinkers: &[(String, f64)],
+        at_a_meal: bool,
+        dt_s: f64,
+    ) -> Result<(), IslandLifeError> {
         if drinkers.is_empty() {
             return Ok(());
         }
+        let mouthful_kg = crate::humans::needs::DRINKING_ML_PER_SECOND / 1_000.0 * dt_s;
+        let area = self.domain.cell_area_m2(DomainLevel::Medium);
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
         self.audited(|life, ledger| {
             // The body's water in the ledger is what passes through it, not
             // its standing stock, so a drink is drawn, drunk and its owed
             // losses booked together: excretion to the soil, breath and
             // sweat to the air.
-            for (id, owed_kg) in &drinkers {
-                let stands = life.standing_cell(id, rows, cols);
+            for (id, all_owed_kg) in drinkers {
+                let all_owed_kg = *all_owed_kg;
+                let owed_kg = &all_owed_kg.min(mouthful_kg);
+                // Someone out gathering is where they are picking.
+                let picking = life.foraging.get(id).filter(|_| at_a_meal).map(|t| t.cell);
+                let stands = picking.unwrap_or_else(|| life.standing_cell(id, rows, cols));
+                let at_home = picking.is_none() && life.is_at_home(id, stands);
                 // At home, the tap: the tank's water is already in the
                 // stock, so drinking it moves it from the tank into the body.
                 let mut from_tank = 0.0;
-                if life.is_at_home(id, stands) && life.materials.is_registered(id) {
+                if at_home && life.materials.is_registered(id) {
                     if let Some(tank) = life.household_water.as_mut() {
                         let kg = tank.draw(*owed_kg);
                         if kg > 0.0 && life.materials.drink(id, kg).is_ok() {
@@ -3078,8 +3124,9 @@ impl IslandLife {
                                 ledger,
                             );
                             *life.water_drunk_kg.entry(id.clone()).or_insert(0.0) += kg;
+                            life.water_body(id, kg, all_owed_kg);
                             life.lost_since_drink
-                                .insert(id.clone(), (owed_kg - kg).max(0.0));
+                                .insert(id.clone(), (all_owed_kg - kg).max(0.0));
                             if kg + 1e-9 >= *owed_kg {
                                 continue;
                             }
@@ -3091,9 +3138,10 @@ impl IslandLife {
                 // (realism R1b): a trip that takes the packs' walking time and
                 // ends in a drink at the source, so nothing is drunk here.
                 let owed_kg = &(*owed_kg - from_tank);
+                let still_owed_kg = all_owed_kg - from_tank;
                 // At home the estate's own cell is not the tap: its water is
                 // still a walk from the house.
-                let mut drawn = if life.is_at_home(id, stands) {
+                let mut drawn = if at_home {
                     Err(MaterialError::DryCell)
                 } else {
                     life.materials.gather_water(
@@ -3106,7 +3154,8 @@ impl IslandLife {
                 };
                 if drawn.is_ok() {
                     life.water_trips.remove(id);
-                } else if life.water_trips.contains_key(id) {
+                } else if life.water_trips.contains_key(id) || at_a_meal {
+                    // Nobody leaves a meal to fetch water.
                     continue;
                 } else if let Some(source) = life
                     .water_source_near(stands, rows, cols, area)
@@ -3140,8 +3189,9 @@ impl IslandLife {
                                 ledger,
                             );
                             *life.water_drunk_kg.entry(id.clone()).or_insert(0.0) += kg;
+                            life.water_body(id, kg, still_owed_kg);
                             life.lost_since_drink
-                                .insert(id.clone(), (owed_kg - kg).max(0.0));
+                                .insert(id.clone(), (still_owed_kg - kg).max(0.0));
                         }
                     }
                     Err(_) => life.shortfalls.water += 1,
@@ -3160,6 +3210,7 @@ impl IslandLife {
         }
         if let Some(h) = self.humans.registry.get_human_mut(id) {
             h.needs.take_meal(eaten_kgc / owed_kgc);
+            self.ate.insert(id.to_string());
         }
     }
 
@@ -3377,8 +3428,8 @@ impl IslandLife {
     }
 
     /// `id` has drunk `drunk_kg` of the `owed_kg` of water they lost since
-    /// they last drank, somewhere other than where they stand: the ground
-    /// under them, which waters whoever drinks there, may be the open sea.
+    /// they last drank: their body gets that share back. Nothing else on the
+    /// island waters anyone who can drink for themselves.
     pub(super) fn water_body(&mut self, id: &str, drunk_kg: f64, owed_kg: f64) {
         if drunk_kg <= 0.0 || owed_kg <= 0.0 {
             return;
@@ -3819,7 +3870,7 @@ impl IslandLife {
         for (id, cell, looking) in seen {
             self.see_from(&id, cell);
             if looking && self.known_food(&id, cell).next().is_some() {
-                self.feels(&id, Feeling::Joy, FOOD_IS_FOUND_OR_GONE);
+                self.moves(&id, feelings::FOUND_FOOD);
             }
         }
         for (id, cell) in found_bare {
@@ -3918,16 +3969,25 @@ impl IslandLife {
         Ok(())
     }
 
-    /// Something that matters this much (0-1) has happened to `id`.
-    fn feels(&mut self, id: &str, feeling: Feeling, matters: f64) {
-        if let Some(h) = self
-            .humans
+    /// Something has happened to `id`, if they are alive to feel it.
+    pub(super) fn moves(&mut self, id: &str, stirs: feelings::Stirs) {
+        if let Some(h) = self.living_mut(id) {
+            h.moved_by(stirs, 1.0);
+        }
+    }
+
+    /// `by` has done `id` a wrong this bad (0-1), as `id` sees it.
+    pub(super) fn wrongs(&mut self, by: &str, id: &str, wrong: f64) {
+        if let Some(h) = self.living_mut(id) {
+            h.wronged_by(by, wrong);
+        }
+    }
+
+    fn living_mut(&mut self, id: &str) -> Option<&mut crate::humans::HumanBeing> {
+        self.humans
             .registry
             .get_human_mut(id)
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
-        {
-            h.emotion.feel(feeling, matters);
-        }
     }
 
     /// `id` has walked to `cell` for food and there is none left. They
@@ -3935,7 +3995,7 @@ impl IslandLife {
     /// with nothing; anyone else is there now, and looks again from there.
     fn find_patch_bare(&mut self, id: &str, cell: (usize, usize)) {
         self.shortfalls.food += 1;
-        self.feels(id, Feeling::Sadness, FOOD_IS_FOUND_OR_GONE);
+        self.moves(id, feelings::FOOD_WAS_GONE);
         self.see_from(id, cell);
         let (rows, cols) = (
             self.domain.rows(DomainLevel::Medium),
@@ -4577,6 +4637,10 @@ impl IslandLife {
                         .spend_time_together(a, b, crate::humans::bonds::CLOSE_FRIEND_H);
                 }
             }
+            // The second member of a household is the worker's partner.
+            if let [worker, partner, ..] = household.members.as_slice() {
+                self.humans.make_partners(worker, partner);
+            }
         }
         let industry = |name: &str| match name {
             town::HEALTH => Some("Health Care and Social Assistance"),
@@ -4874,12 +4938,27 @@ impl IslandLife {
             .map_err(IslandLifeError::Economy)?;
         self.file_payslips(&slips)
             .map_err(IslandLifeError::Society)?;
-        // Being paid in full is good news, and being left short is not.
+        // Being paid in full is good news, and being left short is not: it is
+        // held against whoever owns the business.
+        let owners: Vec<String> = self
+            .money
+            .iter()
+            .flat_map(|m| &m.enterprises)
+            .filter(|e| e.name == name)
+            .flat_map(|e| &e.shareholders)
+            .filter_map(|(holder, _)| match holder {
+                super::economy::money::Holder::Person(id) => Some(id.clone()),
+                _ => None,
+            })
+            .collect();
         for slip in &slips {
             if slip.owed > 0 {
-                self.feels(&slip.person, Feeling::Sadness, PAY_ARRIVES_OR_DOES_NOT);
+                self.moves(&slip.person, feelings::LEFT_UNPAID);
+                for owner in &owners {
+                    self.wrongs(owner, &slip.person, feelings::WRONG_OF_UNPAID_WORK);
+                }
             } else if slip.paid > 0 {
-                self.feels(&slip.person, Feeling::Joy, PAY_ARRIVES_OR_DOES_NOT);
+                self.moves(&slip.person, feelings::PAID);
             }
         }
         Ok(slips.len())
@@ -6181,6 +6260,7 @@ impl IslandLife {
             // After the water: a trip that ends at a source moves its
             // walker, and a meal is picked around where they end up.
             self.foraging_step(human_s as f64)?;
+            self.drink_with_meals(human_s as f64)?;
             // A mother who has just walked somewhere to eat took them along.
             self.keep_children_with_mothers();
             // A death is written at once: every other record can lag a
@@ -8388,6 +8468,46 @@ mod tests {
         let handling = full.forage_s / 1.5;
         assert!((half.forage_s - handling * 2.0).abs() < 1e-6 * half.forage_s);
         assert_eq!(half.out_s, full.out_s);
+    }
+
+    /// People drink with their meals (de Castro 1988), no faster than they
+    /// can swallow, and the body gets back exactly the share that was drunk.
+    #[test]
+    fn people_drink_with_their_meals_and_get_what_they_drank() {
+        let mut scenario =
+            IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
+        scenario.estate_patch.tree_cap = 200;
+        let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
+        let mut life = IslandLife::bootstrap(scenario, canon).expect("the island bootstraps");
+        let person = life.humans.registry.get_human_mut("Gem-D").unwrap();
+        person.economy_action.kind = crate::humans::ActionKind::Rest;
+        person.needs.hydration = 0.8;
+        life.lost_since_drink.insert("Gem-D".into(), 1.5);
+        let hydration = |life: &IslandLife| {
+            life.humans
+                .registry
+                .get_human("Gem-D")
+                .unwrap()
+                .needs
+                .hydration
+        };
+
+        life.drink_with_meals(60.0).unwrap();
+        assert_eq!(life.lost_since_drink["Gem-D"], 1.5, "no meal, no drink");
+        assert_eq!(hydration(&life), 0.8);
+
+        life.feed_body("Gem-D", 0.1, 0.1);
+        life.drink_with_meals(60.0).unwrap();
+        // A minute at 10 mL/s is 0.6 kg: two fifths of what was owed.
+        assert!((life.lost_since_drink["Gem-D"] - 0.9).abs() < 1e-9);
+        assert!((life.water_drunk_kg["Gem-D"] - 0.6).abs() < 1e-9);
+        assert!((hydration(&life) - 0.88).abs() < 1e-9);
+
+        life.drink_with_meals(60.0).unwrap();
+        assert!(
+            (life.lost_since_drink["Gem-D"] - 0.9).abs() < 1e-9,
+            "the meal is over"
+        );
     }
 
     /// A founder who goes to eat first gathers the meal (R3): nothing is

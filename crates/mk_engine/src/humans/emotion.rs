@@ -4,10 +4,12 @@
 //! Surfaces `docs/canon/HumanReplicationSchema.js`'s `GranularEmotionsSchema`
 //! (ported in `mk_core::human::schema`, previously unread by the engine) as
 //! the human's dispositional baseline for each emotion, and steps a
-//! real-time `current` vector toward that baseline each tick. All 31
-//! entries (the 30-entry granular vector plus `contentment`) are perturbed
+//! real-time `current` vector. Each of the 31 entries (the 30-entry granular
+//! vector plus `contentment`) follows its cause and fades at the rate people
+//! report for it ([`Feeling::lasts_h`]). What happens to somebody
+//! ([`super::feelings`]) stirs feelings up at once; the rest is moved
 //! by `needs`/`social_cognition`/`creativity`/`attention`/`sensory` (pain)/
-//! `immune` (sickness) before decaying back toward baseline — grouped
+//! `immune` (sickness), and by what they hold against others — grouped
 //! below by the real signal each one tracks: physiological
 //! satisfaction/deprivation (joy/sadness/fear/disgust/contentment/anger/
 //! despair/disappointment), social trust and cooperation (love/hate/
@@ -25,60 +27,114 @@
 
 use mk_core::human::HumanProfile;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Name every everyday emotion once: as a [`Feeling`], as the field of
+/// [`EmotionLevels`] that holds it, and by how many hours it lasts.
+macro_rules! feelings {
+    ($($feeling:ident $level:ident $lasts_h:expr;)*) => {
+        /// The 31 everyday emotions.
+        #[derive(
+            Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+        )]
+        #[serde(rename_all = "snake_case")]
+        pub enum Feeling {
+            $($feeling,)*
+        }
+
+        impl Feeling {
+            pub const ALL: [Self; 31] = [$(Self::$feeling,)*];
+
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(Self::$feeling => stringify!($level),)*
+                }
+            }
+
+            /// Hours until it is gone for good.
+            pub fn lasts_h(self) -> f64 {
+                match self {
+                    $(Self::$feeling => $lasts_h,)*
+                }
+            }
+        }
+
+        impl EmotionLevels {
+            pub fn get(&self, feeling: Feeling) -> f64 {
+                match feeling {
+                    $(Feeling::$feeling => self.$level,)*
+                }
+            }
+
+            fn get_mut(&mut self, feeling: Feeling) -> &mut f64 {
+                match feeling {
+                    $(Feeling::$feeling => &mut self.$level,)*
+                }
+            }
+        }
+    };
+}
+
+/// How long joy and sadness last before they are gone for good (hours).
+pub const JOY_LASTS_H: f64 = 35.0;
+pub const SADNESS_LASTS_H: f64 = 120.0;
+
+// Verduyn & Lavrijsen (2015), `emotion_episode_duration` in the humans pack:
+// the median time until people were back to normal for good. They did not ask
+// about every emotion, so a few last as long as the nearest one they did ask
+// about (D78): love and nostalgia as being touched, hate as hatred, pity as
+// compassion, despair as desperation, embarrassment as shame, envy as
+// jealousy, contempt as disgust, resentment as hatred, triumph as pride, awe
+// as admiration, curiosity and schadenfreude as enthusiasm.
+feelings! {
+    Joy joy JOY_LASTS_H;
+    Sadness sadness SADNESS_LASTS_H;
+    Anger anger 2.0;
+    Fear fear 0.7;
+    Disgust disgust 0.5;
+    Surprise surprise 2.0;
+    Love love 2.5;
+    Hate hate 60.0;
+    Pride pride 2.6;
+    Shame shame 0.5;
+    Guilt guilt 3.5;
+    Jealousy jealousy 15.0;
+    Envy envy 15.0;
+    Contempt contempt 0.5;
+    Awe awe 5.0;
+    Nostalgia nostalgia 2.5;
+    Hope hope 24.0;
+    Despair despair 24.0;
+    Curiosity curiosity 6.0;
+    Boredom boredom 2.0;
+    Relief relief 8.0;
+    Disappointment disappointment 24.0;
+    Gratitude gratitude 5.0;
+    Resentment resentment 60.0;
+    Admiration admiration 5.0;
+    Pity pity 1.3;
+    Schadenfreude schadenfreude 6.0;
+    Embarrassment embarrassment 0.5;
+    Triumph triumph 2.6;
+    Humiliation humiliation 0.8;
+    Contentment contentment 24.0;
+}
+
+/// Share of what is left of a feeling that lasts `lasts_h` after `hours`.
+pub(super) fn left_after(hours: f64, lasts_h: f64) -> f64 {
+    (GONE.ln() * hours.max(0.0) / lasts_h).exp()
+}
+
+/// Hours in a step of `dt_years`.
+pub(super) fn hours(dt_years: f64) -> f64 {
+    dt_years.max(0.0) * 365.25 * 24.0
+}
 
 impl EmotionLevels {
-    /// All 31 named emotions (the 30-entry granular vector plus
-    /// `contentment`) as `(name, value)` pairs, in declaration order. Single
-    /// source of truth backing [`Self::named`], [`Self::dominant`], and
-    /// [`Self::top_n`] so the name list is written exactly once.
-    fn all_pairs(&self) -> [(&'static str, f64); 31] {
-        [
-            ("joy", self.joy),
-            ("sadness", self.sadness),
-            ("anger", self.anger),
-            ("fear", self.fear),
-            ("disgust", self.disgust),
-            ("surprise", self.surprise),
-            ("love", self.love),
-            ("hate", self.hate),
-            ("pride", self.pride),
-            ("shame", self.shame),
-            ("guilt", self.guilt),
-            ("jealousy", self.jealousy),
-            ("envy", self.envy),
-            ("contempt", self.contempt),
-            ("awe", self.awe),
-            ("nostalgia", self.nostalgia),
-            ("hope", self.hope),
-            ("despair", self.despair),
-            ("curiosity", self.curiosity),
-            ("boredom", self.boredom),
-            ("relief", self.relief),
-            ("disappointment", self.disappointment),
-            ("gratitude", self.gratitude),
-            ("resentment", self.resentment),
-            ("admiration", self.admiration),
-            ("pity", self.pity),
-            ("schadenfreude", self.schadenfreude),
-            ("embarrassment", self.embarrassment),
-            ("triumph", self.triumph),
-            ("humiliation", self.humiliation),
-            ("contentment", self.contentment),
-        ]
-    }
-
-    /// Look up a granular emotion by name (case-insensitive substring
-    /// match), for [`super::comprehensive_emotion`]'s name-based bridging
-    /// between the flat 30-emotion vector and the canon's much larger
-    /// named taxonomy (e.g. `"joy_primary"` -> [`Self::joy`]).
-    pub fn named(&self, name: &str) -> Option<f64> {
-        let n = name.to_ascii_lowercase();
-        self.all_pairs()
-            .iter()
-            .filter(|(key, _)| n.contains(key) && *key != "contentment")
-            .max_by_key(|(key, _)| key.len())
-            .map(|(_, v)| *v)
-            .or_else(|| n.contains("content").then_some(self.contentment))
+    /// All 31 everyday emotions as `(name, value)` pairs, in declaration
+    /// order.
+    pub fn all_pairs(&self) -> [(&'static str, f64); 31] {
+        Feeling::ALL.map(|feeling| (feeling.name(), self.get(feeling)))
     }
 
     /// The single highest-magnitude emotion right now (by absolute value,
@@ -195,8 +251,8 @@ pub struct EmotionSnapshot {
     pub baseline: EmotionLevels,
     /// Real-time levels, stepped each tick.
     pub current: EmotionLevels,
-    /// The part of `current.fear` that is fear for their life. Every other
-    /// emotion here drifts over months; this comes at once.
+    /// The part of `current.fear` that is fear for their life, which lasts as
+    /// long as the danger does.
     #[serde(default)]
     pub fright: f64,
     /// The parts of `current.joy` and `current.sadness` that something that
@@ -206,57 +262,106 @@ pub struct EmotionSnapshot {
     pub stirred_joy: f64,
     #[serde(default)]
     pub stirred_sadness: f64,
+    /// The same for every other feeling something has stirred up.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stirred: BTreeMap<Feeling, f64>,
+    /// The sorrow at a death that stays with them for years.
+    #[serde(default, skip_serializing_if = "is_none_at_all")]
+    pub mourning: f64,
+    /// What they hold against others, worked out afresh each step before it
+    /// is used, so never saved.
+    #[serde(skip)]
+    pub provocation: Provocation,
 }
 
-/// What an event does to someone it matters to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Feeling {
-    Joy,
-    Sadness,
+/// What somebody feels towards the people about at this moment (0-1).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Provocation {
+    /// The worst they hold against anyone.
+    pub held: f64,
+    /// The worst they hold against anyone near enough to see.
+    pub in_sight: f64,
+    /// How close the closest person near enough to see is.
+    pub loved_one: f64,
 }
 
-/// How long joy and sadness last before they are gone for good (hours):
-/// Verduyn & Lavrijsen (2015), `emotion_episode_duration` in the humans pack.
-pub const JOY_LASTS_H: f64 = 35.0;
-pub const SADNESS_LASTS_H: f64 = 120.0;
+fn is_none_at_all(level: &f64) -> bool {
+    *level == 0.0
+}
+
 /// Share of a feeling left when it counts as gone. A choice, not a
 /// measurement: the source asked people when they were back to normal.
 const GONE: f64 = 0.05;
 
-/// How much an event matters to the person it happens to (0-1). The order is
-/// that of ordinary life; the sizes are choices, not measurements.
-pub const A_CHILD_IS_BORN: f64 = 0.6;
-pub const PAY_ARRIVES_OR_DOES_NOT: f64 = 0.2;
-pub const FOOD_IS_FOUND_OR_GONE: f64 = 0.1;
+/// A stirred feeling this faint is no longer kept track of.
+const TOO_FAINT: f64 = 1e-4;
+
+/// How fast the sorrow of a death wears off (per year).
+const MOURNING_EASES_PER_YEAR: f64 = 0.5;
 
 impl EmotionSnapshot {
+    /// How much of `feeling` something has stirred up.
+    pub fn stirred(&self, feeling: Feeling) -> f64 {
+        match feeling {
+            Feeling::Joy => self.stirred_joy,
+            Feeling::Sadness => self.stirred_sadness,
+            other => self.stirred.get(&other).copied().unwrap_or(0.0),
+        }
+    }
+
+    /// Set how much of `feeling` is stirred up, over what they feel anyway.
+    fn set_stirred(&mut self, feeling: Feeling, settled: f64, level: f64) {
+        let fright = self.fright_in(feeling);
+        let level = level.clamp(0.0, (1.0 - settled - fright).max(0.0));
+        match feeling {
+            Feeling::Joy => self.stirred_joy = level,
+            Feeling::Sadness => self.stirred_sadness = level,
+            other if level < TOO_FAINT => {
+                self.stirred.remove(&other);
+            }
+            other => {
+                self.stirred.insert(other, level);
+            }
+        }
+        *self.current.get_mut(feeling) = (settled + fright + self.stirred(feeling)).clamp(0.0, 1.0);
+    }
+
+    fn fright_in(&self, feeling: Feeling) -> f64 {
+        if feeling == Feeling::Fear {
+            self.fright
+        } else {
+            0.0
+        }
+    }
+
+    /// What they feel of `feeling` apart from what has just happened to them.
+    fn settled(&self, feeling: Feeling) -> f64 {
+        (self.current.get(feeling) - self.stirred(feeling) - self.fright_in(feeling)).max(0.0)
+    }
+
     /// Something happened that matters to them this much (0-1): they feel it
     /// at once, on top of what they already feel.
     pub fn feel(&mut self, feeling: Feeling, matters: f64) {
-        let (stirred, current) = match feeling {
-            Feeling::Joy => (&mut self.stirred_joy, &mut self.current.joy),
-            Feeling::Sadness => (&mut self.stirred_sadness, &mut self.current.sadness),
-        };
-        let settled = (*current - *stirred).max(0.0);
-        *stirred += (1.0 - *stirred) * matters.clamp(0.0, 1.0);
-        *stirred = stirred.min(1.0 - settled);
-        *current = settled + *stirred;
+        let settled = self.settled(feeling);
+        let stirred = self.stirred(feeling);
+        let matters = matters.clamp(0.0, 1.0);
+        self.set_stirred(feeling, settled, stirred + (1.0 - stirred) * matters);
     }
 
-    /// What events stirred up fades with time.
+    /// What events stirred up fades with time, each feeling at its own rate.
     pub fn let_feelings_fade(&mut self, dt_years: f64) {
-        let hours = dt_years.max(0.0) * 365.25 * 24.0;
-        for (stirred, current, lasts_h) in [
-            (&mut self.stirred_joy, &mut self.current.joy, JOY_LASTS_H),
-            (
-                &mut self.stirred_sadness,
-                &mut self.current.sadness,
-                SADNESS_LASTS_H,
-            ),
-        ] {
-            let settled = (*current - *stirred).max(0.0);
-            *stirred = (*stirred * (GONE.ln() * hours / lasts_h).exp()).min(1.0 - settled);
-            *current = settled + *stirred;
+        let hours = hours(dt_years);
+        for feeling in Feeling::ALL {
+            let stirred = self.stirred(feeling);
+            if stirred > 0.0 {
+                let settled = self.settled(feeling);
+                let left = stirred * left_after(hours, feeling.lasts_h());
+                self.set_stirred(feeling, settled, left);
+            }
+        }
+        self.mourning *= (-MOURNING_EASES_PER_YEAR * dt_years.max(0.0)).exp();
+        if self.mourning < TOO_FAINT {
+            self.mourning = 0.0;
         }
     }
 
@@ -267,60 +372,23 @@ impl EmotionSnapshot {
         50.0 * (self.stirred_joy - self.stirred_sadness)
     }
 
-    /// Apply a single life event (e.g. the death of a close relative) as an
-    /// instantaneous shift in `current`, independent of the tick's regular
-    /// physiological/social stepping. Fades back toward `baseline` on the
-    /// next `step()` call the same way any other perturbation does — this
-    /// adds an input, not a new decay mechanism. See `super::mod::HumanSystem`'s
-    /// grief-propagation call site.
+    /// Somebody this close to them (0-1) has died: the sorrow that stays with
+    /// them once the first days are over, and wears off over years.
     pub fn apply_grief_shock(&mut self, intensity: f64) {
-        let intensity = intensity.clamp(0.0, 1.0);
-        self.current.sadness = (self.current.sadness + intensity).clamp(0.0, 1.0);
-        self.current.despair = (self.current.despair + intensity * 0.5).clamp(0.0, 1.0);
+        self.mourning += (1.0 - self.mourning) * intensity.clamp(0.0, 1.0);
     }
 
     /// Overall emotional activation right now (0-1): mean absolute deviation
-    /// of `current` from `baseline` across all 30 emotions. Used by systems
+    /// of `current` from `baseline` across all 31 emotions. Used by systems
     /// that need a single "how activated is this human emotionally" scalar
     /// (e.g. [`super::advanced_memory`]'s emotional-memory-enhancement
     /// coupling) without picking any one emotion as privileged.
     pub fn overall_intensity(&self) -> f64 {
-        let b = &self.baseline;
-        let c = &self.current;
-        let deviations = [
-            (c.joy - b.joy).abs(),
-            (c.sadness - b.sadness).abs(),
-            (c.anger - b.anger).abs(),
-            (c.fear - b.fear).abs(),
-            (c.disgust - b.disgust).abs(),
-            (c.surprise - b.surprise).abs(),
-            (c.love - b.love).abs(),
-            (c.hate - b.hate).abs(),
-            (c.pride - b.pride).abs(),
-            (c.shame - b.shame).abs(),
-            (c.guilt - b.guilt).abs(),
-            (c.jealousy - b.jealousy).abs(),
-            (c.envy - b.envy).abs(),
-            (c.contempt - b.contempt).abs(),
-            (c.awe - b.awe).abs(),
-            (c.nostalgia - b.nostalgia).abs(),
-            (c.hope - b.hope).abs(),
-            (c.despair - b.despair).abs(),
-            (c.curiosity - b.curiosity).abs(),
-            (c.boredom - b.boredom).abs(),
-            (c.relief - b.relief).abs(),
-            (c.disappointment - b.disappointment).abs(),
-            (c.gratitude - b.gratitude).abs(),
-            (c.resentment - b.resentment).abs(),
-            (c.admiration - b.admiration).abs(),
-            (c.pity - b.pity).abs(),
-            (c.schadenfreude - b.schadenfreude).abs(),
-            (c.embarrassment - b.embarrassment).abs(),
-            (c.triumph - b.triumph).abs(),
-            (c.humiliation - b.humiliation).abs(),
-            (c.contentment - b.contentment).abs(),
-        ];
-        (deviations.iter().sum::<f64>() / deviations.len() as f64).clamp(0.0, 1.0)
+        let deviations: f64 = Feeling::ALL
+            .iter()
+            .map(|&f| (self.current.get(f) - self.baseline.get(f)).abs())
+            .sum();
+        (deviations / Feeling::ALL.len() as f64).clamp(0.0, 1.0)
     }
 
     pub fn from_profile(profile: &HumanProfile) -> Self {
@@ -369,6 +437,9 @@ impl EmotionSnapshot {
             fright: 0.0,
             stirred_joy: 0.0,
             stirred_sadness: 0.0,
+            stirred: BTreeMap::new(),
+            mourning: 0.0,
+            provocation: Provocation::default(),
         }
     }
 
@@ -385,29 +456,31 @@ impl EmotionSnapshot {
         immune: &super::immune::ImmuneSnapshot,
         dt_years: f64,
     ) -> Self {
-        let dt = dt_years.max(0.0);
-        let decay = (0.5 * dt).clamp(0.0, 1.0);
-
         // Needs satisfaction drives joy/contentment up and sadness/despair
         // down; deprivation does the reverse. Physical pain and active
         // sickness compound deprivation — a hurting, sick body feels worse
         // regardless of whether hunger/thirst/rest are otherwise met.
+        let strain = needs.strain();
         let pain = sensory.overall_pain_level.clamp(0.0, 1.0);
         let sickness = (immune.system_stress + (immune.active_pathogen_count.min(5) as f64) * 0.1)
             .clamp(0.0, 1.0);
         let satisfaction =
-            ((1.0 - needs.fatigue) * (1.0 - pain * 0.5) * (1.0 - sickness * 0.3)).clamp(0.0, 1.0);
-        let deprivation = (needs.fatigue + pain * 0.4 + sickness * 0.3).clamp(0.0, 1.0);
+            ((1.0 - strain) * (1.0 - pain * 0.5) * (1.0 - sickness * 0.3)).clamp(0.0, 1.0);
+        let deprivation = (strain + pain * 0.4 + sickness * 0.3).clamp(0.0, 1.0);
 
         let joy_target = (self.baseline.joy + satisfaction * 0.3).clamp(0.0, 1.0);
-        let sadness_target = (self.baseline.sadness + deprivation * 0.3).clamp(0.0, 1.0);
+        let sadness_target =
+            (self.baseline.sadness + deprivation * 0.3 + self.mourning).clamp(0.0, 1.0);
         let fear_target = (self.baseline.fear + deprivation * 0.2 + pain * 0.2).clamp(0.0, 1.0);
         let disgust_target = (self.baseline.disgust + sickness * 0.3).clamp(0.0, 1.0);
         let contentment_target = (self.baseline.contentment + satisfaction * 0.3).clamp(0.0, 1.0);
 
-        // Social trust/cooperation feeds love; low trust feeds jealousy.
-        let love_target =
-            (self.baseline.love + social_cognition.trust_assessment * 0.2).clamp(0.0, 1.0);
+        // Being with somebody they love feeds love, and so does social
+        // trust; low trust feeds jealousy.
+        let love_target = (self.baseline.love
+            + social_cognition.trust_assessment * 0.2
+            + self.provocation.loved_one * 0.3)
+            .clamp(0.0, 1.0);
 
         // Novelty-seeking/insight generation feeds curiosity; attention
         // fatigue and lack of flow feed boredom.
@@ -421,9 +494,14 @@ impl EmotionSnapshot {
         // Frustration-linked: unmet needs and physical suffering read as
         // anger/despair/disappointment, same deprivation signal that
         // already drives sadness/fear above.
-        let anger_target = (self.baseline.anger + deprivation * 0.25 + pain * 0.15).clamp(0.0, 1.0);
+        let anger_target = (self.baseline.anger
+            + deprivation * 0.25
+            + pain * 0.15
+            + self.provocation.in_sight * 0.5)
+            .clamp(0.0, 1.0);
         let despair_target =
-            (self.baseline.despair + deprivation * 0.25 + sickness * 0.15).clamp(0.0, 1.0);
+            (self.baseline.despair + deprivation * 0.25 + sickness * 0.15 + self.mourning * 0.5)
+                .clamp(0.0, 1.0);
         let disappointment_target = (self.baseline.disappointment
             + deprivation * 0.15
             + (1.0 - social_cognition.trust_assessment) * 0.1)
@@ -436,9 +514,11 @@ impl EmotionSnapshot {
         // `active_malice`/`vengeance_drive`.
         let hate_target = (self.baseline.hate
             + (1.0 - social_cognition.trust_assessment) * 0.2
-            + (1.0 - social_cognition.cooperation_tendency) * 0.1)
+            + (1.0 - social_cognition.cooperation_tendency) * 0.1
+            + self.provocation.held * 0.5)
             .clamp(0.0, 1.0);
         let resentment_target = (self.baseline.resentment
+            + self.provocation.held * 0.5
             + deprivation * 0.15
             + (1.0 - social_cognition.trust_assessment) * 0.15)
             .clamp(0.0, 1.0);
@@ -502,47 +582,49 @@ impl EmotionSnapshot {
         let surprise_target =
             (self.baseline.surprise + attention.cognitive_load * 0.15).clamp(0.0, 1.0);
 
-        let current = EmotionLevels {
-            joy: lerp(self.current.joy, joy_target, decay),
-            sadness: lerp(self.current.sadness, sadness_target, decay),
-            fear: lerp(self.current.fear, fear_target, decay),
-            contentment: lerp(self.current.contentment, contentment_target, decay),
-            love: lerp(self.current.love, love_target, decay),
-            curiosity: lerp(self.current.curiosity, curiosity_target, decay),
-            boredom: lerp(self.current.boredom, boredom_target, decay),
-            anger: lerp(self.current.anger, anger_target, decay),
-            disgust: lerp(self.current.disgust, disgust_target, decay),
-            surprise: lerp(self.current.surprise, surprise_target, decay),
-            hate: lerp(self.current.hate, hate_target, decay),
-            pride: lerp(self.current.pride, pride_target, decay),
-            shame: lerp(self.current.shame, shame_target, decay),
-            guilt: lerp(self.current.guilt, guilt_target, decay),
-            jealousy: lerp(self.current.jealousy, jealousy_target, decay),
-            envy: lerp(self.current.envy, envy_target, decay),
-            contempt: lerp(self.current.contempt, contempt_target, decay),
-            awe: lerp(self.current.awe, awe_target, decay),
-            nostalgia: lerp(self.current.nostalgia, nostalgia_target, decay),
-            hope: lerp(self.current.hope, hope_target, decay),
-            despair: lerp(self.current.despair, despair_target, decay),
-            relief: lerp(self.current.relief, relief_target, decay),
-            disappointment: lerp(self.current.disappointment, disappointment_target, decay),
-            gratitude: lerp(self.current.gratitude, gratitude_target, decay),
-            resentment: lerp(self.current.resentment, resentment_target, decay),
-            admiration: lerp(self.current.admiration, admiration_target, decay),
-            pity: lerp(self.current.pity, pity_target, decay),
-            schadenfreude: lerp(self.current.schadenfreude, schadenfreude_target, decay),
-            embarrassment: lerp(self.current.embarrassment, embarrassment_target, decay),
-            triumph: lerp(self.current.triumph, triumph_target, decay),
-            humiliation: lerp(self.current.humiliation, humiliation_target, decay),
+        let targets = EmotionLevels {
+            joy: joy_target,
+            sadness: sadness_target,
+            fear: fear_target,
+            contentment: contentment_target,
+            love: love_target,
+            curiosity: curiosity_target,
+            boredom: boredom_target,
+            anger: anger_target,
+            disgust: disgust_target,
+            surprise: surprise_target,
+            hate: hate_target,
+            pride: pride_target,
+            shame: shame_target,
+            guilt: guilt_target,
+            jealousy: jealousy_target,
+            envy: envy_target,
+            contempt: contempt_target,
+            awe: awe_target,
+            nostalgia: nostalgia_target,
+            hope: hope_target,
+            despair: despair_target,
+            relief: relief_target,
+            disappointment: disappointment_target,
+            gratitude: gratitude_target,
+            resentment: resentment_target,
+            admiration: admiration_target,
+            pity: pity_target,
+            schadenfreude: schadenfreude_target,
+            embarrassment: embarrassment_target,
+            triumph: triumph_target,
+            humiliation: humiliation_target,
         };
 
-        Self {
-            baseline: self.baseline.clone(),
-            current,
-            fright: self.fright,
-            stirred_joy: self.stirred_joy,
-            stirred_sadness: self.stirred_sadness,
+        // What they feel follows its cause as fast as feelings come and go.
+        let hours = hours(dt_years);
+        let mut next = self.clone();
+        for feeling in Feeling::ALL {
+            let moved = 1.0 - left_after(hours, feeling.lasts_h());
+            let settled = lerp(self.settled(feeling), targets.get(feeling), moved);
+            next.set_stirred(feeling, settled, self.stirred(feeling));
         }
+        next
     }
 
     /// Be as frightened as death is near (`dying::nearness`), at once; once
@@ -562,6 +644,9 @@ impl EmotionSnapshot {
             fright: 0.0,
             stirred_joy: 0.0,
             stirred_sadness: 0.0,
+            stirred: BTreeMap::new(),
+            mourning: 0.0,
+            provocation: Provocation::default(),
             current: EmotionLevels::zero(),
         }
     }

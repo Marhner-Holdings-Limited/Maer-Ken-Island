@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use mk_core::canon::CanonLocked;
+use mk_engine::humans::emotion::Feeling;
 use mk_engine::regional::actions::{NativeTimedActionCommand, TimedActionRequest};
 use mk_engine::regional::economy::money::Holder;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
@@ -206,10 +207,43 @@ fn an_eviction_needs_a_write_up_and_the_landlords_choice() {
         !life.housing.as_ref().unwrap().homes[0].tenancy.evicted,
         "it takes time"
     );
-    life.advance(2 * DAY).unwrap();
+    for _ in 0..2 * 24 {
+        life.advance(HOUR).unwrap();
+        if life.housing.as_ref().unwrap().homes[0].tenancy.evicted {
+            break;
+        }
+    }
     let tenancy = &life.housing.as_ref().unwrap().homes[0].tenancy;
     assert!(tenancy.evicted);
     assert_eq!(tenancy.evicted_by.as_deref(), Some("Gem-K"));
+    let person = life.humans.registry.get_human(&tenant).unwrap();
+    assert!(person.grudge_against("Gem-K") > 0.2, "they know who did it");
+    assert!(person.emotion.stirred(Feeling::Despair) > 0.3);
+}
+
+#[test]
+fn losing_the_power_hurts_and_getting_it_back_is_a_relief() {
+    let mut life = island();
+    let (_, tenant) = first_home(&life);
+    let feels = |life: &IslandLife, feeling| {
+        let person = life.humans.registry.get_human(&tenant).unwrap();
+        person.emotion.stirred(feeling)
+    };
+    let power = |life: &IslandLife| life.housing.as_ref().unwrap().homes[0].power_bill.connected;
+    let long_ago = life.sim_time_s;
+    let month_s = life.money.as_ref().unwrap().month_s;
+    life.housing.as_mut().unwrap().homes[0]
+        .power_bill
+        .bill(long_ago, 10_000);
+    life.sim_time_s += (month_s / DAY + 1) * DAY;
+    end_the_month(&mut life);
+    assert!(!power(&life), "nothing paid for a month");
+    assert!(feels(&life, Feeling::Humiliation) > 0.05);
+    let before = feels(&life, Feeling::Relief);
+    give_money(&mut life, &tenant, 5_000_000);
+    end_the_month(&mut life);
+    assert!(power(&life));
+    assert!(feels(&life, Feeling::Relief) > before + 0.1);
 }
 
 #[test]

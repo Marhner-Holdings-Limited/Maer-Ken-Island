@@ -178,6 +178,12 @@ fn is_none_at_all(value: &f64) -> bool {
     *value == 0.0
 }
 
+/// Where want becomes strain: glycogen or water left, sleep pressure (16
+/// hours awake after 8 asleep brings 0.62), and fat and protein left.
+const STRAINED_STORE: f64 = 0.35;
+const STRAINED_FATIGUE: f64 = 0.75;
+const STRAINED_RESERVE: f64 = 0.5;
+
 /// Runtime metabolic/survival snapshot for a human.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NeedsSnapshot {
@@ -403,7 +409,11 @@ impl NeedsSnapshot {
 
         let status = if glucose < 0.1 || hydration < 0.1 || fatigue > 0.95 || energy_reserve < 0.2 {
             SurvivalStatus::Critical
-        } else if glucose < 0.35 || hydration < 0.35 || fatigue > 0.75 || energy_reserve < 0.5 {
+        } else if glucose < STRAINED_STORE
+            || hydration < STRAINED_STORE
+            || fatigue > STRAINED_FATIGUE
+            || energy_reserve < STRAINED_RESERVE
+        {
             SurvivalStatus::Strained
         } else {
             SurvivalStatus::Nourished
@@ -425,6 +435,23 @@ impl NeedsSnapshot {
             atp_consumption_rate: self.atp_consumption_rate,
             glucose_atp_conversion: self.glucose_atp_conversion,
         }
+    }
+
+    /// How far want has gone past what an ordinary day brings (0-1): the
+    /// worst of tiredness, hunger, thirst and wasting, each from where
+    /// [`SurvivalStatus::Strained`] begins. Being ready for bed or for
+    /// dinner is not hardship.
+    pub fn strain(&self) -> f64 {
+        [
+            (self.fatigue, STRAINED_FATIGUE),
+            (1.0 - self.glucose, 1.0 - STRAINED_STORE),
+            (1.0 - self.hydration, 1.0 - STRAINED_STORE),
+            (1.0 - self.energy_reserve, 1.0 - STRAINED_RESERVE),
+        ]
+        .into_iter()
+        .map(|(level, from)| (level - from) / (1.0 - from))
+        .fold(0.0, f64::max)
+        .clamp(0.0, 1.0)
     }
 
     /// Eat `fraction` (0 to 1) of the food that would replace everything the

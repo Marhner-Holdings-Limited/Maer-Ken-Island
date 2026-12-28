@@ -197,8 +197,9 @@ impl ImmuneSnapshot {
         let days = elapsed(dt_years, DAY_YEARS);
 
         // Suppression factor: 0 = fully suppressed, 1 = no suppression.
-        let suppression =
-            ((needs.glucose + needs.hydration) / 2.0 * (1.0 - needs.fatigue)).clamp(0.1, 1.0);
+        // Only want past what an ordinary day brings weakens them: being
+        // ready for bed or dinner every evening made everyone ill for life.
+        let suppression = (1.0 - needs.strain()).clamp(0.1, 1.0);
 
         // Immune cell populations relax toward their (suppressed) baseline
         // at 0.5 per day: counts respond to deprivation over days.

@@ -39,6 +39,7 @@ use super::labour::LabourError;
 use super::life::{answers_the_body, IslandLife, IslandLifeError};
 use super::materials::{composition, Material};
 use super::town;
+use crate::humans::feelings;
 use crate::validation::{ReferenceDomain, ReferenceLibrary};
 
 pub(super) const SECONDS_PER_YEAR: f64 = 365.25 * 86_400.0;
@@ -450,6 +451,7 @@ impl IslandLife {
             return Ok(());
         };
         housing.taught_h = 0.0;
+        let mut power_changed: Vec<(String, bool)> = Vec::new();
         for (household, payers, food, tuition) in bills {
             let Some(home) = housing
                 .homes
@@ -470,6 +472,7 @@ impl IslandLife {
                     .rent_billing
                     .bill(at_s, home.tenancy.rent_cents_per_month);
             }
+            let had_power = home.power_bill.connected;
             home.power_bill
                 .bill(at_s, home.meters.read(tariffs).electricity);
             // The school stops teaching those who have paid nothing for a month.
@@ -493,10 +496,23 @@ impl IslandLife {
                 }
             }
             home.tenancy.rent_billing.review(at_s, month_s);
-            home.power_bill.review(at_s, month_s);
+            let on = home.power_bill.review(at_s, month_s);
+            if on != had_power {
+                power_changed.push((household.clone(), on));
+            }
             home.school_bill.review(at_s, month_s);
             if home.tenancy.rent_billing.owed == 0 {
                 home.tenancy.arrears_notice = None;
+            }
+        }
+        for (household, on) in power_changed {
+            let felt = if on {
+                feelings::POWER_RESTORED
+            } else {
+                feelings::POWER_CUT
+            };
+            for id in households.get(&household).into_iter().flatten() {
+                self.moves(id, felt);
             }
         }
         Ok(())
@@ -709,6 +725,12 @@ impl IslandLife {
         if !self.may_be_evicted(label) {
             return false;
         }
+        let put_out = self
+            .housing
+            .as_ref()
+            .and_then(|h| h.home(label))
+            .and_then(|home| self.town_households().remove(&home.household))
+            .unwrap_or_default();
         let (Some(housing), Some(money)) = (self.housing.as_mut(), self.money.as_ref()) else {
             return false;
         };
@@ -722,6 +744,18 @@ impl IslandLife {
         let Some(notice) = home.tenancy.arrears_notice.clone() else {
             return false;
         };
-        money.execute_eviction(manager, &notice, &mut home.tenancy)
+        if !money.execute_eviction(manager, &notice, &mut home.tenancy) {
+            return false;
+        }
+        for id in put_out {
+            self.moves(&id, feelings::EVICTED);
+            self.wrongs(manager, &id, feelings::WRONG_OF_EVICTION);
+            self.wrongs(
+                &notice.documented_by,
+                &id,
+                feelings::WRONG_OF_REPORTING_ARREARS,
+            );
+        }
+        true
     }
 }

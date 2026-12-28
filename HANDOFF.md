@@ -1,5 +1,26 @@
 # Handoff
 
+## People feel what happens to them — 2026-12-28
+
+Everyone has the canon's 131 emotions and traits, each moved by something real in their life or
+body (D78): 31 everyday emotions, 85 named ones and 15 dark facets.
+
+- **What happens matters** (`humans/feelings.rs`): pay and going unpaid, eviction, power cut and
+  restored, gifts, love, refusal, food found or gone, births, deaths and violence stir feelings.
+  Each fades at its cited rate, from half an hour to five days.
+- **Who did it matters**: a wrong is held against the person who did it, eases over months and is
+  made up for by gifts. Somebody who attacks goes for whoever they hold most against.
+- **Violence is neither barred nor pushed.** It comes from anger, malice and grudges, and guilt
+  holds back those who can feel it. The founders' Reverence Veto is unchanged.
+- **Couples stay couples** (D79): partner first, then whoever they are closest to.
+- **Seeing it**: a person's page lists what they feel most, what lies beneath, their grudges and
+  their dark side.
+
+**Bugs found on the way.** Partners were picked by who stood nearest, so couples broke up at random.
+Ordinary tiredness counted as illness, so everyone was permanently sick (D80). Townspeople took one
+minute's drink and wandered off, so they went about badly dehydrated and in fear for their lives;
+they now drink with their meals (D80).
+
 ## The town has homes, bills and things to buy — 2026-12-28
 
 - **Homes and power** (`regional/housing.rs`, D70): each founding household rents a home on
@@ -36,7 +57,7 @@ does, and they work more. No save needs converting.
 
 **What to know**
 
-- Attacks can still happen but will be very rare: nothing yet makes people angry (D48, D77).
+- What makes people angry came afterwards: see the section above (D78).
 - Fees cannot pay for a doctor and two nurses in a town this small, so the clinic will go on owing
   wages unless its owners put money in. That is the owner's decision and has not been made.
 - Nobody buys the refinery's residue, so in the end it stops the refinery.
