@@ -576,16 +576,7 @@ pub fn step_lifecycle(
         &human.neurochemistry,
     );
 
-    // Reverence Veto: creator-designated founder entities cannot be killed
-    // by ordinary lifecycle mechanics either — see `crate::governance`. This
-    // module previously bypassed the veto entirely because it never called
-    // it; the veto's only prior caller, `HumanRegistry::remove_human`, has
-    // no callers anywhere in the engine, so natural death was the actual
-    // (unguarded) removal path for a protected entity.
-    if crate::governance::check(human.agent_id()).is_err() {
-        return;
-    }
-
+    // Everybody can die, the founders included (owner, 2026-12-28).
     let age = human.age();
     let age_years = human.development.age_years;
     let reason = if age_years > MAX_HUMAN_AGE_YEARS {
@@ -1663,13 +1654,8 @@ mod tests {
     }
 
     #[test]
-    fn step_lifecycle_reverence_veto_prevents_natural_death_of_protected_entities() {
-        // Regression test for the hostile-blind-spot-auditor finding
-        // (2026-09-03): natural death (old age, starvation) previously
-        // bypassed `crate::governance` entirely, so a protected
-        // creator-designated entity could die from ordinary lifecycle
-        // mechanics even though `remove_human` refuses to remove them.
-        for name in ["Gem-D", "gem-d", "Gem-K"] {
+    fn the_founders_die_of_old_age_and_hunger_like_anyone_else() {
+        for name in ["Gem-D", "Gem-K"] {
             let mut human = HumanBeing::new(name.to_string(), BiologicalSex::Female);
 
             // Past the max age cap — would normally kill from old age.
@@ -1682,16 +1668,16 @@ mod tests {
                 (0, 0),
             );
             assert!(
-                matches!(human.profile.status, HumanStatus::Alive),
-                "{name} must not die of old age under the Reverence Veto"
+                matches!(human.profile.status, HumanStatus::Dead),
+                "{name} died of old age"
             );
 
-            // Lethal starvation — would normally kill from unmet needs.
+            let mut human = HumanBeing::new(name.to_string(), BiologicalSex::Female);
             human.needs.glucose = 0.0;
             step_lifecycle(&mut human, 0.0, 43, &benign_observation(), &rng(), (0, 0));
             assert!(
-                matches!(human.profile.status, HumanStatus::Alive),
-                "{name} must not die of starvation under the Reverence Veto"
+                matches!(human.profile.status, HumanStatus::Dead),
+                "{name} died of hunger"
             );
         }
     }

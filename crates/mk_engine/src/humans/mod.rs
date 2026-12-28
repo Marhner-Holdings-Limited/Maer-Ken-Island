@@ -1102,7 +1102,7 @@ impl HumanSystem {
                     .and_then(|other| position_of.get(other))
                     .is_some_and(|p| (p.row - here.row).abs() + (p.col - here.col).abs() <= 1)
             };
-            human.notice_who_is_about(near, |id| crate::governance::check(id).is_ok());
+            human.notice_who_is_about(near);
             let observation = observation_for(&human.position, human.agent_id());
             if observation.shelter_quality >= autonomy::SEEK_SATISFIED_ACCESS {
                 human.home = Some(human.position);
@@ -1642,10 +1642,6 @@ fn who_is_wanted(
 /// hold most against, or the nearest if they hold nothing against any. Of
 /// several equally near, any may be the one, by `draw` (0-1); taking the first
 /// on the register made one person take every blow.
-///
-/// Reverence Veto: a protected creator entity can never be a target,
-/// regardless of the attacker's state. Filtered out of the candidate pool
-/// entirely, not merely deprioritized.
 fn who_is_attacked(
     humans: &[HumanBeing],
     attacker: usize,
@@ -1656,9 +1652,7 @@ fn who_is_attacked(
         .iter()
         .enumerate()
         .filter(|(index, human)| {
-            *index != attacker
-                && matches!(human.profile.status, HumanStatus::Alive)
-                && crate::governance::check(human.agent_id()).is_ok()
+            *index != attacker && matches!(human.profile.status, HumanStatus::Alive)
         })
         .map(|(index, human)| {
             let cells =
@@ -3022,17 +3016,6 @@ mod tests {
     }
 
     #[test]
-    fn harm_action_never_selects_a_protected_creator_entity_as_target() {
-        // Reverence Veto: the harm-target search filters candidates through
-        // `crate::governance::check` before selection, so a protected
-        // entity is never even a candidate, regardless of proximity or the
-        // attacker's malice.
-        assert!(crate::governance::check("Gem-D").is_err());
-        assert!(crate::governance::check("gem-k").is_err());
-        assert!(crate::governance::check("ordinary_human_42").is_ok());
-    }
-
-    #[test]
     fn an_attacker_may_go_for_any_of_those_equally_near() {
         let person = |name: &str, row: i32| {
             let mut human = HumanBeing::new(name.to_string(), BiologicalSex::Male);
@@ -3048,9 +3031,14 @@ mod tests {
             person("far", 9),
         ];
         let here = GridPosition::new(2, 2);
-        assert_eq!(who_is_attacked(&humans, 3, here, 0.1), Some(2));
+        assert_eq!(
+            who_is_attacked(&humans, 3, here, 0.1),
+            Some(0),
+            "a founder is as open to attack as anyone"
+        );
+        assert_eq!(who_is_attacked(&humans, 3, here, 0.5), Some(2));
         assert_eq!(who_is_attacked(&humans, 3, here, 0.9), Some(4));
-        for i in [2, 4] {
+        for i in [0, 2, 4] {
             humans[i].profile.status = HumanStatus::Dead;
         }
         assert_eq!(who_is_attacked(&humans, 3, here, 0.9), Some(1));
@@ -3091,7 +3079,7 @@ mod tests {
         // With the partner away nobody else will do, and they know it.
         humans[1].set_runtime_position(GridPosition::new(9, 9));
         assert_eq!(who_is_wanted(&humans, 2, here, 0.5), None);
-        humans[2].notice_who_is_about(|id| id != "partner", |_| true);
+        humans[2].notice_who_is_about(|id| id != "partner");
         assert!(humans[2].reproduction.nobody_wanted_about);
 
         // Nobody turns to somebody they hold much against, partner or not,

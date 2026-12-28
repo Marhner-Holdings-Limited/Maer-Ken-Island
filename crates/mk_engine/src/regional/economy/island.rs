@@ -10,7 +10,8 @@ use super::enterprise::{
 };
 use super::market::{MeteredBill, Meters, Tariffs};
 use super::money::{
-    founders_shares, BillingAccount, Cents, FinanceReference, Holder, MoneyError, MoneyLedger,
+    founders_shares, pass_share_on, split_by_share, BillingAccount, Cents, FinanceReference,
+    Holder, MoneyError, MoneyLedger,
 };
 
 /// The founders, who own every business (the owner, 2026-10-15).
@@ -49,6 +50,14 @@ pub struct IslandEconomy {
     /// Next fortnightly payroll run (`PAY_PERIOD_S`), when scheduled.
     #[serde(default)]
     pub next_payroll_s: Option<u64>,
+    /// Who owns the founders' estate, its homes and any business opened from
+    /// it, by share: the founders, then their heirs.
+    #[serde(default = "founders_shares", skip_serializing_if = "are_the_founders")]
+    pub owners: Vec<(Holder, f64)>,
+}
+
+fn are_the_founders(owners: &[(Holder, f64)]) -> bool {
+    owners == founders_shares()
 }
 
 /// Result of billing and settling a household's monthly electricity and water
@@ -143,23 +152,76 @@ impl IslandEconomy {
                 .iter()
                 .map(|name| Enterprise::new(name, founders_shares()))
                 .collect(),
+            owners: founders_shares(),
             month_s,
             next_month_s: now_s + month_s,
             next_payroll_s: None,
         })
     }
 
+    /// Whether `id` owns any of the estate or of a business.
+    pub fn owns_a_share(&self, id: &str) -> bool {
+        let who = Holder::Person(id.to_string());
+        self.enterprises
+            .iter()
+            .map(|e| &e.shareholders)
+            .chain([&self.owners])
+            .flatten()
+            .any(|(holder, _)| *holder == who)
+    }
+
+    /// `deceased`'s shares pass to `heirs` ([`pass_share_on`]).
+    pub fn pass_shares_on(&mut self, deceased: &str, heirs: &[String]) {
+        for enterprise in &mut self.enterprises {
+            pass_share_on(&mut enterprise.shareholders, deceased, heirs);
+        }
+        pass_share_on(&mut self.owners, deceased, heirs);
+    }
+
+    /// The estate's owners put in what `name` lacks for the pay now due, each
+    /// by their share as far as their money goes, and those with more making
+    /// up for those with less. Only `willing` owners pay, and only into a
+    /// business that is wholly theirs. Returns what they put in.
+    pub fn owners_cover_pay(
+        &mut self,
+        at_s: u64,
+        name: &str,
+        pay: &PayReference,
+        willing: impl Fn(&Holder) -> bool,
+    ) -> Result<Cents, IslandEconomyError> {
+        let Some(business) = self.enterprise(name) else {
+            return Ok(0);
+        };
+        if business.shareholders != self.owners {
+            return Ok(0);
+        }
+        let to = business.holder();
+        let short = (business.pay_due(pay) - self.ledger.balance(&to)).max(0);
+        let mut left = short;
+        let by_share = split_by_share(short, &self.owners);
+        let whatever_is_left = self.owners.iter().map(|(o, _)| (o.clone(), short));
+        for (owner, part) in by_share.into_iter().chain(whatever_is_left) {
+            let gives = part.min(left).min(self.ledger.balance(&owner));
+            if gives > 0 && willing(&owner) {
+                self.ledger
+                    .transfer(at_s, &owner, &to, gives, "owners cover wages")?;
+                left -= gives;
+            }
+        }
+        Ok(short - left)
+    }
+
     pub fn enterprise(&self, name: &str) -> Option<&Enterprise> {
         self.enterprises.iter().find(|e| e.name == name)
     }
 
-    /// Idempotently register a 50/50 founder-owned enterprise by name.
+    /// Idempotently register an enterprise of the founders' estate by name.
     pub fn register_enterprise(&mut self, name: &str) -> &mut Enterprise {
         if let Some(pos) = self.enterprises.iter().position(|e| e.name == name) {
             return &mut self.enterprises[pos];
         }
         self.enterprises
-            .push(Enterprise::new(name, founders_shares()));
+            .push(Enterprise::new(name, self.owners.clone()));
         self.enterprises.last_mut().expect("just pushed")
     }
 
@@ -505,7 +567,16 @@ impl IslandEconomy {
         finance: &FinanceReference,
         memo: &str,
     ) -> Result<(), IslandEconomyError> {
-        self.settle_asset_sale(at_s, buyer, price_cents, mortgage_months, finance, memo)?;
+        let sellers = self.owners.clone();
+        self.settle_asset_sale(
+            at_s,
+            buyer,
+            &sellers,
+            price_cents,
+            mortgage_months,
+            finance,
+            memo,
+        )?;
         self.ledger.audit()?;
         Ok(())
     }
@@ -522,14 +593,15 @@ impl IslandEconomy {
         mortgage_months: Option<u32>,
         finance: &FinanceReference,
     ) -> Result<(), IslandEconomyError> {
-        if self.enterprise(enterprise_name).is_none() {
-            return Err(IslandEconomyError::UnknownEnterprise(
-                enterprise_name.to_string(),
-            ));
-        }
+        let sellers = self
+            .enterprise(enterprise_name)
+            .ok_or_else(|| IslandEconomyError::UnknownEnterprise(enterprise_name.to_string()))?
+            .shareholders
+            .clone();
         self.settle_asset_sale(
             at_s,
             buyer,
+            &sellers,
             price_cents,
             mortgage_months,
             finance,
@@ -545,10 +617,12 @@ impl IslandEconomy {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn settle_asset_sale(
         &mut self,
         at_s: u64,
         buyer: &str,
+        sellers: &[(Holder, f64)],
         price_cents: Cents,
         mortgage_months: Option<u32>,
         finance: &FinanceReference,
@@ -578,32 +652,37 @@ impl IslandEconomy {
                 .into());
             }
         }
-        for (i, founder) in FOUNDERS.iter().enumerate() {
-            let share = if i == 0 {
-                price_cents - price_cents / 2
-            } else {
-                price_cents / 2
-            };
+        for (seller, share) in split_by_share(price_cents, sellers) {
             if share > 0 {
-                self.ledger.transfer(
-                    at_s,
-                    &buyer_holder,
-                    &Holder::Person((*founder).to_string()),
-                    share,
-                    memo,
-                )?;
+                self.ledger
+                    .transfer(at_s, &buyer_holder, &seller, share, memo)?;
             }
         }
         Ok(())
     }
 
-    /// The most the founders' household can pay for diesel: Gem-D pays the
-    /// larger half of a price, Gem-K the smaller. `None` when the island has
-    /// no petroleum business to buy from.
+    /// The most the estate's owners can pay for diesel, each by their share.
+    /// `None` when the island has no petroleum business to buy from.
     pub fn diesel_budget(&self) -> Option<Cents> {
         self.enterprise(PETROLEUM)?;
-        let [d, k] = FOUNDERS.map(|f| self.ledger.balance(&Holder::Person(f.to_string())));
-        Some((2 * d).min(2 * k + 1).max(0))
+        let affordable = |cents: Cents| {
+            split_by_share(cents, &self.owners)
+                .iter()
+                .all(|(owner, part)| self.ledger.balance(owner) >= *part)
+        };
+        // Within a few cents of rounding of what the poorest could match.
+        let mut most = self
+            .owners
+            .iter()
+            .filter(|(_, share)| *share > 0.0)
+            .map(|(owner, share)| {
+                ((self.ledger.balance(owner).max(0) + 1) as f64 / share).ceil() as Cents
+            })
+            .min()?;
+        while most > 0 && !affordable(most) {
+            most -= 1;
+        }
+        Some(most)
     }
 
     /// The estate buys `cents` of diesel from the petroleum business, the
@@ -625,14 +704,7 @@ impl IslandEconomy {
             return Ok(());
         };
         let seller = company.holder();
-        let shares: Vec<(Holder, Cents)> = FOUNDERS
-            .iter()
-            .enumerate()
-            .map(|(i, f)| {
-                let share = if i == 0 { cents - cents / 2 } else { cents / 2 };
-                (Holder::Person(f.to_string()), share)
-            })
-            .collect();
+        let shares = split_by_share(cents, &self.owners);
         for (buyer, share) in &shares {
             let held = self.ledger.balance(buyer);
             if held < *share {
@@ -671,14 +743,7 @@ impl IslandEconomy {
             .enterprise(enterprise_name)
             .ok_or_else(|| IslandEconomyError::UnknownEnterprise(enterprise_name.to_string()))?
             .holder();
-        let shares: Vec<(Holder, Cents)> = FOUNDERS
-            .iter()
-            .enumerate()
-            .map(|(i, f)| {
-                let share = if i == 0 { cents - cents / 2 } else { cents / 2 };
-                (Holder::Person(f.to_string()), share)
-            })
-            .collect();
+        let shares = split_by_share(cents, &self.owners);
         for (buyer, share) in &shares {
             let held = self.ledger.balance(buyer);
             if held < *share {

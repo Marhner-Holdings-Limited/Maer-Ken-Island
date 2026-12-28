@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock};
 use mk_core::canon::CanonLocked;
 use mk_engine::humans::emotion::Feeling;
 use mk_engine::regional::actions::{NativeTimedActionCommand, TimedActionRequest};
+use mk_engine::regional::economy::enterprise::Payslip;
 use mk_engine::regional::economy::money::Holder;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::town::{HOMES, POWER};
@@ -82,6 +83,27 @@ fn end_the_month(life: &mut IslandLife) {
     life.advance(60).unwrap();
 }
 
+/// A payslip saying `id` was paid `cents` just now.
+fn payslip(life: &mut IslandLife, id: &str, cents: i64) {
+    let at_s = life.sim_time_s;
+    let business = &mut life.money.as_mut().unwrap().enterprises[0];
+    business.payslips.push(Payslip {
+        person: id.to_string(),
+        enterprise: business.name.clone(),
+        period_end_s: at_s,
+        hours_worked: 1.0,
+        leave_hours_taken: 0.0,
+        hourly_cents: cents,
+        gross: cents,
+        kiwisaver_employer: 0,
+        paid: cents,
+        kiwisaver_paid: 0,
+        owed: 0,
+        leave_balance_hours: 0.0,
+        processed_by: None,
+    });
+}
+
 /// Leave the first home's rent owing for longer than a month.
 fn fall_behind(life: &mut IslandLife) {
     let long_ago = life.sim_time_s;
@@ -139,6 +161,7 @@ fn a_household_that_can_pays_its_rent_and_power_in_full() {
     let mut life = island();
     let (_, tenant) = first_home(&life);
     give_money(&mut life, &tenant, 5_000_000);
+    payslip(&mut life, &tenant, 400_000);
     life.advance(DAY).unwrap();
     let before = [HOMES, POWER].map(|e| balance(&life, Holder::Enterprise(e.into())));
     end_the_month(&mut life);
@@ -157,13 +180,39 @@ fn a_household_buys_food_before_it_pays_rent() {
     let (_, tenant) = first_home(&life);
     // A few dollars: nowhere near a month's food.
     give_money(&mut life, &tenant, 500);
+    payslip(&mut life, &tenant, 400);
     end_the_month(&mut life);
     let home = &life.housing.as_ref().unwrap().homes[0];
+    assert_eq!(home.tenancy.rent_cents_per_month, 100);
     assert_eq!(
         home.tenancy.rent_billing.owed,
         home.tenancy.rent_cents_per_month
     );
     assert_eq!(balance(&life, Holder::Person(tenant)), 500);
+}
+
+#[test]
+fn rent_is_a_quarter_of_what_a_household_was_paid_and_no_more_than_the_market() {
+    let rent_after = |cents: i64| {
+        let mut life = island();
+        let (_, tenant) = first_home(&life);
+        payslip(&mut life, &tenant, cents);
+        end_the_month(&mut life);
+        let home = &life.housing.as_ref().unwrap().homes[0];
+        assert_eq!(
+            home.tenancy.rent_billing.owed,
+            home.tenancy.rent_cents_per_month
+        );
+        home.tenancy.rent_cents_per_month
+    };
+    assert_eq!(rent_after(0), 0, "nobody was paid, so there is no rent");
+    assert_eq!(rent_after(200_000), 50_000);
+    let market = rent_after(100_000_000);
+    assert!(
+        (250_000..270_000).contains(&market),
+        "$599 a week: {market}"
+    );
+    assert_eq!(rent_after(200_000_000), market);
 }
 
 #[test]

@@ -261,6 +261,9 @@ pub fn found_from_reference(
 pub const HEALTH: &str = "Gem Health";
 pub const SCHOOL: &str = "Gem School";
 pub const HOMES: &str = "Gem Homes";
+/// The businesses whose owners make up whatever their takings leave short on
+/// payday, while they have the money (owner, 2026-12-28).
+pub const OWNERS_COVER_PAY: [&str; 2] = [HEALTH, SCHOOL];
 pub const POWER: &str = "Gem Power";
 pub const GAS: &str = "Gem Gas";
 pub const BANK: &str = "Gem Bank";

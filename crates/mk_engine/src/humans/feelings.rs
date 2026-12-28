@@ -371,11 +371,7 @@ impl HumanBeing {
 
     /// Notice who is about: `in_sight` says whether someone is near enough to
     /// see, and `may_be_hit` whether they could be struck.
-    pub(super) fn notice_who_is_about(
-        &mut self,
-        in_sight: impl Fn(&str) -> bool,
-        may_be_hit: impl Fn(&str) -> bool,
-    ) {
+    pub(super) fn notice_who_is_about(&mut self, in_sight: impl Fn(&str) -> bool) {
         let mut provocation = Provocation::default();
         let mut offender_in_reach = false;
         for id in self.grudges.keys() {
@@ -383,7 +379,7 @@ impl HumanBeing {
             provocation.held = provocation.held.max(held);
             if in_sight(id) {
                 provocation.in_sight = provocation.in_sight.max(held);
-                offender_in_reach |= may_be_hit(id);
+                offender_in_reach = true;
             }
         }
         provocation.loved_one = self
@@ -517,11 +513,11 @@ mod tests {
         assert_eq!(human.regard_for("them"), Closeness::CloseFriend);
         human.wronged_by("them", 0.6);
         assert_eq!(human.regard_for("them"), Closeness::Acquaintance);
-        human.notice_who_is_about(|_| false, |_| true);
+        human.notice_who_is_about(|_| false);
         assert_eq!(human.emotion.provocation.in_sight, 0.0);
         assert!(human.emotion.provocation.held > 0.5);
         assert!(!human.dark_triad.offender_in_reach);
-        human.notice_who_is_about(|_| true, |_| true);
+        human.notice_who_is_about(|_| true);
         assert!(human.emotion.provocation.in_sight > 0.5);
         assert!(human.dark_triad.offender_in_reach);
     }

@@ -11,7 +11,7 @@ body (D78): 31 everyday emotions, 85 named ones and 15 dark facets.
 - **Who did it matters**: a wrong is held against the person who did it, eases over months and is
   made up for by gifts. Somebody who attacks goes for whoever they hold most against.
 - **Violence is neither barred nor pushed.** It comes from anger, malice and grudges, and guilt
-  holds back those who can feel it. The founders' Reverence Veto is unchanged.
+  holds back those who can feel it. Nobody is exempt, the founders included.
 - **Couples stay couples** (D79): partner first, then whoever they are closest to.
 - **Seeing it**: a person's page lists what they feel most, what lies beneath, their grudges and
   their dark side.
@@ -20,6 +20,20 @@ body (D78): 31 everyday emotions, 85 named ones and 15 dark facets.
 Ordinary tiredness counted as illness, so everyone was permanently sick (D80). Townspeople took one
 minute's drink and wandered off, so they went about badly dehydrated and in fear for their lives;
 they now drink with their meals (D80).
+
+## Wages, rent and the founders — 2026-12-28
+
+A year's run showed a town with no money: each home owed about $37,000 in rent and had no power,
+while the founders held $527,000 each. The owner decided three things:
+
+- **The founders make up unpaid clinic and school wages** while they have the money
+  (`town::OWNERS_COVER_PAY`, `IslandEconomy::owners_cover_pay`, D82). `FundEnterprise` is still how
+  money goes into any other business.
+- **Rent is a quarter of a household's pay**, at most the national median (D82). Debts already run
+  up in older saves still stand.
+- **Gem-D and Gem-K can die.** Their businesses, homes and money pass to their heirs, and a
+  business with no grown owner has its pay processed by its own staff (D81). Use
+  `IslandEconomy::owners`, not `FOUNDERS`, for whoever pays or is paid as owner.
 
 ## The town has homes, bills and things to buy — 2026-12-28
 
@@ -259,8 +273,7 @@ choices (what might save them gains, everything else fades, and a job is put
 down), their thoughts and speech, and how fast they walk and gather. The
 inspector shows it. Where it is first felt (a third of the way to death), the
 half of their strength lost at death and the day it takes to calm down are
-choices, not measurements. Gem-D and Gem-K feel it but still cannot die: the
-Reverence Veto (`governance`) protects them.
+choices, not measurements.
 
 **Tasks.** Someone in the middle of a timed task goes out for food and water
 and comes back to it, and the task stops while they are out.

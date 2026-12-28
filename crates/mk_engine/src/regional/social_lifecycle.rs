@@ -1087,6 +1087,10 @@ impl IslandLife {
             }
         }
 
+        if let Some(economy) = self.money.as_mut() {
+            economy.pass_shares_on(deceased_id, &heirs);
+        }
+
         self.society.estates.remove(deceased_id);
         let reverted_to_common_estate = heirs.is_empty();
         let record = EstateSettlementRecord {

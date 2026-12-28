@@ -965,7 +965,7 @@ mod tests {
             human.attention.cognitive_load = share(12);
             human.creativity.effective_insight_generation = share(13);
             human.dark_triad = human.dark_triad.step(&human.emotion);
-            human.notice_who_is_about(|_| true, |_| true);
+            human.notice_who_is_about(|_| true);
             pass(&mut human, 500);
             for emotion in &TAXONOMY {
                 let level = human.comprehensive_emotion.level(emotion.name);
@@ -985,7 +985,7 @@ mod tests {
             let mut human = someone();
             human.time_together.insert("them".into(), hours_together);
             human.wronged_by("them", 0.8);
-            human.notice_who_is_about(|_| true, |_| true);
+            human.notice_who_is_about(|_| true);
             pass(&mut human, 200);
             (
                 human.comprehensive_emotion.level("betrayal"),

@@ -1,8 +1,10 @@
 //! Payday comes every 14 days without anyone asking (Phase 4b Task 7, D62), and
 //! somebody has to process it: the business's administration team, or its
 //! owners until it has one.
-//! A business that is short pays what it can and owes the rest until the owner
-//! approves money from the founders, and a worker who dies is still paid.
+//! The founders make up what the clinic and school are short of while they
+//! have the money; after that a business pays what it can and owes the rest. A
+//! worker who dies is still paid, and a founder who dies leaves the businesses
+//! to their heirs.
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -215,6 +217,27 @@ fn fund(life: &mut IslandLife, cents: i64) -> Result<Applied, String> {
     .map_err(|e| e.to_string())
 }
 
+/// Put every cent the founders have in the bank, or give it back.
+fn bank_the_founders_money(life: &mut IslandLife) -> [i64; 2] {
+    ["Gem-D", "Gem-K"].map(|founder| {
+        let held = balance(life, &person(founder));
+        move_money(life, &person(founder), &Holder::Bank, held);
+        held
+    })
+}
+
+fn give_it_back(life: &mut IslandLife, held: [i64; 2]) {
+    for (founder, cents) in ["Gem-D", "Gem-K"].into_iter().zip(held) {
+        move_money(life, &Holder::Bank, &person(founder), cents);
+    }
+}
+
+fn move_money(life: &mut IslandLife, from: &Holder, to: &Holder, cents: i64) {
+    let now_s = life.sim_time_s;
+    let ledger = &mut life.money.as_mut().unwrap().ledger;
+    ledger.transfer(now_s, from, to, cents, "test").unwrap();
+}
+
 fn kill(life: &mut IslandLife, id: &str) {
     let human = life.humans.registry.get_human_mut(id).unwrap();
     human.profile.status = HumanStatus::Dead;
@@ -256,6 +279,7 @@ fn a_business_with_money_pays_its_staff_without_being_asked() {
 fn a_business_that_is_short_owes_its_staff_until_the_founders_fund_it() {
     let (mut life, nurse) = clinic_with_a_nurse();
     let before = balance(&life, &person(&nurse));
+    let savings = bank_the_founders_money(&mut life);
     reach_payday(&mut life);
     assert_eq!(
         balance(&life, &person(&nurse)),
@@ -264,6 +288,7 @@ fn a_business_that_is_short_owes_its_staff_until_the_founders_fund_it() {
     );
     assert_eq!(owed(&life, &nurse), Some(10 * RATE));
 
+    give_it_back(&mut life, savings);
     let (d, k) = (
         balance(&life, &person("Gem-D")),
         balance(&life, &person("Gem-K")),
@@ -345,8 +370,11 @@ fn wages_that_arrive_after_an_estate_is_settled_follow_it() {
     let (mut life, nurse) = clinic_with_a_nurse();
     kill(&mut life, &nurse);
     life.advance(STEP).unwrap();
-    // The clinic has nothing, so this payday only records the debt.
+    // Neither the clinic nor its owners have anything, so this payday only
+    // records the debt.
+    let savings = bank_the_founders_money(&mut life);
     reach_payday(&mut life);
+    give_it_back(&mut life, savings);
     assert_eq!(owed(&life, &nurse), Some(10 * RATE));
     life.apply_command(IslandCommand::SettleDeceasedEstate {
         deceased_id: nurse.clone(),
@@ -436,11 +464,103 @@ fn an_owner_processes_the_pay_and_it_takes_their_time() {
 }
 
 #[test]
-fn with_nobody_to_process_it_the_pay_waits() {
+fn the_founders_make_up_the_clinics_pay_while_they_have_the_money() {
+    let (mut life, nurse) = clinic_with_a_nurse();
+    let had = balance(&life, &person(&nurse));
+    let founders =
+        |life: &IslandLife| ["Gem-D", "Gem-K"].map(|founder| balance(life, &person(founder)));
+    // Gem-K has less than half of what is due, so Gem-D makes up the rest.
+    let spare = founders(&life)[1] - 1_000;
+    move_money(&mut life, &person("Gem-K"), &Holder::Bank, spare);
+    let [d, k] = founders(&life);
+
+    reach_payday(&mut life);
+
+    assert_eq!(balance(&life, &person(&nurse)) - had, 10 * RATE);
+    assert_eq!(owed(&life, &nurse), Some(0));
+    let [d_after, k_after] = founders(&life);
+    let slips = &clinic(&life).payslips;
+    let bill: i64 = slips.iter().map(|s| s.paid + s.kiwisaver_paid).sum();
+    assert_eq!(k_after, 0);
+    assert_eq!(
+        (d + k) - (d_after + k_after),
+        bill,
+        "exactly what was short"
+    );
+    assert_eq!(clinic(&life).month_income, 0, "their money is not takings");
+    life.audit_society().unwrap();
+}
+
+#[test]
+fn a_dead_founders_businesses_and_money_pass_to_their_partner() {
+    let (mut life, nurse) = clinic_with_a_nurse();
+    let savings = balance(&life, &person("Gem-K"));
+    let before = balance(&life, &person("Gem-D"));
+    kill(&mut life, "Gem-K");
+    life.advance(STEP).unwrap();
+
+    let money = life.money.as_ref().unwrap();
+    let all_theirs = vec![(person("Gem-D"), 1.0)];
+    assert_eq!(money.owners, all_theirs);
+    assert!(money
+        .enterprises
+        .iter()
+        .all(|e| e.shareholders == all_theirs));
+    assert!(balance(&life, &person("Gem-D")) >= before + savings - 100_000);
+    assert_eq!(balance(&life, &person("Gem-K")), 0);
+    assert_eq!(life.payroll_processors(town::HEALTH), ["Gem-D".to_string()]);
+
+    // Life goes on: wages are met, and the owner may still put money in.
+    let had = balance(&life, &person(&nurse));
+    reach_payday(&mut life);
+    assert_eq!(balance(&life, &person(&nurse)) - had, 10 * RATE);
+    fund(&mut life, 100).unwrap();
+    life.audit_society().unwrap();
+
+    // The dead stay dead in a save.
+    let restored = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    assert_eq!(restored.state_digest(), life.state_digest());
+    let gem_k = restored.humans.registry.get_human("Gem-K").unwrap();
+    assert_eq!(gem_k.profile.status, HumanStatus::Dead);
+}
+
+#[test]
+fn with_no_owner_left_the_staff_see_to_the_pay() {
     let (mut life, nurse) = clinic_with_a_nurse();
     fund(&mut life, 1_000_000).unwrap();
     let before = balance(&life, &person(&nurse));
-    // The nurse is no administrator and no owner.
+    kill(&mut life, "Gem-D");
+    kill(&mut life, "Gem-K");
+    life.advance(STEP).unwrap();
+    assert_eq!(
+        life.money.as_ref().unwrap().owners,
+        vec![(Holder::Bank, 1.0)],
+        "they left nobody"
+    );
+    let staff: Vec<String> = clinic(&life)
+        .staff
+        .iter()
+        .map(|s| s.person.clone())
+        .collect();
+    assert_eq!(life.payroll_processors(town::HEALTH), staff);
+
+    reach_payday(&mut life);
+    assert!(staff.contains(&processed_by(&life).unwrap()));
+    assert_eq!(balance(&life, &person(&nurse)) - before, 10 * RATE);
+    // The island runs on without them.
+    life.advance(86_400).unwrap();
+    life.audit_society().unwrap();
+}
+
+#[test]
+fn with_nobody_to_process_it_the_pay_waits() {
+    let (mut life, nurse) = clinic_with_a_nurse();
+    fund(&mut life, 1_000_000).unwrap();
+    let businesses = &mut life.money.as_mut().unwrap().enterprises;
+    let clinic = businesses.iter_mut().find(|e| e.name == town::HEALTH);
+    // An outside agent is all the staff there is, and decides for itself.
+    clinic.unwrap().staff.retain(|s| s.person == nurse);
+    let before = balance(&life, &person(&nurse));
     kill(&mut life, "Gem-D");
     kill(&mut life, "Gem-K");
     call_payday(&mut life);
@@ -448,7 +568,6 @@ fn with_nobody_to_process_it_the_pay_waits() {
         life.advance(STEP).unwrap();
     }
     assert!(pay_waiting(&life));
-    assert!(life.payroll_processors(town::HEALTH).is_empty());
     assert_eq!(balance(&life, &person(&nurse)), before);
 }
 

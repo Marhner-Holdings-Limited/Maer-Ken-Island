@@ -31,7 +31,6 @@ use super::ecology::{RegionalEcologyError, RegionalEcologyState};
 use super::economy::enterprise::{Enterprise, PayReference};
 use super::economy::island::{IslandEconomy, IslandEconomyError, PETROLEUM};
 use super::economy::market::Tariffs;
-use super::economy::money::founders_shares;
 use super::economy::money::FinanceReference;
 use super::energy::{solar_output_kw, EstateEnergy, FuelKind, ROOM_LIGHT_LUX};
 use super::estate_layout::{Space, SpaceId};
@@ -4651,7 +4650,7 @@ impl IslandLife {
         for name in [town::HEALTH, town::SCHOOL, town::ESTATE_FARM] {
             money
                 .enterprises
-                .push(Enterprise::new(name, founders_shares()));
+                .push(Enterprise::new(name, money.owners.clone()));
         }
         for person in &founded.people {
             let Some((enterprise, _role)) = &person.job else {
@@ -4831,13 +4830,23 @@ impl IslandLife {
         if !admins.is_empty() {
             return admins;
         }
-        enterprise
+        let owners: Vec<String> = enterprise
             .shareholders
             .iter()
             .filter_map(|(holder, _)| match holder {
                 super::economy::money::Holder::Person(id) if able(id) => Some(id.clone()),
                 _ => None,
             })
+            .collect();
+        if !owners.is_empty() {
+            return owners;
+        }
+        // Nobody grown owns it any more: its staff see to their own pay.
+        enterprise
+            .staff
+            .iter()
+            .filter(|s| able(&s.person))
+            .map(|s| s.person.clone())
             .collect()
     }
 
@@ -4934,6 +4943,19 @@ impl IslandLife {
             enterprise
                 .record_hours(&pay, processor, worked_s / 3_600.0)
                 .map_err(|e| IslandLifeError::Economy(e.into()))?;
+        }
+        if super::town::OWNERS_COVER_PAY.contains(&name) {
+            // An external agent's money is spent only when it chooses.
+            let embodiments = &self.embodiments;
+            money
+                .owners_cover_pay(now_s, name, &pay, |owner| {
+                    matches!(owner, super::economy::money::Holder::Person(id)
+                    if matches!(
+                        embodiments.cognition_provider(id),
+                        super::embodiment::CognitionProvider::Native
+                    ))
+                })
+                .map_err(IslandLifeError::Economy)?;
         }
         let slips = money
             .pay_staff_of(name, &pay, now_s, processor)
@@ -5868,6 +5890,11 @@ impl IslandLife {
             self.actions.cancel_for(id);
             self.society
                 .freeze_estate_on_death(id, self.tick, self.money.as_ref());
+            // A business cannot wait for an owner who will never come back.
+            if self.money.as_ref().is_some_and(|m| m.owns_a_share(id)) {
+                self.settle_deceased_estate(id)
+                    .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
+            }
         }
         Ok(())
     }

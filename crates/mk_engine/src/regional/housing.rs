@@ -10,9 +10,11 @@
 //!   the average New Zealand connection's electricity
 //!   (`household_electricity_kwh_per_icp_2024`) while anyone lives in it and
 //!   it is connected; its meter turns only for what the plant delivers.
-//! - **Bills** come once a month: the national median rent
-//!   (`median_weekly_rent_nz_2026_09`) and the power metered. The adults of a
-//!   household pay between them, but keep back a month's food first.
+//! - **Bills** come once a month: rent and the power metered. Rent is a
+//!   quarter of what the household was paid that month
+//!   (`income_related_rent_share_nz_2026`; owner, 2026-12-28), and never more
+//!   than the national median (`median_weekly_rent_nz_2026_09`). The adults
+//!   of a household pay between them, but keep back a month's food first.
 //! - **Falling behind**: power is cut after a month with nothing paid (the
 //!   owner's rule). Rent a month overdue is written up by whoever keeps Gem
 //!   Homes' books. Nobody is ever put out by the world: that takes a person
@@ -52,7 +54,10 @@ const THROTTLE_STEPS: u32 = 4;
 /// What a home costs and uses.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HousingModels {
-    pub rent_cents_per_week: f64,
+    /// What the home would let for: the most anybody is charged.
+    pub market_rent_cents_per_week: f64,
+    /// The share of a household's pay that goes on rent.
+    pub rent_share_of_pay: f64,
     /// Average draw of an occupied, connected home (kW).
     pub home_kw: f64,
 }
@@ -66,13 +71,19 @@ impl HousingModels {
                 .ok_or_else(|| format!("industry/{key} is missing"))
         };
         Ok(Self {
-            rent_cents_per_week: point("median_weekly_rent_nz_2026_09")? * CENTS_PER_DOLLAR as f64,
+            market_rent_cents_per_week: point("median_weekly_rent_nz_2026_09")?
+                * CENTS_PER_DOLLAR as f64,
+            rent_share_of_pay: point("income_related_rent_share_nz_2026")?,
             home_kw: point("household_electricity_kwh_per_icp_2024")? * 3_600.0 / SECONDS_PER_YEAR,
         })
     }
 
-    pub fn rent_cents_per_month(&self, month_s: u64) -> Cents {
-        (self.rent_cents_per_week * month_s as f64 / SECONDS_PER_WEEK).round() as Cents
+    /// The month's rent for a household paid `earned` in it.
+    pub fn rent_cents_per_month(&self, month_s: u64, earned: Cents) -> Cents {
+        let market = self.market_rent_cents_per_week * month_s as f64 / SECONDS_PER_WEEK;
+        (earned.max(0) as f64 * self.rent_share_of_pay)
+            .min(market)
+            .round() as Cents
     }
 }
 
@@ -242,12 +253,10 @@ impl IslandLife {
         let Some(cell) = self.town_cell.filter(|_| self.housing.is_none()) else {
             return Ok(());
         };
-        let models = self.housing_models()?;
         let Some(money) = self.money.as_mut() else {
             return Ok(());
         };
         money.register_enterprise(town::HOMES);
-        let rent = models.rent_cents_per_month(money.month_s);
         let mut households: BTreeMap<u32, Vec<String>> = BTreeMap::new();
         for id in &self.townsfolk {
             if let Some(n) = town::household_of(id)
@@ -263,7 +272,8 @@ impl IslandLife {
                 household: format!("town-{n}"),
                 bedrooms: town::bedrooms_for(members.len()),
                 // The household's worker was settled first.
-                tenancy: Tenancy::new(format!("Town House {n}"), format!("town-{n}-0"), rent),
+                // Nobody has been paid yet; the first month's end sets the rent.
+                tenancy: Tenancy::new(format!("Town House {n}"), format!("town-{n}-0"), 0),
                 meters: Meters::default(),
                 power_bill: BillingAccount::new(),
                 school_bill: BillingAccount::new(),
@@ -419,6 +429,7 @@ impl IslandLife {
         let services = self.service_models()?;
         let taught_h = self.housing.as_ref().map_or(0.0, |h| h.taught_h);
         let taught = self.share_taught(taught_h, month_s);
+        let models = self.housing_models()?;
         let mut bills = Vec::new();
         for (household, members) in &households {
             let payers: Vec<String> = members
@@ -441,7 +452,9 @@ impl IslandLife {
                 })
                 .count();
             let tuition = services.tuition_cents(pupils, month_s, taught);
-            bills.push((household.clone(), payers, food, tuition));
+            let earned = self.paid_since(members, at_s.saturating_sub(month_s));
+            let rent = models.rent_cents_per_month(month_s, earned);
+            bills.push((household.clone(), payers, food, tuition, rent));
         }
         let (Some(housing), Some(money), Some(tariffs)) = (
             self.housing.as_mut(),
@@ -452,7 +465,7 @@ impl IslandLife {
         };
         housing.taught_h = 0.0;
         let mut power_changed: Vec<(String, bool)> = Vec::new();
-        for (household, payers, food, tuition) in bills {
+        for (household, payers, food, tuition, rent) in bills {
             let Some(home) = housing
                 .homes
                 .iter_mut()
@@ -468,6 +481,7 @@ impl IslandLife {
                 home.tenancy.tenant = first.clone();
             }
             if home.owner.is_none() {
+                home.tenancy.rent_cents_per_month = rent;
                 home.tenancy
                     .rent_billing
                     .bill(at_s, home.tenancy.rent_cents_per_month);
@@ -520,6 +534,17 @@ impl IslandLife {
 
     pub(super) fn home_sale_models(&self) -> Result<HomeSaleModels, IslandLifeError> {
         HomeSaleModels::from_reference(self.labour.library()).map_err(missing)
+    }
+
+    /// What reached `people` in wages after `since`.
+    fn paid_since(&self, people: &[String], since: u64) -> Cents {
+        self.money
+            .iter()
+            .flat_map(|m| &m.enterprises)
+            .flat_map(|e| &e.payslips)
+            .filter(|slip| slip.period_end_s > since && people.contains(&slip.person))
+            .map(|slip| slip.paid)
+            .sum()
     }
 
     /// What `id` was paid before tax in the last year, from their payslips.

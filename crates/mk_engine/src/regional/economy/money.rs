@@ -530,9 +530,80 @@ pub fn founders_shares() -> Vec<(Holder, f64)> {
     ]
 }
 
+/// `cents` divided among `owners` by share: whole cents, with whatever
+/// rounding leaves over falling to the first.
+pub fn split_by_share(cents: Cents, owners: &[(Holder, f64)]) -> Vec<(Holder, Cents)> {
+    let mut parts: Vec<(Holder, Cents)> = owners
+        .iter()
+        .map(|(holder, share)| (holder.clone(), (cents as f64 * share).floor() as Cents))
+        .collect();
+    let rest: Cents = parts.iter().skip(1).map(|(_, part)| part).sum();
+    if let Some(first) = parts.first_mut() {
+        first.1 = cents - rest;
+    }
+    parts
+}
+
+/// `deceased`'s share passes to `heirs` in equal parts. With no heirs it goes
+/// to the surviving owners by share, or to the bank if there are none.
+pub fn pass_share_on(owners: &mut Vec<(Holder, f64)>, deceased: &str, heirs: &[String]) {
+    let gone = Holder::Person(deceased.to_string());
+    let Some(at) = owners.iter().position(|(holder, _)| *holder == gone) else {
+        return;
+    };
+    let (_, share) = owners.remove(at);
+    if heirs.is_empty() {
+        let left: f64 = owners.iter().map(|(_, s)| s).sum();
+        if left > 0.0 {
+            for (_, s) in owners.iter_mut() {
+                *s += share * *s / left;
+            }
+        } else {
+            owners.push((Holder::Bank, share));
+        }
+        return;
+    }
+    let each = share / heirs.len() as f64;
+    for heir in heirs {
+        let heir = Holder::Person(heir.clone());
+        match owners.iter_mut().find(|(holder, _)| *holder == heir) {
+            Some((_, s)) => *s += each,
+            None => owners.push((heir, each)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_split_loses_no_cent() {
+        let three: Vec<(Holder, f64)> = ["a", "b", "c"].map(|id| (person(id), 1.0 / 3.0)).into();
+        for cents in [0, 1, 100, 100_001] {
+            let parts = split_by_share(cents, &three);
+            assert_eq!(parts.iter().map(|(_, c)| c).sum::<Cents>(), cents);
+        }
+        assert_eq!(
+            split_by_share(100_001, &founders_shares()),
+            vec![(person("Gem-D"), 50_001), (person("Gem-K"), 50_000)]
+        );
+    }
+
+    #[test]
+    fn a_dead_owners_share_goes_to_heirs_then_survivors_then_the_bank() {
+        let mut owners = founders_shares();
+        pass_share_on(&mut owners, "Gem-D", &["Gem-K".into(), "child".into()]);
+        assert_eq!(
+            owners,
+            vec![(person("Gem-K"), 0.75), (person("child"), 0.25)]
+        );
+        pass_share_on(&mut owners, "nobody", &[]);
+        pass_share_on(&mut owners, "Gem-K", &[]);
+        assert_eq!(owners, vec![(person("child"), 1.0)]);
+        pass_share_on(&mut owners, "child", &[]);
+        assert_eq!(owners, vec![(Holder::Bank, 1.0)]);
+    }
 
     fn person(id: &str) -> Holder {
         Holder::Person(id.to_string())

@@ -41,6 +41,11 @@
       "licence": "Facts cited with attribution"
     },
     {
+      "key": "hud_irr_2026",
+      "citation": "Ministry of Housing and Urban Development (2026). Income-related rent subsidy, hud.govt.nz/funding-and-support/income-related-rent-subsidy, retrieved 2026-12-28.",
+      "licence": "Facts cited with attribution"
+    },
+    {
       "key": "tenancy_bonds_2026_09",
       "citation": "Ministry of Business, Innovation and Employment (2026). Rental Bond Data: by Territorial Authority (Monthly), September 2026, via Figure.NZ, Median weekly rent in New Zealand, all residential property types, figure.nz/chart/azFwYTVvUcrcxT3m-Cn6TyuSQBZ8Kacee, retrieved 2026-12-28.",
       "licence": "Facts cited with attribution"
@@ -197,6 +202,17 @@
         }
       },
       "note": "\"About 18 percent of women grocery shop on a given day for an average of 45 minutes compared with 11 percent of men who averaged 39 minutes.\" United States, for a supermarket; the typical value is the midpoint. No New Zealand figure was found."
+    },
+    {
+      "key": "income_related_rent_share_nz_2026",
+      "description": "Share of net income most New Zealand social housing tenants pay as income-related rent, 2026",
+      "unit": "fraction",
+      "source": "hud_irr_2026",
+      "confidence": "high",
+      "value": {
+        "point": 0.25
+      },
+      "note": "\"Generally set at 25 percent of their net income\"; the subsidy covers the balance up to the market rent. Rises to 30 percent of assessable income from 1 April 2027 (Work and Income, Changes to housing support, 2026)."
     },
     {
       "key": "median_weekly_rent_nz_2026_09",

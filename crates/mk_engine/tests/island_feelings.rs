@@ -20,6 +20,7 @@ use mk_engine::humans::lifecycle::conceive_embryo;
 use mk_engine::humans::reproduction::{Pregnancy, GESTATION_YEARS};
 use mk_engine::humans::{ActionKind, AgentWorldObservation, HumanBeing};
 use mk_engine::regional::commands::IslandCommand;
+use mk_engine::regional::economy::money::Holder;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::town::HEALTH;
 use mk_engine::validation::{default_reference_dir, ReferenceDomain, ReferenceLibrary};
@@ -263,6 +264,17 @@ fn pay_that_comes_gladdens_and_pay_that_does_not_saddens() {
                 cents: 1_000_000,
             })
             .expect("the founders fund the clinic");
+        } else {
+            // The founders would make up the pay if they had anything.
+            let (now_s, money) = (life.sim_time_s, life.money.as_mut().unwrap());
+            for founder in ["Gem-D", "Gem-K"] {
+                let founder = Holder::Person(founder.to_string());
+                let held = money.ledger.balance(&founder);
+                money
+                    .ledger
+                    .transfer(now_s, &founder, &Holder::Bank, held, "spent")
+                    .expect("it is theirs");
+            }
         }
         let clinic = life
             .money

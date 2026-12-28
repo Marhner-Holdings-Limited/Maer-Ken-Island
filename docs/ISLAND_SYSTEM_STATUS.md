@@ -304,11 +304,10 @@ commit before launching a long run.
 
 ## Deaths
 
-- **The founders Gem-D and Gem-K cannot die of natural causes.** Upstream's governance veto
-  (`crate::governance::check`, the "Reverence Veto") returns early from the lifecycle's death check
-  for protected entities, so a founders-only run can never show an old-age death, however long it
-  runs (the 17-year founders run has had none, and never will). Only settlers and the founders'
-  descendants can die. Violent death through the harm action is a separate path.
+- **The founders Gem-D and Gem-K can die like anybody else** (owner, 2026-12-28): of age, hunger,
+  thirst, cold, illness or violence. Until then the "Reverence Veto" (`crate::governance`) refused;
+  it now only stops them being deleted by command. Runs recorded before that date could not show a
+  founder's death. What they own passes to their heirs (D81).
 - **A death is now handled on the island** (found 2026-10-09: no one had ever died in any run, and the
   island never called `MaterialLedger::on_death`). Each step the dead are buried inside the audit
   (the body's carbon to detritus, its water to the soil, the estate position removed), the household
