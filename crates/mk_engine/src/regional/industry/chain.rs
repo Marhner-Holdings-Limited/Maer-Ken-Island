@@ -26,7 +26,7 @@ use crate::conservation::O2_PER_CARBON;
 
 use super::gas_plant::{process, GasDelivery, GasPlantModel, GasStore};
 use super::petroleum::{PetroleumField, PetroleumModel, BARREL_M3};
-use super::refinery::{products_kgc, refine, Product, RefineryModel, PRODUCTS};
+use super::refinery::{products_kgc, refine, reform_naphtha, Product, RefineryModel, PRODUCTS};
 use crate::regional::deposits::MineralDeposit;
 use crate::regional::economy::island::{IslandEconomy, IslandEconomyError, FOUNDERS, PETROLEUM};
 use crate::regional::economy::money::{Cents, Holder, MoneyError};
@@ -37,6 +37,10 @@ const SECONDS_PER_YEAR: f64 = 365.25 * 86_400.0;
 /// smallest real modular refineries (Phase 4b plan, Defaults). The owner may
 /// change it.
 pub const DEFAULT_REFINERY_BBL_PER_DAY: f64 = 500.0;
+
+/// Days of the refinery's full output its tanks hold. A choice: nobody buys
+/// most of what it makes, so it runs in campaigns and stops when they fill.
+pub const TANK_DAYS: f64 = 30.0;
 
 /// The models the chain runs on.
 #[derive(Debug, Clone, PartialEq)]
@@ -138,6 +142,21 @@ impl IndustryChain {
             .sum::<f64>()
             + self.store_kgc.iter().sum::<f64>()
             + self.gas.kgc()
+    }
+
+    /// Give a chain that has none tanks for [`TANK_DAYS`] of the refinery's
+    /// full output, and for the gas that reforming all of its naphtha gives
+    /// off: distilling crude makes none of its own.
+    pub fn build_tanks(&mut self, models: &ChainModels) {
+        if self.max_store_t.is_none() {
+            let crude_m3 = self.effective_nameplate_bbl_per_day(models) * BARREL_M3 * TANK_DAYS;
+            let run = refine(&models.refinery, crude_m3, &mut Ledger::new());
+            let mut tanks_t = run.products_t;
+            let naphtha_t = run.product_t(Product::Naphtha);
+            tanks_t[slot(Product::RefineryGas)] +=
+                reform_naphtha(&models.refinery, naphtha_t, 0.0).offgas_t;
+            self.max_store_t = Some(tanks_t);
+        }
     }
 
     /// Whether any product tank has reached its configured storage cap.
@@ -274,6 +293,22 @@ impl IndustryChain {
         self.store_t[k] -= taken;
         self.store_kgc[k] -= kgc;
         (taken, kgc)
+    }
+
+    /// Put enough naphtha through the reformer for up to `tonnes` of petrol;
+    /// returns the petrol made and its carbon (kg C). The off-gas joins the
+    /// refinery gas in store.
+    pub fn take_petrol(&mut self, models: &ChainModels, tonnes: f64) -> (f64, f64) {
+        let petrol_share = models.refinery.reformate_yield_wt_fraction;
+        if petrol_share <= 0.0 {
+            return (0.0, 0.0);
+        }
+        let (naphtha_t, naphtha_kgc) = self.take(Product::Naphtha, tonnes / petrol_share);
+        let run = reform_naphtha(&models.refinery, naphtha_t, naphtha_kgc);
+        let gas = slot(Product::RefineryGas);
+        self.store_t[gas] += run.offgas_t;
+        self.store_kgc[gas] += run.offgas_kgc;
+        (run.petrol_t, run.petrol_kgc)
     }
 
     /// Deliver up to `wanted_sales_gj` of sales gas and `wanted_lpg_t` of LPG

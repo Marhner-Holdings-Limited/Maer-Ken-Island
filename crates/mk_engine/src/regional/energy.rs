@@ -270,6 +270,10 @@ pub struct EstateVehicle {
     /// How much of `litres` the island refined itself.
     #[serde(default)]
     pub island: IslandFuel,
+    /// Where it was last driven to (domain metres), or None while it is
+    /// still in the garage it came with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stands_at_m: Option<(f64, f64)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -497,6 +501,7 @@ impl EstateEnergy {
                             litres: 0.0,
                             engine,
                             island: IslandFuel::default(),
+                            stands_at_m: None,
                         });
                     }
                 }
@@ -874,6 +879,13 @@ impl EstateEnergy {
     /// The estate vehicle called `name`, if there is one.
     pub fn vehicle_named(&self, name: &str) -> Option<&EstateVehicle> {
         self.vehicles.iter().find(|v| v.name == name)
+    }
+
+    /// Leave a vehicle standing at `at_m` (domain metres).
+    pub fn leave_vehicle(&mut self, vehicle_id: u64, at_m: (f64, f64)) {
+        if let Some(v) = self.vehicles.iter_mut().find(|v| v.item_id == vehicle_id) {
+            v.stands_at_m = Some(at_m);
+        }
     }
 
     /// Run a working machine for `hours`: the hours it actually runs

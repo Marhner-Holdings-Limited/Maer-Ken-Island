@@ -1,0 +1,317 @@
+//! The town's homes: the plant that powers them, the rent and power bills,
+//! food kept back before either is paid, and nobody put out unless a person
+//! chooses it.
+
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+
+use mk_core::canon::CanonLocked;
+use mk_engine::regional::actions::{NativeTimedActionCommand, TimedActionRequest};
+use mk_engine::regional::economy::money::Holder;
+use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
+use mk_engine::regional::town::{HOMES, POWER};
+use mk_island::{IslandProfile, IslandScenario};
+
+const HOUR: u64 = 3_600;
+const DAY: u64 = 86_400;
+
+fn repo(path: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(path)
+}
+
+fn canon() -> Arc<CanonLocked> {
+    Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).expect("canon"))
+}
+
+fn snapshot() -> IslandLifeSnapshot {
+    static BOOTSTRAPPED: OnceLock<IslandLifeSnapshot> = OnceLock::new();
+    BOOTSTRAPPED
+        .get_or_init(|| {
+            let mut scenario =
+                IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
+            scenario.profile = IslandProfile::test_small();
+            scenario.seed = [0; 32];
+            scenario.seed[0] = 16;
+            scenario.canon_path = repo("fixtures/island/canon.json");
+            scenario.spin_up_years = 0;
+            scenario.estate_patch.tree_cap = 50;
+            IslandLife::bootstrap(scenario, canon())
+                .expect("test island bootstraps")
+                .snapshot()
+        })
+        .clone()
+}
+
+fn island() -> IslandLife {
+    IslandLife::restore(canon(), snapshot()).expect("test island restores")
+}
+
+fn balance(life: &IslandLife, holder: Holder) -> i64 {
+    life.money.as_ref().unwrap().ledger.balance(&holder)
+}
+
+fn give_money(life: &mut IslandLife, id: &str, cents: i64) {
+    let now = life.sim_time_s;
+    life.money
+        .as_mut()
+        .unwrap()
+        .ledger
+        .transfer(
+            now,
+            &Holder::Person("Gem-D".into()),
+            &Holder::Person(id.into()),
+            cents,
+            "gift",
+        )
+        .expect("the founder can spare it");
+}
+
+/// The first home and the person it is let to.
+fn first_home(life: &IslandLife) -> (String, String) {
+    let tenancy = &life.housing.as_ref().unwrap().homes[0].tenancy;
+    (tenancy.house_label.clone(), tenancy.tenant.clone())
+}
+
+/// Bring the end of the month forward to the next step.
+fn end_the_month(life: &mut IslandLife) {
+    let now = life.sim_time_s;
+    life.money.as_mut().unwrap().next_month_s = now + 1;
+    life.advance(60).unwrap();
+}
+
+/// Leave the first home's rent owing for longer than a month.
+fn fall_behind(life: &mut IslandLife) {
+    let long_ago = life.sim_time_s;
+    let month_s = life.money.as_ref().unwrap().month_s;
+    let home = &mut life.housing.as_mut().unwrap().homes[0];
+    home.tenancy.rent_billing.bill(long_ago, 100_000);
+    // The debt is as old as it needs to be: books are kept in island time.
+    // Whole days, so that what is done by the clock still falls due.
+    life.sim_time_s += (month_s / DAY + 1) * DAY;
+    life.money.as_mut().unwrap().next_month_s = life.sim_time_s + month_s;
+}
+
+#[test]
+fn every_founding_household_has_a_home_and_nobody_shares_the_founders_house() {
+    let life = island();
+    let housing = life.housing.as_ref().expect("a town with homes");
+    let households: std::collections::BTreeSet<_> = life
+        .townsfolk
+        .iter()
+        .filter_map(|id| mk_engine::regional::town::household_of(id))
+        .collect();
+    assert_eq!(housing.homes.len(), households.len());
+    assert!(housing
+        .homes
+        .iter()
+        .all(|h| households.contains(h.household.as_str()) && h.tenancy.tenant != "Gem-D"));
+}
+
+#[test]
+fn meters_turn_only_for_power_the_plant_delivered() {
+    let mut life = island();
+    life.advance(DAY).unwrap();
+    let housing = life.housing.as_ref().unwrap();
+    let power = housing.power.as_ref().expect("the town's plant");
+    let metered: f64 = housing.homes.iter().map(|h| h.meters.kwh_total).sum();
+    assert!(metered > 0.0, "the homes used power");
+    assert!((metered - power.sold_kwh).abs() < 1e-6 * metered);
+    let used = power.sold_kwh + power.line_loss_kwh + power.ballast_kwh;
+    assert!((power.generated_kwh - used).abs() < 1e-6 * power.generated_kwh);
+}
+
+#[test]
+fn a_home_that_is_cut_off_uses_no_power() {
+    let mut life = island();
+    life.housing.as_mut().unwrap().homes[0].power_bill.connected = false;
+    // The river runs from the first hydrology step, six hours in.
+    life.advance(DAY).unwrap();
+    let homes = &life.housing.as_ref().unwrap().homes;
+    assert_eq!(homes[0].meters.kwh_total, 0.0);
+    assert!(homes[1..].iter().all(|h| h.meters.kwh_total > 0.0));
+}
+
+#[test]
+fn a_household_that_can_pays_its_rent_and_power_in_full() {
+    let mut life = island();
+    let (_, tenant) = first_home(&life);
+    give_money(&mut life, &tenant, 5_000_000);
+    life.advance(DAY).unwrap();
+    let before = [HOMES, POWER].map(|e| balance(&life, Holder::Enterprise(e.into())));
+    end_the_month(&mut life);
+    let home = &life.housing.as_ref().unwrap().homes[0];
+    assert_eq!(home.tenancy.rent_billing.owed, 0);
+    assert_eq!(home.power_bill.owed, 0);
+    // Half of a month's profit goes to the owners, so the rest is there.
+    let after = [HOMES, POWER].map(|e| balance(&life, Holder::Enterprise(e.into())));
+    assert!(after[0] > before[0] && after[1] > before[1], "{after:?}");
+    life.money.as_ref().unwrap().ledger.audit().unwrap();
+}
+
+#[test]
+fn a_household_buys_food_before_it_pays_rent() {
+    let mut life = island();
+    let (_, tenant) = first_home(&life);
+    // A few dollars: nowhere near a month's food.
+    give_money(&mut life, &tenant, 500);
+    end_the_month(&mut life);
+    let home = &life.housing.as_ref().unwrap().homes[0];
+    assert_eq!(
+        home.tenancy.rent_billing.owed,
+        home.tenancy.rent_cents_per_month
+    );
+    assert_eq!(balance(&life, Holder::Person(tenant)), 500);
+}
+
+#[test]
+fn overdue_rent_is_written_up_by_a_person_and_the_world_evicts_nobody() {
+    let mut life = island();
+    fall_behind(&mut life);
+    life.advance(2 * DAY).unwrap();
+    let home = &life.housing.as_ref().unwrap().homes[0];
+    let notice = home
+        .tenancy
+        .arrears_notice
+        .as_ref()
+        .expect("somebody wrote it up");
+    assert!(["Gem-D", "Gem-K"].contains(&notice.documented_by.as_str()));
+    assert!(!home.tenancy.evicted, "nobody chose to put them out");
+}
+
+#[test]
+fn an_eviction_needs_a_write_up_and_the_landlords_choice() {
+    let mut life = island();
+    let (house_label, tenant) = first_home(&life);
+    let evict = |who: &str| NativeTimedActionCommand {
+        inhabitant_id: who.to_string(),
+        request: TimedActionRequest::EvictTenant {
+            house_label: house_label.clone(),
+        },
+    };
+    assert!(
+        life.submit_native_timed_action(evict("Gem-K")).is_err(),
+        "nothing is owed"
+    );
+    fall_behind(&mut life);
+    life.advance(2 * DAY).unwrap();
+    assert!(
+        life.submit_native_timed_action(evict(&tenant)).is_err(),
+        "a tenant is not the landlord"
+    );
+    life.submit_native_timed_action(evict("Gem-K"))
+        .expect("the landlord may");
+    assert!(
+        !life.housing.as_ref().unwrap().homes[0].tenancy.evicted,
+        "it takes time"
+    );
+    life.advance(2 * DAY).unwrap();
+    let tenancy = &life.housing.as_ref().unwrap().homes[0].tenancy;
+    assert!(tenancy.evicted);
+    assert_eq!(tenancy.evicted_by.as_deref(), Some("Gem-K"));
+}
+
+#[test]
+fn homes_and_bills_survive_a_save() {
+    let mut life = island();
+    life.advance(6 * HOUR).unwrap();
+    let json = serde_json::to_string(&life.snapshot()).unwrap();
+    let mut restored = IslandLife::restore(canon(), serde_json::from_str(&json).unwrap()).unwrap();
+    assert_eq!(restored.housing, life.housing);
+    assert_eq!(restored.state_digest(), life.state_digest());
+    life.advance(2 * HOUR).unwrap();
+    restored.advance(2 * HOUR).unwrap();
+    assert_eq!(restored.state_digest(), life.state_digest());
+}
+
+#[test]
+fn a_town_saved_before_it_had_homes_is_given_them() {
+    let mut old = snapshot();
+    old.housing = None;
+    let life = IslandLife::restore(canon(), old).expect("an old save loads");
+    assert!(!life.housing.as_ref().unwrap().homes.is_empty());
+}
+
+/// Give `who` a payslip for a year's gross pay.
+fn earned(life: &mut IslandLife, who: &str, gross: i64) {
+    let now = life.sim_time_s;
+    let money = life.money.as_mut().unwrap();
+    let business = money.enterprises.iter_mut().next().unwrap();
+    let name = business.name.clone();
+    business
+        .payslips
+        .push(mk_engine::regional::economy::enterprise::Payslip {
+            person: who.into(),
+            enterprise: name,
+            period_end_s: now,
+            hours_worked: 1_800.0,
+            leave_hours_taken: 0.0,
+            hourly_cents: gross / 1_800,
+            gross,
+            kiwisaver_employer: 0,
+            paid: gross,
+            kiwisaver_paid: 0,
+            owed: 0,
+            leave_balance_hours: 0.0,
+            processed_by: None,
+        });
+}
+
+fn buy(who: &str) -> NativeTimedActionCommand {
+    NativeTimedActionCommand {
+        inhabitant_id: who.to_string(),
+        request: TimedActionRequest::BuyHome,
+    }
+}
+
+#[test]
+fn the_bank_wants_a_deposit_and_an_income() {
+    let mut life = island();
+    let (_, tenant) = first_home(&life);
+    assert!(
+        life.submit_native_timed_action(buy(&tenant)).is_err(),
+        "no savings and no pay"
+    );
+    // Enough for the deposit, but nothing to repay the rest from.
+    give_money(&mut life, &tenant, 25_000_000);
+    assert!(life.submit_native_timed_action(buy(&tenant)).is_err());
+    assert!(
+        life.submit_native_timed_action(buy("Gem-D")).is_err(),
+        "the founders rent nothing"
+    );
+}
+
+#[test]
+fn a_household_that_buys_its_home_owes_the_bank_and_no_more_rent() {
+    let mut life = island();
+    let (_, tenant) = first_home(&life);
+    life.advance(HOUR).unwrap();
+    give_money(&mut life, &tenant, 25_000_000);
+    earned(&mut life, &tenant, 15_000_000);
+    // Townsfolk are at home and awake in the day.
+    for _ in 0..48 {
+        if life.submit_native_timed_action(buy(&tenant)).is_ok() {
+            break;
+        }
+        if life.housing.as_ref().unwrap().homes[0].owner.is_some() {
+            break;
+        }
+        life.advance(HOUR).unwrap();
+    }
+    life.advance(4 * HOUR).unwrap();
+    let home = &life.housing.as_ref().unwrap().homes[0];
+    assert_eq!(home.owner.as_deref(), Some(tenant.as_str()));
+    let money = life.money.as_ref().unwrap();
+    let lent: i64 = money.ledger.loans().iter().map(|l| l.outstanding).sum();
+    assert!(lent > 0, "the bank lent the rest");
+    assert!(balance(&life, Holder::Person(tenant.clone())) >= 0);
+    money.ledger.audit().unwrap();
+
+    end_the_month(&mut life);
+    let home = &life.housing.as_ref().unwrap().homes[0];
+    assert_eq!(home.tenancy.rent_billing.owed, 0, "an owner owes no rent");
+    let json = serde_json::to_string(&life.snapshot()).unwrap();
+    let restored = IslandLife::restore(canon(), serde_json::from_str(&json).unwrap()).unwrap();
+    assert_eq!(restored.housing, life.housing);
+}

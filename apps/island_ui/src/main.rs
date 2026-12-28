@@ -28,7 +28,7 @@ use island_ui::inspectors;
 use island_ui::scene::{self, Point};
 use island_ui::source::{Island, LocalBackend, Snapshot};
 use island_ui::stems;
-use island_ui::{property, terrain};
+use island_ui::{places, property, terrain};
 
 const USAGE: &str = "\
 island-ui --server <url> [--token <token>]
@@ -683,6 +683,10 @@ struct Ground;
 #[derive(Component)]
 struct Woods;
 
+/// The town's houses and the oil fields' derricks on the island view.
+#[derive(Component)]
+struct Places;
+
 /// Marks everything on the estate, drawn in metres rather than in ten-
 /// kilometre units, and hidden unless the estate is what is being looked
 /// at.
@@ -968,6 +972,7 @@ fn main() {
             read_the_island,
             tint_the_ground,
             plant_the_forest,
+            mark_the_places,
             grow_the_stems,
             lay_the_stands,
             pick_a_view,
@@ -1207,6 +1212,74 @@ fn plant_the_forest(
         }
     }
     info!("the island's woods: {total} marks from the standing biomass");
+}
+
+/// Draw the town's houses and the oil fields' derricks, again whenever what
+/// they show has changed. They go with the ground, like the woods.
+fn mark_the_places(
+    mut commands: Commands,
+    scene: ForestScene,
+    mut drawn: Local<Vec<places::Symbol>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    old: Query<Entity, With<Places>>,
+) {
+    let Some(ground) = scene.island.0.terrain() else {
+        return;
+    };
+    let latest = &scene.latest.0;
+    let symbols = places::symbols(ground, (*latest.town).as_ref(), &latest.oil_fields);
+    if *drawn == symbols {
+        return;
+    }
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
+    let visibility = if *scene.showing == Showing::Island {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    for symbol in &symbols {
+        let w = symbol.width;
+        // A house is a block; a derrick is a tall thin spire.
+        let (mesh, lift, colour) = match symbol.kind {
+            places::Kind::Home => (
+                Mesh::from(Cuboid::new(w, 0.8 * w, w)),
+                0.4 * w,
+                Color::srgb(0.93, 0.86, 0.72),
+            ),
+            places::Kind::EmptyHome => (
+                Mesh::from(Cuboid::new(w, 0.8 * w, w)),
+                0.4 * w,
+                Color::srgb(0.45, 0.43, 0.42),
+            ),
+            places::Kind::Derrick => (
+                Mesh::from(Cone::new(0.5 * w, 3.0 * w)),
+                1.5 * w,
+                Color::srgb(0.72, 0.22, 0.14),
+            ),
+            places::Kind::SpentDerrick => (
+                Mesh::from(Cone::new(0.5 * w, 3.0 * w)),
+                1.5 * w,
+                Color::srgb(0.35, 0.33, 0.32),
+            ),
+        };
+        commands.spawn((
+            Ground,
+            Places,
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(materials.add(StandardMaterial {
+                base_color: colour,
+                perceptual_roughness: 0.8,
+                ..default()
+            })),
+            Transform::from_xyz(symbol.base.x, symbol.base.y + lift, symbol.base.z),
+            visibility,
+        ));
+    }
+    info!("the island's places: {} symbols", symbols.len());
+    *drawn = symbols;
 }
 
 /// Each mark as a four-sided spire, its base a quarter of its block wide

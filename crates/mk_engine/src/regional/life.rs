@@ -442,6 +442,10 @@ pub struct IslandLifeSnapshot {
     /// town was founded before it had one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stall: Option<super::stall::Stall>,
+    /// The town's homes and its power; none on an island saved before it had
+    /// them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub housing: Option<super::housing::TownHousing>,
     /// Opt-in mass-based personal inventories per human (R2).
     #[serde(default)]
     pub inventories: BTreeMap<String, super::inventory::PersonalInventory>,
@@ -639,7 +643,9 @@ pub struct IslandLife {
     enterprise_models: Option<super::industry::food_timber_estate::EnterpriseModels>,
     /// The potato garden behind the town's stall.
     pub stall: Option<super::stall::Stall>,
-    /// Its reference models and prices (read from the packs, not saved).
+    /// The town's homes, their bills and the plant that powers them.
+    pub housing: Option<super::housing::TownHousing>,
+    /// The stall's reference models and prices (read from the packs, not saved).
     pub(super) stall_models: Option<super::stall::StallModels>,
     /// Opt-in mass-based personal inventories per human (R2).
     pub inventories: BTreeMap<String, super::inventory::PersonalInventory>,
@@ -654,7 +660,7 @@ pub struct IslandLife {
     /// Opt-in D3 diurnal sea/land breeze and katabatic wind configuration.
     pub diurnal_wind: Option<super::weather::DiurnalWindConfig>,
     /// Sourced prices, loaded with the books.
-    tariffs: Option<Tariffs>,
+    pub(super) tariffs: Option<Tariffs>,
     topology: GridTopology,
     /// How the living world was spun up before the founders arrived, when
     /// this island was bootstrapped rather than restored (a record, not
@@ -996,6 +1002,7 @@ impl IslandLife {
             money: None,
             food_timber: None,
             stall: None,
+            housing: None,
             stall_models: None,
             enterprise_models: None,
             inventories: BTreeMap::new(),
@@ -1061,6 +1068,8 @@ impl IslandLife {
         if life.ecology.edible.is_none() {
             life.install_edible()?;
         }
+        life.install_housing()?;
+        life.install_wear()?;
         life.replay_log = super::replay::IslandReplayLog::new(life.scenario_digest_hex());
         Ok(life)
     }
@@ -1131,6 +1140,7 @@ impl IslandLife {
             money: self.money.clone(),
             food_timber: self.food_timber.clone(),
             stall: self.stall.clone(),
+            housing: self.housing.clone(),
             inventories: self.inventories.clone(),
             hot_water: self.hot_water.clone(),
             soil_nutrients: self.soil_nutrients.clone(),
@@ -1363,6 +1373,7 @@ impl IslandLife {
             money: snapshot.money,
             food_timber: snapshot.food_timber,
             stall: snapshot.stall,
+            housing: snapshot.housing,
             stall_models: None,
             enterprise_models: None,
             inventories: snapshot.inventories,
@@ -1407,6 +1418,9 @@ impl IslandLife {
             life.install_soil()?;
         }
         life.load_stall_models()?;
+        // Saved before the town had homes, or newly built.
+        life.install_housing()?;
+        life.install_wear()?;
         if life.food_timber.is_some() {
             let models = super::industry::food_timber_estate::EnterpriseModels::from_reference(
                 life.labour.library(),
@@ -1546,7 +1560,7 @@ impl IslandLife {
             let chain_kgc = match (&life.industry, &life.chain_models) {
                 (Some(chain), Some(models)) => chain.material_kgc(models),
                 _ => 0.0,
-            };
+            } + life.housing.as_ref().map_or(0.0, |h| h.gas_kgc());
             [
                 life.materials.stock_of(Reservoir::MaterialCarbon),
                 chain_kgc,
@@ -1639,7 +1653,7 @@ impl IslandLife {
         self.respired_since_meal.remove(id);
         self.lost_since_drink.remove(id);
         self.felling.remove(id);
-        self.hauling.remove(id);
+        self.drop_haul(id);
         self.water_trips.remove(id);
         self.foraging.remove(id);
         self.labour_kcal.remove(id);
@@ -1669,6 +1683,12 @@ impl IslandLife {
                     flow_m3_s: plant.diverted_m3_s(),
                 }
             })
+            .chain(
+                self.housing
+                    .iter()
+                    .filter_map(|h| h.power.as_ref())
+                    .map(|power| power.diversion(cols)),
+            )
             .collect();
         self.physical
             .step(
@@ -1790,6 +1810,10 @@ impl IslandLife {
                 plant.river_m3_s = river;
             }
         }
+        self.town_power_step(dt_physical as f64)?;
+        self.home_gas_step(dt_physical as f64)?;
+        self.town_care_step(dt_physical as f64)?;
+        self.home_buying_step()?;
         // Everybody burns food and loses water, wherever they live.
         let everyone: Vec<(String, LabourBody)> = self
             .humans
@@ -1976,10 +2000,10 @@ impl IslandLife {
                             .fell_tree(LabourTool::SteelAxe, log.diameter_m * 100.0)
                             .map_err(IslandLifeError::Labour)?;
                         let butt = log.butt_m();
-                        let distance_m = (butt.0 - at.0).hypot(butt.1 - at.1);
+                        let (distance_m, climb_m) = self.way_m(at, butt);
                         let walk_s = self
                             .labour
-                            .walking_time_s(&body, distance_m, self.climb_m(at, butt), 0.0)
+                            .walking_time_s(&body, distance_m, climb_m, 0.0)
                             .map_err(IslandLifeError::Labour)?;
                         let cut_s = f64::from(pieces - 1) * axe.duration_s;
                         let fallback_s = walk_s + cut_s;
@@ -2302,8 +2326,17 @@ impl IslandLife {
         };
         let (garage_m, _) = door_of(Kind::Garage)?;
         let (store_m, store_centre) = door_of(Kind::Workshop)?;
+        // A vehicle stays where it was last left.
+        let stands = |name: &str| {
+            self.energy
+                .vehicle_named(name)
+                .and_then(|v| v.stands_at_m)
+                .unwrap_or(garage_m)
+        };
         Some(timber::HaulSite {
             garage_m,
+            ute_m: stands(HAUL_UTE),
+            excavator_m: stands(HAUL_EXCAVATOR),
             store_m,
             store_carry_m: (store_centre.0 - store_m.0).hypot(store_centre.1 - store_m.1),
         })
@@ -2322,6 +2355,42 @@ impl IslandLife {
             to,
             layout.patch.cell_size_m,
         )
+    }
+
+    /// The distance and climb (m) of the way from `from` to `to`: straight
+    /// where nothing is in the way, otherwise round the estate's buildings
+    /// and the sea (D40). Where no way round is found the straight line
+    /// stands.
+    pub(super) fn way_m(&self, from: (f64, f64), to: (f64, f64)) -> (f64, f64) {
+        let layout = &self.placed.layout;
+        let elevation = &self.physical.geophysics.elevation_m;
+        let medium_m = self.domain.cell_size_m(DomainLevel::Medium);
+        let step_m = layout.patch.cell_size_m;
+        let straight = ((from.0 - to.0).hypot(from.1 - to.1), self.climb_m(from, to));
+        let dry = |p: (f64, f64)| {
+            let h = layout.ground_m(elevation, medium_m, p);
+            (h > 0.0).then_some(h)
+        };
+        let blocked = layout
+            .buildings
+            .iter()
+            .any(|b| b.rect_m.crossed_by(from, to))
+            || !timber::line_is_open(&dry, from, to, step_m);
+        if !blocked {
+            return straight;
+        }
+        let passable = |p: (f64, f64)| {
+            // A door is in its building's wall: the way starts and ends there.
+            if p != from && p != to && layout.buildings.iter().any(|b| b.rect_m.contains(p.0, p.1))
+            {
+                return None;
+            }
+            dry(p)
+        };
+        // No source gives the steepest ground these vehicles climb, so no
+        // grade is refused; the search still prefers the gentler way.
+        timber::terrain_route(passable, from, to, step_m, f64::MAX)
+            .map_or(straight, |r| (r.distance_m.max(straight.0), r.ascent_m))
     }
 
     /// Whether `id`, free to choose, hauls the log `job` would move rather
@@ -2468,9 +2537,17 @@ impl IslandLife {
         // estimate, so reserve the largest actual CrossCut range only after
         // every candidate plan has been built.
         let first = self.materials.next_log_id();
-        let climb = |from: (f64, f64), to: (f64, f64)| self.climb_m(from, to);
+        // The plans ask for the same few ways over and over.
+        let known = std::cell::RefCell::new(BTreeMap::new());
+        let route = |from: (f64, f64), to: (f64, f64)| {
+            let bits = |p: (f64, f64)| (p.0.to_bits(), p.1.to_bits());
+            *known
+                .borrow_mut()
+                .entry((bits(from), bits(to)))
+                .or_insert_with(|| self.way_m(from, to))
+        };
         let plans =
-            timber::haul_plans_over(&log, at, body, &self.labour, &site, &fleet, first, &climb)
+            timber::haul_plans_routed(&log, at, body, &self.labour, &site, &fleet, first, &route)
                 .map_err(IslandLifeError::Labour)?;
         let Some(mut selected) = timber::quickest(plans) else {
             return Ok(None);
@@ -2529,20 +2606,15 @@ impl IslandLife {
                             .labour
                             .fell_tree(LabourTool::CrosscutSaw, log.diameter_m * 100.0)
                             .map_err(IslandLifeError::Labour)?;
-                        let primary_distance = (butt.0 - at.0).hypot(butt.1 - at.1);
-                        let partner_distance = (butt.0 - partner_at.0).hypot(butt.1 - partner_at.1);
+                        let (primary_distance, primary_climb) = route(at, butt);
+                        let (partner_distance, partner_climb) = route(partner_at, butt);
                         let primary_walk_s = self
                             .labour
-                            .walking_time_s(body, primary_distance, self.climb_m(at, butt), 0.0)
+                            .walking_time_s(body, primary_distance, primary_climb, 0.0)
                             .map_err(IslandLifeError::Labour)?;
                         let partner_walk_s = self
                             .labour
-                            .walking_time_s(
-                                &partner_body,
-                                partner_distance,
-                                self.climb_m(partner_at, butt),
-                                0.0,
-                            )
+                            .walking_time_s(&partner_body, partner_distance, partner_climb, 0.0)
                             .map_err(IslandLifeError::Labour)?;
                         let crew_walk_s = primary_walk_s.max(partner_walk_s);
                         let saw_cut_s = f64::from(pieces - 1) * saw.duration_s;
@@ -2634,6 +2706,35 @@ impl IslandLife {
         );
     }
 
+    /// `id` will never finish their haul. The vehicle stays where they left
+    /// it, and what was on it is a log on the ground there again, for
+    /// somebody else to move.
+    fn drop_haul(&mut self, id: &str) {
+        let Some(job) = self.hauling.remove(id) else {
+            return;
+        };
+        let vehicle = match job.method {
+            timber::HaulMethod::Ute => self.energy.vehicle_named(HAUL_UTE),
+            timber::HaulMethod::Excavator => self.energy.vehicle_named(HAUL_EXCAVATOR),
+            timber::HaulMethod::OnFoot => None,
+        }
+        .map(|v| v.item_id);
+        let Some(vehicle) = vehicle else {
+            return;
+        };
+        let aboard: Vec<u64> = self
+            .materials
+            .logs()
+            .filter(|l| l.place == timber::LogPlace::Vehicle(vehicle))
+            .map(|l| l.id)
+            .collect();
+        for log_id in aboard {
+            if let Some(log) = self.materials.log_mut(log_id) {
+                log.place = timber::LogPlace::Ground;
+            }
+        }
+    }
+
     /// What a finished haul task does to the world.
     fn finish_haul_task(&mut self, task: &HaulTask, ledger: &mut Ledger) {
         use timber::{HaulAction, LogPlace};
@@ -2684,6 +2785,7 @@ impl IslandLife {
                     *km,
                     ledger,
                 );
+                self.energy.leave_vehicle(*vehicle_id, task.ends_at_m);
             }
             HaulAction::Unload { logs } => put(logs, LogPlace::Stored, Some(task.ends_at_m)),
             HaulAction::CarryToStore { log_id } => {
@@ -2702,6 +2804,7 @@ impl IslandLife {
                     );
                 }
                 self.energy.run_engine_hours(*vehicle_id, *hours, ledger);
+                self.energy.leave_vehicle(*vehicle_id, task.ends_at_m);
             }
             HaulAction::Lift { vehicle_id, log_id } => {
                 put(&[*log_id], LogPlace::Vehicle(*vehicle_id), None);
@@ -2820,33 +2923,34 @@ impl IslandLife {
             };
             let store_kg = match &larder {
                 _ if at_home => self.pantry_kg(),
-                Some(owner) if in_town => self
+                Some((owner, food)) if in_town => self
                     .society
-                    .holding(owner, Material::PlantFood)
-                    .min(self.materials.stock_kg(Material::PlantFood)),
+                    .holding(owner, *food)
+                    .min(self.materials.stock_kg(*food)),
                 _ => 0.0,
             };
+            let food = match &larder {
+                Some((_, food)) if !at_home => *food,
+                _ => Material::PlantFood,
+            };
+            let meal_carbon_per_kg = composition(food).carbon_per_kg;
             if store_kg > 0.0 && !shopping_only {
                 // A meal takes the time a meal takes.
-                let kg = owed_kgc.min(self.eats_kgc(id, dt_s)?) / carbon_per_kg;
+                let kg = owed_kgc.min(self.eats_kgc(id, dt_s)?) / meal_carbon_per_kg;
                 let kg = kg.min(store_kg);
                 let mut eaten = 0.0;
                 self.audited(|life, ledger| {
-                    if life
-                        .materials
-                        .eat(id, Material::PlantFood, kg, ledger)
-                        .is_ok()
-                    {
+                    if life.materials.eat(id, food, kg, ledger).is_ok() {
                         eaten = kg;
                     }
                 })?;
-                if let Some(owner) = &larder {
+                if let Some((owner, food)) = &larder {
                     self.society
-                        .debit_holding(owner, Material::PlantFood, eaten)
+                        .debit_holding(owner, *food, eaten)
                         .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
                 }
-                self.feed_body(id, eaten * carbon_per_kg, owed_kgc);
-                owed_kgc = (owed_kgc - eaten * carbon_per_kg).max(0.0);
+                self.feed_body(id, eaten * meal_carbon_per_kg, owed_kgc);
+                owed_kgc = (owed_kgc - eaten * meal_carbon_per_kg).max(0.0);
                 if owed_kgc <= FOOD_NEED_ROUNDING_EPSILON_KGC {
                     owed_kgc = 0.0;
                 }
@@ -3722,7 +3826,7 @@ impl IslandLife {
         }
         let (shopped, fed): (Vec<_>, Vec<_>) = fed.into_iter().partition(|(_, t)| t.buying);
         for (id, trip) in shopped {
-            self.buy_food(&id, trip.load_kg)?;
+            self.buy_food(&id, trip.kgc)?;
         }
         if fed.is_empty() {
             return Ok(());
@@ -4260,6 +4364,31 @@ impl IslandLife {
             .collect();
     }
 
+    /// Growth follows the soil's store, hydro plants wear and the refinery's
+    /// tanks can fill, on every island. The soil of an island saved before this is taken as its
+    /// healthy state, and its plants as new.
+    fn install_wear(&mut self) -> Result<(), IslandLifeError> {
+        if self.soil_nutrients.is_none() {
+            self.soil_nutrients = self
+                .ecology
+                .soil
+                .as_ref()
+                .map(super::soil::SoilNutrientState::from_steady_state);
+        }
+        if self.hydro_plant_states.is_empty() && !self.energy.hydro.is_empty() {
+            let state =
+                super::industry::hydro::HydroPlantState::from_reference(self.labour.library())
+                    .map_err(|e| {
+                        IslandLifeError::Labour(super::labour::LabourError::MissingReference(e))
+                    })?;
+            self.hydro_plant_states = vec![state; self.energy.hydro.len()];
+        }
+        if let (Some(chain), Some(models)) = (self.industry.as_mut(), self.chain_models.as_ref()) {
+            chain.build_tanks(models);
+        }
+        Ok(())
+    }
+
     /// Opt into D3 diurnal sea/land breezes and katabatic slope winds during
     /// hourly weather updates.
     pub fn enable_diurnal_winds(&mut self, config: super::weather::DiurnalWindConfig) {
@@ -4347,9 +4476,7 @@ impl IslandLife {
             money.enable_payroll(self.sim_time_s);
             return Ok(());
         }
-        let finance = FinanceReference::from_reference(self.labour.library()).map_err(|e| {
-            IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
-        })?;
+        let finance = self.finance_reference()?;
         let has_oil = self.industry.as_ref().is_some_and(|c| !c.fields.is_empty());
         let enterprises: &[&str] = if has_oil { &[PETROLEUM] } else { &[] };
         let mut money = IslandEconomy::open(
@@ -4520,7 +4647,7 @@ impl IslandLife {
 
     /// Whether `id` is out for food or water, on a saw crew or at a timed
     /// task, and so cannot also be at work.
-    fn is_on_an_errand(&self, id: &str) -> bool {
+    pub(super) fn is_on_an_errand(&self, id: &str) -> bool {
         self.actions.has_active(id)
             || self.foraging.contains_key(id)
             || self.water_trips.contains_key(id)
@@ -4573,6 +4700,11 @@ impl IslandLife {
             for enterprise in &mut money.enterprises {
                 if enterprise.staff.iter().any(|s| s.person == id) {
                     let mut hours = dt_s / 3_600.0;
+                    if let (town::SCHOOL, Some(housing)) =
+                        (enterprise.name.as_str(), self.housing.as_mut())
+                    {
+                        housing.taught_h += hours;
+                    }
                     if let (town::ESTATE_FARM, Some(stall), Some(models)) = (
                         enterprise.name.as_str(),
                         self.stall.as_mut(),
@@ -4600,6 +4732,8 @@ impl IslandLife {
             economy.call_scheduled_paydays(now_s);
         }
         self.take_up_payroll()?;
+        self.bill_homes()?;
+        self.take_up_arrears()?;
         if let Some(economy) = self.money.as_mut() {
             economy.advance(now_s).map_err(IslandLifeError::Economy)?;
         }
@@ -4651,22 +4785,44 @@ impl IslandLife {
                 .collect()
         });
         for enterprise in waiting {
-            let taker = self.payroll_processors(&enterprise).into_iter().find(|id| {
-                matches!(
-                    self.embodiments.cognition_provider(id),
-                    super::embodiment::CognitionProvider::Native
-                ) && !self.is_on_an_errand(id)
-                    && self.humans.registry.get_human(id).is_some_and(|h| {
-                        !h.circadian.asleep && !answers_the_body(h.economy_action.kind)
-                    })
-            });
-            if let Some(inhabitant_id) = taker {
+            if let Some(inhabitant_id) = self.free_bookkeeper(&enterprise) {
                 self.submit_native_timed_action(super::actions::NativeTimedActionCommand {
                     inhabitant_id,
                     request: super::actions::TimedActionRequest::ProcessPayroll { enterprise },
                 })
                 .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
             }
+        }
+        Ok(())
+    }
+
+    /// The first of those who keep `enterprise`'s books who decides for
+    /// themselves, is awake and has nothing more pressing to do.
+    fn free_bookkeeper(&self, enterprise: &str) -> Option<String> {
+        self.payroll_processors(enterprise).into_iter().find(|id| {
+            matches!(
+                self.embodiments.cognition_provider(id),
+                super::embodiment::CognitionProvider::Native
+            ) && !self.is_on_an_errand(id)
+                && self.humans.registry.get_human(id).is_some_and(|h| {
+                    !h.circadian.asleep && !answers_the_body(h.economy_action.kind)
+                })
+        })
+    }
+
+    /// Where rent is a month overdue, whoever keeps Gem Homes' books sits
+    /// down and writes it up. Putting anybody out is never taken up here: a
+    /// person has to choose it.
+    fn take_up_arrears(&mut self) -> Result<(), IslandLifeError> {
+        if self.actions.arrears_in_hand() || self.arrears_to_document().is_empty() {
+            return Ok(());
+        }
+        if let Some(inhabitant_id) = self.free_bookkeeper(super::town::HOMES) {
+            self.submit_native_timed_action(super::actions::NativeTimedActionCommand {
+                inhabitant_id,
+                request: super::actions::TimedActionRequest::DocumentArrears,
+            })
+            .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
         }
         Ok(())
     }
@@ -4725,6 +4881,12 @@ impl IslandLife {
         Ok(slips.len())
     }
 
+    /// The bank's terms, from the reference packs.
+    pub(super) fn finance_reference(&self) -> Result<FinanceReference, IslandLifeError> {
+        FinanceReference::from_reference(self.labour.library())
+            .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}"))))
+    }
+
     /// Sell a town home from the founders to `buyer` using the island's bank
     /// terms when `mortgage_months` is provided (Task 7 / Task 8).
     pub fn sell_home_to_villager(
@@ -4734,9 +4896,7 @@ impl IslandLife {
         mortgage_months: Option<u32>,
         memo: &str,
     ) -> Result<(), IslandLifeError> {
-        let finance = FinanceReference::from_reference(self.labour.library()).map_err(|e| {
-            IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
-        })?;
+        let finance = self.finance_reference()?;
         let now_s = self.sim_time_s;
         let money = self
             .money
@@ -4755,9 +4915,7 @@ impl IslandLife {
         price_cents: i64,
         mortgage_months: Option<u32>,
     ) -> Result<(), IslandLifeError> {
-        let finance = FinanceReference::from_reference(self.labour.library()).map_err(|e| {
-            IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
-        })?;
+        let finance = self.finance_reference()?;
         let now_s = self.sim_time_s;
         let money = self
             .money
@@ -4942,13 +5100,11 @@ impl IslandLife {
         if self.industry.as_ref().is_some_and(|c| !c.fields.is_empty()) {
             // The depot delivers only what the founders can pay for at the pump
             // price (Task 7); with no books the delivery is not charged.
-            let price = match (self.money.as_ref(), self.tariffs.as_ref()) {
-                (Some(money), Some(tariffs)) => money
-                    .diesel_budget()
-                    .map(|budget| (budget, tariffs.diesel_cents_per_litre)),
+            let budget = match (self.money.as_ref(), self.tariffs.as_ref()) {
+                (Some(money), Some(tariffs)) => money.diesel_budget().map(|b| (b, *tariffs)),
                 _ => None,
             };
-            let mut delivered_l = 0.0;
+            let mut sold: Vec<(&str, super::economy::money::Cents)> = Vec::new();
             self.audited(|life, ledger| {
                 let (Some(chain), Some(models)) =
                     (life.industry.as_mut(), life.chain_models.as_ref())
@@ -4956,25 +5112,40 @@ impl IslandLife {
                     return;
                 };
                 chain.step(dt_s, models, ledger);
-                let mut wanted_l = (life.scenario.estate_energy.diesel_litres
-                    - life.energy.stored_litres(FuelKind::Diesel))
-                .max(0.0);
-                if let Some((budget, cents_per_l)) = price {
-                    // Less a cent for the price's rounding.
-                    wanted_l = wanted_l.min(((budget - 1).max(0) as f64 / cents_per_l).max(0.0));
+                let config = &life.scenario.estate_energy;
+                let mut left = budget.as_ref().map(|(cents, _)| *cents);
+                for (fuel, name, full_l) in [
+                    (FuelKind::Diesel, "diesel", config.diesel_litres),
+                    (FuelKind::Petrol, "petrol", config.petrol_litres),
+                ] {
+                    let mut wanted_l = (full_l - life.energy.stored_litres(fuel)).max(0.0);
+                    let cents_per_l = budget.as_ref().map(|(_, t)| match fuel {
+                        FuelKind::Diesel => t.diesel_cents_per_litre,
+                        FuelKind::Petrol => t.petrol_cents_per_litre,
+                    });
+                    if let (Some(left), Some(cents_per_l)) = (left, cents_per_l) {
+                        // Less a cent for the price's rounding.
+                        wanted_l = wanted_l.min(((left - 1).max(0) as f64 / cents_per_l).max(0.0));
+                    }
+                    let l_per_t = 1000.0 / fuel.kg_per_litre();
+                    let (tonnes, kgc) = match fuel {
+                        FuelKind::Diesel => chain.take(Product::Distillate, wanted_l / l_per_t),
+                        FuelKind::Petrol => chain.take_petrol(models, wanted_l / l_per_t),
+                    };
+                    let litres = tonnes * l_per_t;
+                    life.energy.deliver_island_fuel(fuel, litres, kgc);
+                    if let (Some(left), Some(cents_per_l)) = (left.as_mut(), cents_per_l) {
+                        let cents = (litres * cents_per_l).round() as super::economy::money::Cents;
+                        *left -= cents;
+                        sold.push((name, cents));
+                    }
                 }
-                let per_t = 1000.0 / FuelKind::Diesel.kg_per_litre();
-                let (tonnes, kgc) = chain.take(Product::Distillate, wanted_l / per_t);
-                life.energy
-                    .deliver_island_fuel(FuelKind::Diesel, tonnes * per_t, kgc);
-                delivered_l = tonnes * per_t;
             })?;
             let now_s = self.sim_time_s;
-            if let (Some(money), Some(tariffs)) = (self.money.as_mut(), self.tariffs.as_ref()) {
-                let cents = tariffs.diesel_price(delivered_l);
-                if cents > 0 {
+            if let Some(money) = self.money.as_mut() {
+                for (name, cents) in sold.into_iter().filter(|(_, cents)| *cents > 0) {
                     money
-                        .sell_diesel(now_s, cents)
+                        .sell_fuel(now_s, cents, name)
                         .map_err(IslandLifeError::Economy)?;
                 }
             }
@@ -5861,8 +6032,10 @@ impl IslandLife {
                     .cloned()
                     .collect();
                 let provided = self.provided_for();
+                let housed = self.housed_in_town();
                 let ctx = RegionalHumanContext {
                     jobs: &jobs,
+                    town_homes: self.town_cell.map(|cell| (cell, &housed)),
                     counted_food: Some(super::humans::CountedFood {
                         pantry: (self.pantry_kg() > 0.0).then_some(self.placed.location),
                         town: self.town_cell,
@@ -5976,7 +6149,7 @@ impl IslandLife {
                 self.lost_since_drink.remove(&id);
                 self.felling.remove(&id);
                 self.mining.remove(&id);
-                self.hauling.remove(&id);
+                self.drop_haul(&id);
                 self.water_trips.remove(&id);
                 self.foraging.remove(&id);
                 self.labour_kcal.remove(&id);
@@ -6121,6 +6294,9 @@ impl IslandLife {
         if let Some(stall) = &self.stall {
             h.update(canonical(stall).as_bytes());
         }
+        if let Some(housing) = &self.housing {
+            h.update(canonical(housing).as_bytes());
+        }
         if let Some(food_timber) = &self.food_timber {
             h.update(canonical(food_timber).as_bytes());
         }
@@ -6200,7 +6376,7 @@ fn attach_estate_hydro(energy: &mut EstateEnergy, placed: &PlacedEstate, domain:
 
 /// An action someone chooses when they mean to get something done, rather
 /// than to meet a need of the body or of company.
-fn is_working(kind: crate::humans::ActionKind) -> bool {
+pub(super) fn is_working(kind: crate::humans::ActionKind) -> bool {
     matches!(
         kind,
         crate::humans::ActionKind::Gather
@@ -6214,7 +6390,7 @@ fn is_working(kind: crate::humans::ActionKind) -> bool {
 }
 
 /// An action that answers a need of the body.
-fn answers_the_body(kind: crate::humans::ActionKind) -> bool {
+pub(super) fn answers_the_body(kind: crate::humans::ActionKind) -> bool {
     matches!(
         kind,
         crate::humans::ActionKind::Rest
@@ -6242,6 +6418,78 @@ mod tests {
     /// day's gold lands in the store and the gravel leaves the site.
     /// Gives every living person enough practice at `task` to work at the
     /// packs' time (R11).
+    fn small_patch_life() -> IslandLife {
+        let mut scenario =
+            IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
+        scenario.estate_patch.tree_cap = 50;
+        let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
+        IslandLife::bootstrap(scenario, canon).expect("the island bootstraps")
+    }
+
+    #[test]
+    fn a_way_goes_round_a_building_and_is_straight_without_one() {
+        let life = small_patch_life();
+        let r = life
+            .placed
+            .layout
+            .buildings
+            .iter()
+            .find(|b| b.kind == crate::organisms::property::PropertyBuildingKind::House)
+            .expect("the estate has a house")
+            .rect_m;
+        let y = 0.5 * (r.y0 + r.y1);
+        let (west, east) = ((r.x0 - 2.0, y), (r.x1 + 2.0, y));
+        let through = east.0 - west.0;
+        let (round, _) = life.way_m(west, east);
+        assert!(
+            round > through + 1.0,
+            "{round} m round, {through} m through"
+        );
+        let (beside, _) = life.way_m(west, (west.0, y + 1.0));
+        assert!((beside - 1.0).abs() < 1e-9, "{beside}");
+    }
+
+    #[test]
+    fn logs_on_a_vehicle_nobody_will_drive_again_can_still_be_moved() {
+        let mut life = small_patch_life();
+        let log_id = add_test_ground_log(&mut life);
+        let ute = life.energy.vehicle_named(HAUL_UTE).unwrap().item_id;
+        let left_at = (life.haul_site().unwrap().garage_m.0 + 50.0, 0.0);
+        life.hauling.insert(
+            "Gem-D".into(),
+            HaulJob {
+                log_id,
+                method: timber::HaulMethod::Ute,
+                tasks: Default::default(),
+                worked_s: 0.0,
+            },
+        );
+        let mut ledger = Ledger::new();
+        life.finish_haul_task(
+            &HaulTask {
+                action: timber::HaulAction::Drive {
+                    vehicle_id: ute,
+                    km: 0.05,
+                    logs: vec![log_id],
+                },
+                duration_s: 10.0,
+                met: 2.0,
+                ends_at_m: left_at,
+            },
+            &mut ledger,
+        );
+        assert_eq!(life.haul_site().unwrap().ute_m, left_at);
+        life.drop_haul("Gem-D");
+        let log = life.materials.log(log_id).unwrap();
+        assert_eq!(log.place, timber::LogPlace::Ground);
+        assert_eq!(log.position_m, left_at);
+        assert_eq!(
+            life.haul_site().unwrap().ute_m,
+            left_at,
+            "the ute stays put"
+        );
+    }
+
     fn practise_everyone(life: &mut IslandLife, task: Task) {
         let ids: Vec<String> = life
             .humans

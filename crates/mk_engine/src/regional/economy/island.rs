@@ -410,6 +410,32 @@ impl IslandEconomy {
         })
     }
 
+    /// `payer` pays up to `offered` cents of `account` to `supplier`, as far
+    /// as their money goes. Returns what was paid, booked as its takings.
+    pub fn pay_bill(
+        &mut self,
+        at_s: u64,
+        payer: &str,
+        account: &mut BillingAccount,
+        supplier: &str,
+        offered: Cents,
+    ) -> Result<Cents, IslandEconomyError> {
+        // An island without this supplier has run up no bill with it.
+        if account.owed <= 0 || offered <= 0 {
+            return Ok(0);
+        }
+        let company = self
+            .enterprises
+            .iter_mut()
+            .find(|e| e.name == supplier)
+            .ok_or_else(|| IslandEconomyError::UnknownEnterprise(supplier.to_string()))?;
+        let payer = Holder::Person(payer.to_string());
+        let offered = offered.min(self.ledger.balance(&payer));
+        let paid = account.pay(&mut self.ledger, at_s, &payer, &company.holder(), offered)?;
+        company.book_income(paid);
+        Ok(paid)
+    }
+
     /// Have a human accountant (`accountant_id`) inspect a tenant's rent and
     /// utility billing accounts and document a formal [`DelinquencyNotice`]
     /// if rent is unpaid past 1 month or both utilities are disconnected.
@@ -585,6 +611,16 @@ impl IslandEconomy {
     /// shares are paid or neither: a household that cannot pay the whole
     /// price is refused, and nothing moves.
     pub fn sell_diesel(&mut self, at_s: u64, cents: Cents) -> Result<(), IslandEconomyError> {
+        self.sell_fuel(at_s, cents, "diesel")
+    }
+
+    /// As [`Self::sell_diesel`], for any of the depot's fuels.
+    pub fn sell_fuel(
+        &mut self,
+        at_s: u64,
+        cents: Cents,
+        fuel: &str,
+    ) -> Result<(), IslandEconomyError> {
         let Some(company) = self.enterprises.iter_mut().find(|e| e.name == PETROLEUM) else {
             return Ok(());
         };
@@ -610,8 +646,7 @@ impl IslandEconomy {
         }
         for (buyer, share) in &shares {
             if *share > 0 {
-                self.ledger
-                    .transfer(at_s, buyer, &seller, *share, "diesel")?;
+                self.ledger.transfer(at_s, buyer, &seller, *share, fuel)?;
             }
         }
         company.book_income(cents);

@@ -55,6 +55,28 @@ export function mediumCellCentre(cell, cellSizeM) {
   return [(col + 0.5) * cellSizeM, (row + 0.5) * cellSizeM];
 }
 
+/** One table row per town home: who has it and what it owes. A backend older
+ *  than the homes gives no rows. */
+export function townHomeRows(homes, dollars) {
+  return (homes ?? []).map((h) => {
+    const owed = h.rent_owed_cents + h.power_owed_cents + h.school_owed_cents;
+    let standing = "Paid up";
+    if (h.evicted) standing = "Household put out";
+    else if (h.arrears_written_up) standing = "Overdue rent written up";
+    else if (owed > 0) standing = "Behind";
+    return [
+      h.label,
+      String(h.people),
+      String(h.bedrooms),
+      h.owner ? `Owned by ${h.owner}` : `Let to ${h.tenant}`,
+      h.owner ? "None" : dollars(h.rent_cents_per_month),
+      dollars(owed),
+      h.power_connected ? "On" : "Cut off",
+      standing,
+    ];
+  });
+}
+
 /** Detailed employment from the town's actual enterprise rosters.
  * Missing fields on an older backend must not create fictional workers.
  * A stable order makes the panel easier to scan between live updates.

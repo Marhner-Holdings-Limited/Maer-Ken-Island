@@ -146,8 +146,10 @@ fn the_garden_yields_only_what_it_was_worked_for() {
         grown > 0.0 && grown <= used * KG_PER_HOUR * (1.0 + 1e-9),
         "{grown} kg from {used} h"
     );
-    // Three days want ten hours and a bit; nobody is paid for more.
-    assert!(hours <= 3.0 * 154.19 * 8.0 / 365.25 + 1e-6, "{hours} h");
+    // Three days of the garden and 54 sheep want eleven hours or so; nobody
+    // is paid for more.
+    let year_h = 154.19 * 8.0 + 54.0 * 4.0;
+    assert!(hours <= 3.0 * year_h / 365.25 + 1e-6, "{hours} h");
     worked.audit_society().unwrap();
 }
 
@@ -340,5 +342,77 @@ fn nobody_under_age_spends_and_an_agents_money_waits_for_its_word() {
     advance_until(&mut life, DAY, |l| !l.foraging.contains_key(&guest));
     assert!(cash(&life, &guest) < had.1, "the agent said buy");
     assert_eq!(cash(&life, &minor), had.0);
+    life.audit_society().unwrap();
+}
+
+#[test]
+fn the_flock_eats_the_towns_pasture_and_its_lambs_come_once_a_year() {
+    let mut life = island();
+    let town = life.town_cell.unwrap();
+    let flock = &life.stall.as_ref().unwrap().garden.livestock;
+    assert_eq!((flock.ewes, flock.rams), (34.0, 20.0));
+
+    // Two islands alike but for the sheep: the difference is what they ate.
+    let mut empty = island();
+    let stock = &mut empty.stall.as_mut().unwrap().garden.livestock;
+    (stock.ewes, stock.rams) = (0.0, 0.0);
+    for l in [&mut life, &mut empty] {
+        // Nobody farms, so nothing else is taken from the cell.
+        let money = l.money.as_mut().unwrap();
+        money.register_enterprise(ESTATE_FARM).staff.clear();
+        l.advance(HOUR).unwrap();
+    }
+    let standing = |l: &IslandLife| *l.ecology.biomass_kgc_m2.get(town.0, town.1);
+    let area = life.domain.cell_area_m2(mk_island::DomainLevel::Medium);
+    let eaten = (standing(&empty) - standing(&life)) * area;
+    let wanted = 54.0 * 1.3 * 0.45 / 24.0;
+    assert!(
+        (eaten - wanted).abs() < 0.05 * wanted,
+        "{eaten} of {wanted} kg C"
+    );
+    assert_eq!(life.stall_lamb_kg(), 0.0);
+
+    // The hour the worked year ends, the lambs not kept go on the stall.
+    let garden = &mut life.stall.as_mut().unwrap().garden;
+    garden.elapsed_s = garden.next_birth_s - 60.0;
+    garden.behind_s = 7.0 * DAY as f64;
+    garden.record_work(5.0);
+    let pasture = standing(&life);
+    life.advance(HOUR).unwrap();
+    let lamb = 34.0 * (1.403 - 0.30) * 19.93;
+    assert!(
+        (life.stall_lamb_kg() - lamb).abs() < 1e-6,
+        "{}",
+        life.stall_lamb_kg()
+    );
+    assert!(standing(&life) < pasture);
+    life.audit_society().unwrap();
+}
+
+#[test]
+fn a_household_with_money_to_spare_buys_lamb_and_eats_it() {
+    let mut life = island();
+    stock_the_stall(&mut life);
+    let garden = &mut life.stall.as_mut().unwrap().garden;
+    garden.elapsed_s = garden.next_birth_s - 60.0;
+    garden.behind_s = 7.0 * DAY as f64;
+    garden.record_work(5.0);
+    life.advance(HOUR).unwrap();
+    strip_the_island_of_food(&mut life);
+    let id = hungry_townsperson(&mut life);
+    give_money(&mut life, &id, 1_000_000);
+    let on_the_stall = life.stall_lamb_kg();
+    advance_until(&mut life, 2 * DAY, |l| {
+        l.society.holding(&id, Material::Meat) > 0.0
+    });
+    let bought = life.society.holding(&id, Material::Meat);
+    assert!((on_the_stall - life.stall_lamb_kg() - bought).abs() < 1e-6);
+    assert!(
+        life.society.holding(&id, Material::PlantFood) > 0.0,
+        "mostly potatoes"
+    );
+    advance_until(&mut life, 2 * DAY, |l| {
+        l.society.holding(&id, Material::Meat) < bought
+    });
     life.audit_society().unwrap();
 }

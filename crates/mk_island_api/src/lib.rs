@@ -34,6 +34,7 @@ pub use terrain::{Terrain, TerrainError};
 pub use version::{Capabilities, ServerVersion, API_VERSION};
 pub use wire::{
     Building, BuildingFootprint, Cell, Clock, Conversation, ConversationLine, Digest, Doorway,
-    Economy, EconomyEntry, Estate, EstateLayout, Item, Land, Person, Physique, PlacedItem,
-    Property, Rect, SpaceChoice, SpaceRect, Stocks, Structure, TimelineEntry, Tree, Trees, World,
+    Economy, EconomyEntry, Estate, EstateLayout, Item, Land, OilField, Person, Physique,
+    PlacedItem, Property, Rect, SpaceChoice, SpaceRect, Stocks, Structure, TimelineEntry, Town,
+    TownHome, Tree, Trees, World,
 };

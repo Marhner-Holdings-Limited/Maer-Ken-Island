@@ -355,6 +355,7 @@ impl FoodTimberEstate {
             },
             livestock: Stock {
                 ewes: config.ewes,
+                rams: 0.0,
                 cows: config.cows,
                 calves: Vec::new(),
                 sows: config.sows,
@@ -396,7 +397,7 @@ impl FoodTimberEstate {
                 .iter()
                 .map(|&(crop, ha)| ha * l.crop_ha(crop))
                 .sum::<f64>()
-            + self.livestock.ewes * l.ewe
+            + (self.livestock.ewes + self.livestock.rams) * l.ewe
             + self.livestock.cows * l.beef_cow
             + head(&self.livestock.calves) * l.other_cattle
             + self.livestock.sows * l.sow

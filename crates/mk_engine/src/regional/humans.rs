@@ -33,7 +33,7 @@ use crate::humans::observation::{
     biome_shelter_quality, build_observation, property_grants_computer, ObservationFacts,
 };
 use crate::humans::HumanSystem;
-use crate::organisms::property::{PropertySystem, StarterProperty};
+use crate::organisms::property::{PropertyBuildingKind, PropertySystem, StarterProperty};
 use crate::perception::{
     daylight_fraction, Occupancy, FORAGE_HALF_SATURATION_NPP_KGC_M2_YR, KELVIN_TO_CELSIUS_OFFSET,
     PRECIPITATION_HALF_SATURATION_MM_DAY, RUNOFF_HALF_SATURATION_MM_DAY,
@@ -104,6 +104,8 @@ pub struct RegionalHumanContext<'a> {
     pub computer_bridge: Option<&'a dyn crate::humans::computer_bridge::ComputerBridge>,
     /// Those with a job they could go and work at now, by agent id.
     pub jobs: &'a BTreeMap<String, OpenJob>,
+    /// The town's cell, and those with a home there.
+    pub town_homes: Option<((usize, usize), &'a std::collections::BTreeSet<String>)>,
     /// Set where the island feeds bodies what people have really eaten: what
     /// there is to eat, which is then what they see.
     pub counted_food: Option<CountedFood<'a>>,
@@ -428,12 +430,23 @@ pub fn observe(
     let coarse_c =
         ((domain.cell_center_m(medium, r, c).0) / domain.cell_size_m(DomainLevel::Coarse)) as usize;
     let job = ctx.jobs.get(agent_id);
+    // A townsperson on the town's cell can go indoors at home.
+    let town_shelter = if ctx
+        .town_homes
+        .is_some_and(|(cell, housed)| cell == (r, c) && housed.contains(agent_id))
+    {
+        PropertyBuildingKind::House.shelter_quality()
+    } else {
+        0.0
+    };
     let mut observation = build_observation(&ObservationFacts {
         tick,
         ambient_temperature_c: temperature_k - KELVIN_TO_CELSIUS_OFFSET,
         hydration_access: hydration,
         resource_abundance: abundance,
-        shelter_quality: biome_shelter_quality(biome).max(building_shelter.unwrap_or(0.0)),
+        shelter_quality: biome_shelter_quality(biome)
+            .max(building_shelter.unwrap_or(0.0))
+            .max(town_shelter),
         social_density: occupancy.social_density(*position, true),
         daylight_fraction: daylight_fraction(&physical.insolation, coarse_r, coarse_c),
         biome,

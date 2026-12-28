@@ -1330,6 +1330,41 @@ pub struct TownView {
     pub present: usize,
     /// Town employers with real staff and real accrued hours.
     pub enterprises: Vec<TownEmployer>,
+    /// The town's homes, in the order they were let.
+    pub homes: Vec<TownHomeView>,
+    /// The town's own power plant, where its river allowed one.
+    pub power: Option<TownPowerView>,
+}
+
+/// A home in the town and how its household stands with its bills.
+#[derive(Debug, Clone, Serialize)]
+pub struct TownHomeView {
+    pub label: String,
+    pub bedrooms: u8,
+    pub tenant: String,
+    /// Living members of its household.
+    pub people: usize,
+    /// Who bought it, if anybody has: it pays no rent.
+    pub owner: Option<String>,
+    pub evicted: bool,
+    pub rent_cents_per_month: i64,
+    pub rent_owed_cents: i64,
+    pub power_owed_cents: i64,
+    pub power_connected: bool,
+    pub school_owed_cents: i64,
+    /// Whether overdue rent has been written up.
+    pub arrears_written_up: bool,
+    /// Cooking gas left in its bottle (kg).
+    pub gas_kg: f64,
+}
+
+/// Totals since the town's plant was switched on.
+#[derive(Debug, Clone, Serialize)]
+pub struct TownPowerView {
+    pub rated_kw: f64,
+    pub generated_kwh: f64,
+    pub sold_kwh: f64,
+    pub unmet_kwh: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1357,7 +1392,7 @@ pub struct TownWorker {
 
 fn town(life: &IslandLife) -> TownView {
     use mk_core::human::HumanStatus;
-    use mk_engine::regional::town::{HEALTH, SCHOOL};
+    use mk_engine::regional::town::{HEALTH, HOMES, POWER, SCHOOL};
 
     let residents: Vec<_> = life
         .humans
@@ -1379,7 +1414,7 @@ fn town(life: &IslandLife) -> TownView {
             money
                 .enterprises
                 .iter()
-                .filter(|e| e.name == HEALTH || e.name == SCHOOL)
+                .filter(|e| [HEALTH, SCHOOL, HOMES, POWER].contains(&e.name.as_str()))
                 .map(|e| TownEmployer {
                     name: e.name.clone(),
                     staff: e.staff.len(),
@@ -1399,7 +1434,41 @@ fn town(life: &IslandLife) -> TownView {
                 .collect()
         })
         .unwrap_or_default();
+    let households = life.town_households();
+    let homes = life.housing.as_ref().map_or_else(Vec::new, |housing| {
+        housing
+            .homes
+            .iter()
+            .map(|h| TownHomeView {
+                label: h.tenancy.house_label.clone(),
+                bedrooms: h.bedrooms,
+                tenant: h.tenancy.tenant.clone(),
+                people: households.get(&h.household).map_or(0, Vec::len),
+                owner: h.owner.clone(),
+                evicted: h.tenancy.evicted,
+                rent_cents_per_month: h.tenancy.rent_cents_per_month,
+                rent_owed_cents: h.tenancy.rent_billing.owed,
+                power_owed_cents: h.power_bill.owed,
+                power_connected: h.power_bill.connected,
+                school_owed_cents: h.school_bill.owed,
+                arrears_written_up: h.tenancy.arrears_notice.is_some(),
+                gas_kg: h.gas.kg,
+            })
+            .collect()
+    });
+    let power = life
+        .housing
+        .as_ref()
+        .and_then(|h| h.power.as_ref())
+        .map(|p| TownPowerView {
+            rated_kw: p.supply.site.design.rated_kw,
+            generated_kwh: p.generated_kwh,
+            sold_kwh: p.sold_kwh,
+            unmet_kwh: p.unmet_kwh,
+        });
     TownView {
+        homes,
+        power,
         founded: life.town_cell.is_some(),
         cell: life.town_cell,
         residents: residents.len(),

@@ -19,6 +19,7 @@ import {
   isReadOnlyPublicViewer,
   readIfAvailable,
   mediumCellCentre,
+  townHomeRows,
   townWorkerRows,
   message,
   postJson,
@@ -400,6 +401,22 @@ async function showTown() {
       }
     } else {
       parts.append(emptyState("No businesses yet", "No town enterprises have been established."));
+    }
+    const homes = townHomeRows(data.homes, dollars);
+    if (homes.length) {
+      parts.append(el("h3", "Homes"));
+      parts.append(
+        table(
+          ["Home", "People", "Bedrooms", "Whose", "Rent a month", "Bills owed", "Power", "Standing"],
+          homes,
+        ),
+      );
+    }
+    if (data.power) {
+      parts.append(el("h3", "Town power"));
+      parts.append(pair("Plant size (kW)", qty(data.power.rated_kw)));
+      parts.append(pair("Delivered to homes so far (kWh)", qty(data.power.sold_kwh)));
+      parts.append(pair("Wanted but not delivered (kWh)", qty(data.power.unmet_kwh)));
     }
   }
   parts.append(el("p", `Current as of tick ${tick.toLocaleString()}.`, { class: "panel-note" }));

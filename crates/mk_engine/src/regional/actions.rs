@@ -117,6 +117,19 @@ pub enum TimedActionRequest {
     ProcessPayroll {
         enterprise: String,
     },
+    /// See the town's doctor, for oneself or somebody at home, and pay.
+    SeeDoctor,
+    /// Fetch and pay for a bottle of the petroleum business's gas to cook on.
+    BuyGas,
+    /// Buy the home one's household rents from the founders, with a mortgage
+    /// for what one does not have.
+    BuyHome,
+    /// Go through Gem Homes' books and write up rent a month overdue.
+    DocumentArrears,
+    /// Put a household out of a home whose unpaid rent has been written up.
+    EvictTenant {
+        house_label: String,
+    },
 }
 
 /// Command submitting a timed action for a native inhabitant.
@@ -217,6 +230,19 @@ pub enum ActiveTimedActionKind {
     ProcessPayroll {
         enterprise: String,
     },
+    /// See the town's doctor, for oneself or somebody at home, and pay.
+    SeeDoctor,
+    /// Fetch and pay for a bottle of the petroleum business's gas to cook on.
+    BuyGas,
+    /// Buy the home one's household rents from the founders, with a mortgage
+    /// for what one does not have.
+    BuyHome,
+    /// Go through Gem Homes' books and write up rent a month overdue.
+    DocumentArrears,
+    /// Put a household out of a home whose unpaid rent has been written up.
+    EvictTenant {
+        house_label: String,
+    },
 }
 
 impl ActiveTimedActionKind {
@@ -234,6 +260,11 @@ impl ActiveTimedActionKind {
             Self::ConsumeWater { .. } => "ConsumeWater",
             Self::WorkEnterpriseShift { .. } => "WorkEnterpriseShift",
             Self::ProcessPayroll { .. } => "ProcessPayroll",
+            Self::SeeDoctor => "SeeDoctor",
+            Self::BuyGas => "BuyGas",
+            Self::BuyHome => "BuyHome",
+            Self::DocumentArrears => "DocumentArrears",
+            Self::EvictTenant { .. } => "EvictTenant",
         }
     }
 }
@@ -335,6 +366,27 @@ impl TimedActionState {
         self.active.values().any(|a| {
             matches!(&a.kind, ActiveTimedActionKind::ProcessPayroll { enterprise } if enterprise == name)
         })
+    }
+
+    /// Whether somebody is with the doctor.
+    pub fn visit_in_hand(&self) -> bool {
+        self.active
+            .values()
+            .any(|a| matches!(a.kind, ActiveTimedActionKind::SeeDoctor))
+    }
+
+    /// Whether `id` is out fetching a bottle of gas.
+    pub fn fetching_gas(&self, id: &str) -> bool {
+        self.active
+            .get(id)
+            .is_some_and(|a| matches!(a.kind, ActiveTimedActionKind::BuyGas))
+    }
+
+    /// Whether somebody is already writing up overdue rent.
+    pub fn arrears_in_hand(&self) -> bool {
+        self.active
+            .values()
+            .any(|a| matches!(a.kind, ActiveTimedActionKind::DocumentArrears))
     }
 
     /// Override autonomous movement/seeking while a human has an active timed
@@ -557,6 +609,15 @@ pub enum TimedActionError {
         enterprise: String,
         inhabitant_id: String,
     },
+    /// Nobody at home needs the doctor, who is not in, has somebody with them
+    /// or costs more than there is to spare.
+    DoctorUnavailable,
+    /// The home has gas, the depot has none, or there is no money to spare.
+    GasUnavailable,
+    /// The home is not for sale to them, or the bank would refuse the loan.
+    HomeUnavailable,
+    /// No overdue rent to write up, or none written up at this home.
+    NoArrears(String),
     Labour(LabourError),
     Audit(String),
     InvalidSnapshot(String),
@@ -657,12 +718,25 @@ impl std::fmt::Display for TimedActionError {
             Self::PayrollInHand(name) => {
                 write!(f, "somebody is already processing the pay at '{name}'")
             }
+            Self::DoctorUnavailable => write!(
+                f,
+                "no consultation: none is needed, the doctor is not free or it cannot be paid for"
+            ),
+            Self::GasUnavailable => write!(
+                f,
+                "no gas: the home has some, the depot has none or it cannot be paid for"
+            ),
+            Self::HomeUnavailable => write!(
+                f,
+                "no sale: the home is not theirs to buy, owes rent or the bank refuses the loan"
+            ),
+            Self::NoArrears(name) => write!(f, "there is no overdue rent to act on at '{name}'"),
             Self::NotPayrollProcessor {
                 enterprise,
                 inhabitant_id,
             } => write!(
                 f,
-                "'{inhabitant_id}' may not process the pay at '{enterprise}': its administration \
+                "'{inhabitant_id}' may not keep the books of '{enterprise}': its administration \
                  team does, or its owners until it has one"
             ),
             Self::Labour(e) => write!(f, "{e}"),
@@ -1455,6 +1529,72 @@ impl IslandLife {
                     0.0,
                 )
             }
+            TimedActionRequest::SeeDoctor => {
+                let audit =
+                    |e: super::life::IslandLifeError| TimedActionError::Audit(e.to_string());
+                if self.actions.visit_in_hand()
+                    || !self.can_see_doctor(inhabitant_id).map_err(audit)?
+                {
+                    return Err(TimedActionError::DoctorUnavailable);
+                }
+                let consultation_s = self.service_models().map_err(audit)?.consultation_s;
+                let met = self.labour.met(AWAKE_AT_HOME_ACTIVITY)?;
+                (ActiveTimedActionKind::SeeDoctor, consultation_s, met, 0.0)
+            }
+            TimedActionRequest::BuyGas => {
+                let audit =
+                    |e: super::life::IslandLifeError| TimedActionError::Audit(e.to_string());
+                if !self.can_buy_gas(inhabitant_id).map_err(audit)? {
+                    return Err(TimedActionError::GasUnavailable);
+                }
+                let errand_s = self.bottled_gas_models().map_err(audit)?.errand_s;
+                let met = self.labour.met(AWAKE_AT_HOME_ACTIVITY)?;
+                (ActiveTimedActionKind::BuyGas, errand_s, met, 0.0)
+            }
+            TimedActionRequest::BuyHome => {
+                let audit =
+                    |e: super::life::IslandLifeError| TimedActionError::Audit(e.to_string());
+                if self.home_loan_for(inhabitant_id).map_err(audit)?.is_none() {
+                    return Err(TimedActionError::HomeUnavailable);
+                }
+                let errand_s = self.bottled_gas_models().map_err(audit)?.errand_s;
+                let met = self.labour.met(AWAKE_AT_HOME_ACTIVITY)?;
+                (ActiveTimedActionKind::BuyHome, errand_s, met, 0.0)
+            }
+            request @ (TimedActionRequest::DocumentArrears
+            | TimedActionRequest::EvictTenant { .. }) => {
+                let homes = super::town::HOMES.to_string();
+                if !self
+                    .payroll_processors(&homes)
+                    .iter()
+                    .any(|id| id == inhabitant_id)
+                {
+                    return Err(TimedActionError::NotPayrollProcessor {
+                        enterprise: homes,
+                        inhabitant_id: inhabitant_id.to_string(),
+                    });
+                }
+                let kind = match request {
+                    TimedActionRequest::EvictTenant { house_label } => {
+                        if !self.may_be_evicted(&house_label) {
+                            return Err(TimedActionError::NoArrears(house_label));
+                        }
+                        ActiveTimedActionKind::EvictTenant { house_label }
+                    }
+                    _ => {
+                        if self.actions.arrears_in_hand() || self.arrears_to_document().is_empty() {
+                            return Err(TimedActionError::NoArrears(homes));
+                        }
+                        ActiveTimedActionKind::DocumentArrears
+                    }
+                };
+                // Nobody has timed this: it is taken to be as long as a small
+                // business's other round of bookkeeping, a pay run by hand.
+                let pay = PayReference::from_reference(self.labour.library())
+                    .map_err(|e| TimedActionError::Audit(e.to_string()))?;
+                let met = self.labour.met(AWAKE_AT_HOME_ACTIVITY)?;
+                (kind, pay.pay_run_hours * 3_600.0, met, 0.0)
+            }
         };
 
         let label = kind.label().to_string();
@@ -1856,6 +1996,21 @@ impl IslandLife {
                 }
                 ActiveTimedActionKind::ProcessPayroll { enterprise } => {
                     amount = self.pay_staff(&enterprise, &id, action.duration_s)? as f64;
+                }
+                ActiveTimedActionKind::SeeDoctor => {
+                    amount = self.finish_consultation(&id)? as f64;
+                }
+                ActiveTimedActionKind::BuyGas => {
+                    amount = self.buy_gas(&id)? as f64;
+                }
+                ActiveTimedActionKind::BuyHome => {
+                    amount = self.buy_home(&id)? as f64;
+                }
+                ActiveTimedActionKind::DocumentArrears => {
+                    amount = self.document_arrears(&id) as f64;
+                }
+                ActiveTimedActionKind::EvictTenant { house_label } => {
+                    amount = f64::from(u8::from(self.evict(&id, &house_label)));
                 }
             }
 

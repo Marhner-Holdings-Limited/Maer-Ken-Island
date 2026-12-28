@@ -4,6 +4,7 @@
 
 pub mod actions;
 pub mod agent_construction;
+pub mod bottled_gas;
 pub mod boundary;
 pub mod choice;
 pub mod climate;
@@ -26,6 +27,7 @@ pub mod genome;
 pub mod geology;
 pub mod geophysics;
 pub mod household_water;
+pub mod housing;
 pub mod human_store;
 pub mod humans;
 pub mod hydrology;
@@ -49,6 +51,7 @@ pub mod replay;
 pub mod resources;
 pub mod scheduler;
 pub mod seismicity;
+pub mod services;
 pub mod shape;
 pub mod skills;
 pub mod social_lifecycle;

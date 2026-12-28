@@ -16,6 +16,11 @@
       "licence": "Facts cited with attribution"
     },
     {
+      "key": "fao_invivo_2013",
+      "citation": "FAO (2013). In vivo conservation of animal genetic resources. FAO Animal Production and Health Guidelines No. 14, Rome, p. 141, 'Minimum effective population size' (fao.org/4/i3327e/i3327e.pdf, retrieved 2026-12-28).",
+      "licence": "Facts cited with attribution"
+    },
+    {
       "key": "blnzfeed",
       "citation": "Beef + Lamb New Zealand (reprinted 2012; first published by the New Zealand Sheep Council 1994). A Guide to Feed Planning for Sheep Farmers. Table 1.1, Appendix 1.2, the feed budget worked example, and Appendix 6 (pasture growth rates at sites throughout New Zealand, from NZ Farmer Guide to Grazing Management, Dec 1981).",
       "licence": "Facts cited with attribution"
@@ -1284,6 +1289,36 @@
         }
       },
       "note": "Urban_Rural_Areas_2023, feature 'Pukekohe' (Medium urban area): LAND_AREA_SQ_KM 31.02793379 = 3,103 ha; the 2022 edition gives 32.06530245. This is the built-up urban area, not the surrounding market-garden district."
+    },
+    {
+      "key": "minimum_breeding_flock",
+      "description": "Breeding males and females that keep a small closed population at an effective size of 50, the least that guards it against inbreeding in the short and medium term",
+      "unit": "head",
+      "source": "fao_invivo_2013",
+      "confidence": "high",
+      "value": {
+        "table": {
+          "row_label": "sex",
+          "columns": [
+            "head"
+          ],
+          "rows": [
+            {
+              "label": "males",
+              "values": [
+                20
+              ]
+            },
+            {
+              "label": "females",
+              "values": [
+                34
+              ]
+            }
+          ]
+        }
+      },
+      "note": "\"20 males and 34 females, and 14 males and 116 females, also yield an Ne of 50\"; 25 and 25 does too. The mix here is the one of the three with the fewest animals that is not half males. No selection is assumed; the guide calls these minimum sizes."
     },
     {
       "key": "ewe_flock_replacement_rate",

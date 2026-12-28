@@ -474,8 +474,12 @@ fn valid_manifest(logs: &[u64]) -> bool {
 /// The estate's places a haul runs between.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HaulSite {
-    /// The garage's door (domain metres): where the vehicles are.
+    /// The garage's door (domain metres): where the vehicles are put away.
     pub garage_m: (f64, f64),
+    /// Where the ute stands now.
+    pub ute_m: (f64, f64),
+    /// Where the excavator stands now.
+    pub excavator_m: (f64, f64),
     /// The store's door: where a vehicle stops to unload.
     pub store_m: (f64, f64),
     /// How far a piece is carried from the door to the stack (m).
@@ -533,6 +537,23 @@ pub fn ascent_m(
         last = h;
     }
     climb
+}
+
+/// Whether the straight line from `from` to `to` stays on passable ground
+/// (`ground` gives `Some`), sampled every `step_m`, its ends apart.
+pub fn line_is_open(
+    ground: &dyn Fn((f64, f64)) -> Option<f64>,
+    from: (f64, f64),
+    to: (f64, f64),
+    step_m: f64,
+) -> bool {
+    let n = (distance_m(from, to) / step_m.max(1e-6))
+        .ceil()
+        .clamp(1.0, 10_000.0) as usize;
+    (1..n).all(|i| {
+        let t = i as f64 / n as f64;
+        ground((from.0 + t * (to.0 - from.0), from.1 + t * (to.1 - from.1))).is_some()
+    })
 }
 
 /// Shortest passable route summary between two estate points (D40).
@@ -863,9 +884,9 @@ pub fn haul_plans_routed(
         tasks.push_back(cross_cut(pieces));
         tasks.push_back(HaulTask {
             action: HaulAction::Walk,
-            duration_s: leg(butt, site.garage_m, 0.0)?,
+            duration_s: leg(butt, site.ute_m, 0.0)?,
             met: WALKING_MET,
-            ends_at_m: site.garage_m,
+            ends_at_m: site.ute_m,
         });
         let drive = |from: (f64, f64), to: (f64, f64), logs: Vec<u64>| {
             let dist = route(from, to).0;
@@ -880,9 +901,9 @@ pub fn haul_plans_routed(
                 ends_at_m: to,
             }
         };
-        tasks.push_back(drive(site.garage_m, butt, Vec::new()));
+        tasks.push_back(drive(site.ute_m, butt, Vec::new()));
         let ids: Vec<u64> = (0..pieces).map(|i| first_piece_id + u64::from(i)).collect();
-        let mut km = route(site.garage_m, butt).0 / 1_000.0;
+        let mut km = route(site.ute_m, butt).0 / 1_000.0;
         for (t, trip) in ids.chunks(per_trip as usize).enumerate() {
             let (mut carry_s, mut back_s) = (0.0, 0.0);
             for &id in trip {
@@ -918,11 +939,11 @@ pub fn haul_plans_routed(
             km += route(butt, site.store_m).0 / 1_000.0;
             if (t + 1) * (per_trip as usize) < ids.len() {
                 tasks.push_back(drive(site.store_m, butt, Vec::new()));
-                km += distance_m(site.store_m, butt) / 1_000.0;
+                km += route(site.store_m, butt).0 / 1_000.0;
             }
         }
         tasks.push_back(drive(site.store_m, site.garage_m, Vec::new()));
-        km += distance_m(site.store_m, site.garage_m) / 1_000.0;
+        km += route(site.store_m, site.garage_m).0 / 1_000.0;
         if ute.litres >= km * ute.litres_per_km {
             plans.push(HaulJob {
                 log_id: log.id,
@@ -971,7 +992,7 @@ pub fn haul_plans_routed(
             let speed = labour.excavator_travel_m_s()?;
             let op_met = labour.met("operating_heavy_equipment")?;
             let track = |from: (f64, f64), to: (f64, f64), log_id: Option<u64>| {
-                let s = distance_m(from, to) / speed;
+                let s = route(from, to).0 / speed;
                 HaulTask {
                     action: HaulAction::Track {
                         vehicle_id: ex.item_id,
@@ -997,11 +1018,11 @@ pub fn haul_plans_routed(
             let tasks: VecDeque<HaulTask> = [
                 HaulTask {
                     action: HaulAction::Walk,
-                    duration_s: leg(founder_m, site.garage_m, 0.0)?,
+                    duration_s: leg(founder_m, site.excavator_m, 0.0)?,
                     met: WALKING_MET,
-                    ends_at_m: site.garage_m,
+                    ends_at_m: site.excavator_m,
                 },
-                track(site.garage_m, log.position_m, None),
+                track(site.excavator_m, log.position_m, None),
                 HaulTask {
                     action: HaulAction::Lift {
                         vehicle_id: ex.item_id,
@@ -1223,6 +1244,8 @@ mod tests {
     fn site() -> HaulSite {
         HaulSite {
             garage_m: (100.0, 0.0),
+            ute_m: (100.0, 0.0),
+            excavator_m: (100.0, 0.0),
             store_m: (120.0, 0.0),
             store_carry_m: 4.0,
         }
