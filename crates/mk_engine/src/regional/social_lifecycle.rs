@@ -7,9 +7,8 @@
 //! (`MINIMUM_ADULT_CONSENT_AGE_YEARS = 18.0`), reciprocal consent state
 //! machine, co-location check, and `crate::humans::lifecycle::attempt_conception`
 //! pipeline. Reproduction never uses instant-spawn shortcuts and never inherits
-//! external credentials or accounts. Deceased estate holds settle strictly to
-//! living spouse/offspring heirs (or `Holder::Bank` and the common estate when
-//! heirless), never to a returning AI account's new body.
+//! external credentials or accounts. Deceased estate holds settle by will or by
+//! law (`super::wills`; `Holder::Bank` and the common estate when heirless), never to a returning AI account's new body.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -93,6 +92,18 @@ pub struct EstateSettlementRecord {
     pub transferred_parcels: Vec<(usize, usize)>,
     pub transferred_materials: BTreeMap<Material, f64>,
     pub reverted_to_common_estate: bool,
+    /// How the heirs divided it. Empty in older records: equally.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub divided: Vec<f64>,
+}
+
+impl EstateSettlementRecord {
+    pub fn shares(&self) -> Vec<(String, f64)> {
+        let equal = 1.0 / self.heirs.len() as f64;
+        let share = |i: usize| self.divided.get(i).copied().unwrap_or(equal);
+        let heirs = self.heirs.iter().enumerate();
+        heirs.map(|(i, heir)| (heir.clone(), share(i))).collect()
+    }
 }
 
 mod courtship_map_serde {
@@ -144,6 +155,20 @@ impl SocialLifecycleState {
     /// native-only `WEEK_DIGEST` hashes unchanged.
     pub fn is_empty(&self) -> bool {
         self.courtships.is_empty() && self.settled_estates.is_empty()
+    }
+
+    /// Everybody `id` and they have both said yes to.
+    pub fn partners_of(&self, id: &str) -> Vec<&str> {
+        let mutual = |c: &&CourtshipRecord| c.consent == ConsentState::Mutual;
+        self.courtships
+            .values()
+            .filter(mutual)
+            .filter_map(|c| match id {
+                _ if c.proposer_id == id => Some(c.partner_id.as_str()),
+                _ if c.partner_id == id => Some(c.proposer_id.as_str()),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Look up the courtship record between two inhabitants in either order.
@@ -888,7 +913,8 @@ impl IslandLife {
     }
 
     /// Settle a frozen [`super::society::DeceasedEstateHold`] (SOCL-05) to
-    /// living spouse and offspring heirs, or to `Holder::Bank` and the common
+    /// the living heirs of their will or, without one, of the law
+    /// (`IslandLife::who_inherits`), or to `Holder::Bank` and the common
     /// estate if heirless. Explicitly refuses and prevents transferring assets
     /// to a returning external AI account's new body.
     pub fn settle_deceased_estate(
@@ -927,112 +953,55 @@ impl IslandLife {
             .cloned()
             .ok_or_else(|| SocialLifecycleError::NoDeceasedEstateHold(deceased_id.to_string()))?;
 
-        // Belt-and-suspenders guard: if the deceased inhabitant had an external
-        // account binding, no body bound to that account can ever inherit.
-        let deceased_account_id = self
-            .embodiments
-            .binding_by_inhabitant(deceased_id)
-            .map(|b| b.account_id.clone());
-
-        let mut spouses = BTreeSet::new();
-        for record in self.social_lifecycle.courtships.values() {
-            if record.consent != ConsentState::Mutual {
-                continue;
-            }
-            let candidate = if record.proposer_id == deceased_id {
-                Some(&record.partner_id)
-            } else if record.partner_id == deceased_id {
-                Some(&record.proposer_id)
-            } else {
-                None
-            };
-            if let Some(partner_id) = candidate {
-                if self.is_eligible_living_heir(
-                    partner_id,
-                    deceased_id,
-                    deceased_account_id.as_deref(),
-                ) {
-                    spouses.insert(partner_id.clone());
-                }
-            }
-        }
-        if let Some(partner_id) = deceased.pair_bond.as_deref() {
-            if self.is_eligible_living_heir(partner_id, deceased_id, deceased_account_id.as_deref())
-            {
-                spouses.insert(partner_id.to_string());
-            }
-        }
-
-        let mut offspring = BTreeSet::new();
-        for human in self.humans.registry.iter() {
-            let child_id = human.agent_id();
-            if !self.is_eligible_living_heir(child_id, deceased_id, deceased_account_id.as_deref())
-            {
-                continue;
-            }
-            if let Some((father_id, mother_id)) = human.parent_agent_ids() {
-                if father_id == deceased_id || mother_id == deceased_id {
-                    offspring.insert(child_id.to_string());
-                }
-            }
-        }
-
-        // Deterministic heir order: living spouse(s) first, then living offspring.
-        let mut heirs = Vec::with_capacity(spouses.len() + offspring.len());
-        let mut seen = BTreeSet::new();
-        for id in spouses.into_iter().chain(offspring) {
-            if seen.insert(id.clone()) {
-                heirs.push(id);
-            }
-        }
+        let inheritance = self.who_inherits(deceased_id);
+        let heirs = inheritance.heirs();
+        // Everything the account holds: it goes on getting and paying money
+        // while the estate is looked after.
+        let from = Holder::Person(deceased_id.to_string());
+        let cents = self
+            .money
+            .as_ref()
+            .map_or(hold.frozen_balance_cents, |m| m.ledger.balance(&from));
 
         let now_s = self.sim_time_s;
         let tick = self.tick;
         let memo = format!("estate settlement for {deceased_id}");
 
-        if hold.frozen_balance_cents < 0 {
+        if cents < 0 {
             return Err(SocialLifecycleError::ConservationViolation(format!(
-                "negative frozen balance {} for '{deceased_id}'",
-                hold.frozen_balance_cents
+                "negative balance {cents} for '{deceased_id}'"
             )));
         }
-
-        if hold.frozen_balance_cents > 0 {
-            let economy = self
-                .money
-                .as_mut()
-                .ok_or(SocialLifecycleError::EconomyNotOpened)?;
-            let actual_balance = economy
-                .ledger
-                .balance(&Holder::Person(deceased_id.to_string()));
-            if actual_balance < hold.frozen_balance_cents {
-                return Err(SocialLifecycleError::ConservationViolation(format!(
-                    "deceased '{deceased_id}' ledger balance {actual_balance} < frozen {}",
-                    hold.frozen_balance_cents
-                )));
-            }
-            if heirs.is_empty() {
-                economy.ledger.transfer(
-                    now_s,
-                    &Holder::Person(deceased_id.to_string()),
-                    &Holder::Bank,
-                    hold.frozen_balance_cents,
-                    &memo,
-                )?;
+        if let Some(economy) = self.money.as_mut() {
+            let parts: Vec<(Holder, Cents)> = if heirs.is_empty() {
+                vec![(Holder::Bank, cents)]
             } else {
-                let n = heirs.len() as i64;
-                let base = hold.frozen_balance_cents / n;
-                let rem = hold.frozen_balance_cents % n;
-                for (idx, heir_id) in heirs.iter().enumerate() {
-                    let share = base + if (idx as i64) < rem { 1 } else { 0 };
-                    if share > 0 {
-                        economy.ledger.transfer(
-                            now_s,
-                            &Holder::Person(deceased_id.to_string()),
-                            &Holder::Person(heir_id.clone()),
-                            share,
-                            &memo,
-                        )?;
+                let parts = inheritance.money(cents).into_iter();
+                parts.map(|(id, c)| (Holder::Person(id), c)).collect()
+            };
+            for (to, part) in parts.into_iter().filter(|(_, part)| *part > 0) {
+                economy.ledger.transfer(now_s, &from, &to, part, &memo)?;
+            }
+            let owned: Vec<(Holder, f64)> = inheritance
+                .shares
+                .iter()
+                .map(|(id, share)| (Holder::Person(id.clone()), *share))
+                .collect();
+            economy.inherit(&from, &owned);
+        } else if cents > 0 {
+            return Err(SocialLifecycleError::EconomyNotOpened);
+        }
+        // The island reads who owns a property and never decides by it.
+        for property in &mut self.placed.property.properties {
+            if let Some(at) = property
+                .owner_agent_ids
+                .iter()
+                .position(|id| id == deceased_id)
+            {
+                property.owner_agent_ids.remove(at);
+                for heir in &heirs {
+                    if !property.owner_agent_ids.contains(heir) {
+                        property.owner_agent_ids.push(heir.clone());
                     }
                 }
             }
@@ -1072,18 +1041,20 @@ impl IslandLife {
             self.society
                 .debit_holding(deceased_id, *material, *kg)
                 .map_err(|e| SocialLifecycleError::ConservationViolation(e.to_string()))?;
-            if !heirs.is_empty() {
-                let mut remaining = *kg;
-                let count = heirs.len();
-                for (idx, heir_id) in heirs.iter().enumerate() {
-                    let share = if idx + 1 == count {
-                        remaining.max(0.0)
-                    } else {
-                        (*kg / count as f64).min(remaining)
-                    };
-                    remaining = (remaining - share).max(0.0);
-                    self.society.credit_holding(heir_id, *material, share);
-                }
+            let takers = if inheritance.first_to.is_empty() {
+                &inheritance.shares
+            } else {
+                &inheritance.first_to
+            };
+            let mut remaining = *kg;
+            for (idx, (heir_id, share)) in takers.iter().enumerate() {
+                let part = if idx + 1 == takers.len() {
+                    remaining.max(0.0)
+                } else {
+                    (*kg * share).min(remaining)
+                };
+                remaining = (remaining - part).max(0.0);
+                self.society.credit_holding(heir_id, *material, part);
             }
         }
 
@@ -1093,10 +1064,11 @@ impl IslandLife {
             deceased_id: deceased_id.to_string(),
             settled_at_tick: tick,
             heirs: heirs.clone(),
-            transferred_cents: hold.frozen_balance_cents,
+            transferred_cents: cents,
             transferred_parcels: hold.frozen_parcels.clone(),
             transferred_materials: hold.frozen_materials.clone(),
             reverted_to_common_estate,
+            divided: inheritance.shares.iter().map(|(_, share)| *share).collect(),
         };
         self.social_lifecycle
             .settled_estates
@@ -1105,14 +1077,14 @@ impl IslandLife {
         Ok(EstateSettlementOutcome {
             deceased_id: deceased_id.to_string(),
             heirs,
-            transferred_cents: hold.frozen_balance_cents,
+            transferred_cents: cents,
             transferred_parcels: hold.frozen_parcels,
             transferred_materials: hold.frozen_materials,
             reverted_to_common_estate,
         })
     }
 
-    fn is_eligible_living_heir(
+    pub(super) fn is_eligible_living_heir(
         &self,
         candidate_id: &str,
         deceased_id: &str,

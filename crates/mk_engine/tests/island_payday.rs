@@ -470,7 +470,9 @@ fn with_nobody_to_process_it_the_pay_waits() {
     fund(&mut life, 1_000_000).unwrap();
     let before = balance(&life, &person(&nurse));
     // The nurse is no administrator and no owner.
+    // Gem-K would act for Gem-D's estate.
     kill(&mut life, "Gem-D");
+    kill(&mut life, "Gem-K");
     call_payday(&mut life);
     for _ in 0..240 {
         life.advance(STEP).unwrap();

@@ -1,0 +1,67 @@
+{
+  "id": "estates",
+  "domain": "industry",
+  "title": "Who inherits in New Zealand, and when",
+  "retrieved": "2026-12-28",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "public_trust",
+      "citation": "Public Trust. Who gets what if I die without a will? (Administration Act 1969, s 77). www.publictrust.co.nz/resources/who-gets-what-if-i-die-without-a-will/",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "public_trust_estates",
+      "citation": "Public Trust. Administration service: frequently asked questions. publictrust.co.nz/resources/administration-service-frequently-asked-questions",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "govt_nz",
+      "citation": "New Zealand Government. Wills, probate and estates. www.govt.nz/browse/family-and-whanau/death-and-bereavement/probate-and-wills",
+      "licence": "Facts cited with attribution"
+    }
+  ],
+  "items": [
+    {
+      "key": "partners_first_dollars",
+      "description": "What a surviving partner gets of an estate without a will before the rest is divided, where there are children or parents",
+      "unit": "NZD",
+      "source": "public_trust",
+      "confidence": "high",
+      "value": { "point": 155000.0 },
+      "note": "With interest from the date of death, which the island leaves out."
+    },
+    {
+      "key": "partners_share_beside_children",
+      "description": "A surviving partner's share of the rest where there are children, who get what remains",
+      "unit": "fraction",
+      "source": "public_trust",
+      "confidence": "high",
+      "value": { "point": 0.3333333333333333 }
+    },
+    {
+      "key": "partners_share_beside_parents",
+      "description": "A surviving partner's share of the rest where there are no children but a parent, who gets what remains",
+      "unit": "fraction",
+      "source": "public_trust",
+      "confidence": "high",
+      "value": { "point": 0.6666666666666666 }
+    },
+    {
+      "key": "months_before_sharing_out",
+      "description": "Months after probate that an executor who does not want to be personally liable waits before sharing out",
+      "unit": "months",
+      "source": "public_trust_estates",
+      "confidence": "high",
+      "value": { "point": 6.0 }
+    },
+    {
+      "key": "small_estate",
+      "description": "Estate below which the High Court may not be needed",
+      "unit": "NZD",
+      "source": "govt_nz",
+      "confidence": "high",
+      "value": { "point": 40000.0 }
+    }
+  ]
+}

@@ -29,7 +29,7 @@ use super::petroleum::{PetroleumField, PetroleumModel, BARREL_M3};
 use super::refinery::{products_kgc, refine, Product, RefineryModel, PRODUCTS};
 use crate::regional::deposits::MineralDeposit;
 use crate::regional::economy::island::{IslandEconomy, IslandEconomyError, PETROLEUM};
-use crate::regional::economy::money::{Cents, Holder, MoneyError, OWNER};
+use crate::regional::economy::money::{split, Cents, Holder, MoneyError};
 
 const SECONDS_PER_YEAR: f64 = 365.25 * 86_400.0;
 
@@ -351,7 +351,7 @@ impl IndustryChain {
 
         let shares: Vec<(Holder, Cents)> = match buyer {
             Some(buyer_id) => vec![(Holder::Person(buyer_id.to_string()), total_cents)],
-            None => vec![(Holder::Person(OWNER.to_string()), total_cents)],
+            None => split(total_cents, &economy.owners),
         };
 
         for (payer, share) in &shares {

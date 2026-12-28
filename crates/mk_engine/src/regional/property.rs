@@ -363,7 +363,7 @@ pub fn place_regional_estate(
         let founders: &StarterProperty = property
             .properties
             .iter()
-            .find(|p| p.owner_agent_ids.iter().any(|id| id == "Gem-D"))
+            .find(|p| p.is_founders_estate())
             .expect("the founders' estate exists when a location is given");
         match layout_estate(founders, physical, domain, &patch, seed) {
             Ok(layout) => {

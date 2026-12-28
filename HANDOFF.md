@@ -1,5 +1,30 @@
 # Handoff
 
+## People make wills, and what the dead leave is inherited — 2026-12-28
+
+Nobody writes a will for anybody (owner). Gem-D, or any adult with something to
+leave, gets round to it in their own time (`take_up_wills`), and leaves it to the
+people they are close to, before two witnesses (`regional/wills.rs`, D71). It
+shows on their page in the app. Without one, New Zealand's intestacy rules decide
+(`industry/estates.json`).
+
+While an estate is looked after, for six months, `acts_for` says who runs its
+businesses: the executor, or else the first grown heir. Then
+`settle_estates_that_are_due` shares it out by itself; the
+`SettleDeceasedEstate` command still does it at once. `IslandEconomy::owners` is
+who has the estate and the unsold businesses, Gem-D until somebody inherits.
+With several owners each pays their share, or nobody does.
+
+Somebody of usual conscientiousness takes about a month. Gem-D's is 0.20 against a
+usual 0.44, so about four and a half months: they put it off, and the law stands
+in meanwhile.
+
+**Changed:** estates used to be divided equally between partner and children, and
+only on command.
+
+**Not done:** witnesses are not brought together, there is no court, and nobody
+can contest a will.
+
 ## All of it is Gem-D's, wages get paid, and people train — 2026-12-28
 
 **Ownership.** All the money ($10 million), every business and the estate are
@@ -20,8 +45,7 @@ $3,231 each and were owed nothing, nobody found the stall empty, and in each tow
 one person each was training as a teacher, a nurse and a doctor. It cost Gem-D
 $10,054 to $14,464, food and diesel included.
 
-**Not done:** shares are not inherited, so if Gem-D dies the businesses have no
-owner; training has no fees, exams or teachers.
+**Not done:** training has no fees, exams or teachers.
 
 ## People turn up for work, or answer for it — 2026-12-28
 

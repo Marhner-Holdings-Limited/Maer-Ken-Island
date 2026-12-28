@@ -29,8 +29,12 @@ use mk_engine::world_integration::WorldState;
 /// switched off, the same commit still gives the previous hash
 /// 66d0b56023d72ff7079eb74499820dbfd31a0f44ecbddbd69e493fa320e0bdfe;
 /// the new one is the same with glibc's FMA and AVX2 paths on and off.
+/// Re-pinned (2026-12-28) when the founders' estate became Gem-D's alone and
+/// was renamed for them (owner). With the old owners and name put back, the
+/// same code still gives the previous hash
+/// 441cd55f93209395f44b91672d959d9ced30fd1baa05538052e13bb4d8914ece.
 /// Future changes must still explain any divergence from the new baseline.
-const EXPECTED: &str = "441cd55f93209395f44b91672d959d9ced30fd1baa05538052e13bb4d8914ece";
+const EXPECTED: &str = "6401baed05995d7fa80baee266cd08ceb0135799a5405b62d93a9da5266d9303";
 
 #[test]
 fn ten_planetary_steps_hash_after_island_reconciliation() {

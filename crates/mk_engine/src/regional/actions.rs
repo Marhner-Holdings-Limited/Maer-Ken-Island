@@ -121,6 +121,10 @@ pub enum TimedActionRequest {
     ReviewAttendance {
         enterprise: String,
     },
+    /// Write a will and sign it before two witnesses.
+    MakeWill {
+        wishes: super::wills::Wishes,
+    },
 }
 
 /// Command submitting a timed action for a native inhabitant.
@@ -225,6 +229,10 @@ pub enum ActiveTimedActionKind {
     ReviewAttendance {
         enterprise: String,
     },
+    /// Write a will and sign it before two witnesses.
+    MakeWill {
+        wishes: super::wills::Wishes,
+    },
 }
 
 impl ActiveTimedActionKind {
@@ -243,6 +251,7 @@ impl ActiveTimedActionKind {
             Self::WorkEnterpriseShift { .. } => "WorkEnterpriseShift",
             Self::ProcessPayroll { .. } => "ProcessPayroll",
             Self::ReviewAttendance { .. } => "ReviewAttendance",
+            Self::MakeWill { .. } => "MakeWill",
         }
     }
 }
@@ -339,13 +348,15 @@ impl TimedActionState {
         })
     }
 
-    /// Whether `inhabitant_id` is processing a business's pay.
+    /// Whether `inhabitant_id` is sitting over papers: a business's pay or
+    /// attendance, or their will.
     pub fn is_processing_pay(&self, inhabitant_id: &str) -> bool {
         self.active.get(inhabitant_id).is_some_and(|a| {
             matches!(
                 a.kind,
                 ActiveTimedActionKind::ProcessPayroll { .. }
                     | ActiveTimedActionKind::ReviewAttendance { .. }
+                    | ActiveTimedActionKind::MakeWill { .. }
             )
         })
     }
@@ -571,6 +582,8 @@ pub enum TimedActionError {
     PayrollNotDue(String),
     /// Nobody's attendance at this business waits for this inhabitant.
     NoAttendanceToReview(String),
+    /// These wishes cannot be this person's will.
+    NotAWill(&'static str),
     /// Somebody is already processing this business's pay.
     PayrollInHand(String),
     /// Only the administration team may process pay, or the owners until
@@ -676,6 +689,7 @@ impl std::fmt::Display for TimedActionError {
                 "inhabitant '{inhabitant_id}' is not employed by '{enterprise}'"
             ),
             Self::PayrollNotDue(name) => write!(f, "no pay is waiting at '{name}'"),
+            Self::NotAWill(why) => write!(f, "this will {why}"),
             Self::NoAttendanceToReview(name) => {
                 write!(f, "nobody's attendance at '{name}' waits for them")
             }
@@ -1462,6 +1476,21 @@ impl IslandLife {
                     0.0,
                 )
             }
+            TimedActionRequest::MakeWill { wishes } => {
+                if !self.is_a_living_adult(inhabitant_id) {
+                    return Err(TimedActionError::NotAWill("is a child's"));
+                }
+                if let Some(why) = self.wrong_with_the_wishes(inhabitant_id, &wishes) {
+                    return Err(TimedActionError::NotAWill(why));
+                }
+                let met = self.labour.met(AWAKE_AT_HOME_ACTIVITY)?;
+                (
+                    ActiveTimedActionKind::MakeWill { wishes },
+                    super::wills::WRITING_S,
+                    met,
+                    0.0,
+                )
+            }
             TimedActionRequest::ProcessPayroll { enterprise } => {
                 let ent = self
                     .money
@@ -1898,6 +1927,9 @@ impl IslandLife {
                 }
                 ActiveTimedActionKind::ReviewAttendance { enterprise } => {
                     amount = self.review_attendance(&enterprise, &id, action.duration_s)? as f64;
+                }
+                ActiveTimedActionKind::MakeWill { wishes } => {
+                    amount = f64::from(u8::from(self.sign_will(&id, wishes)));
                 }
             }
 

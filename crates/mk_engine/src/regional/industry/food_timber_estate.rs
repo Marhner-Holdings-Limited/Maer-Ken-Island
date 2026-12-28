@@ -27,7 +27,7 @@ use super::petroleum::MissingReference;
 use super::sawmill::SawmillModel;
 use crate::regional::ecology::RegionalEcologyState;
 use crate::regional::economy::island::{IslandEconomy, IslandEconomyError};
-use crate::regional::economy::money::{Cents, Holder, MoneyError, OWNER};
+use crate::regional::economy::money::{split, Cents, Holder, MoneyError};
 use crate::regional::materials::{composition, Material, MaterialError, MaterialLedger};
 use crate::validation::{ReferenceDomain, ReferenceLibrary};
 
@@ -697,7 +697,7 @@ impl FoodTimberEstate {
                     .holder();
                 let shares: Vec<(Holder, Cents)> = match cfg.buyer_id.as_deref() {
                     Some(buyer_id) => vec![(Holder::Person(buyer_id.to_string()), total_cents)],
-                    None => vec![(Holder::Person(OWNER.to_string()), total_cents)],
+                    None => split(total_cents, &economy.owners),
                 };
                 for (payer, share) in &shares {
                     let held = economy.ledger.balance(payer);

@@ -15,6 +15,7 @@ use mk_engine::humans::lifecycle::conceive_embryo;
 use mk_engine::humans::reproduction::{Pregnancy, GESTATION_YEARS};
 use mk_engine::humans::{ActionKind, AgentWorldObservation, HumanBeing};
 use mk_engine::regional::commands::IslandCommand;
+use mk_engine::regional::economy::money::Holder;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::town::HEALTH;
 use mk_engine::validation::{default_reference_dir, ReferenceDomain, ReferenceLibrary};
@@ -189,7 +190,15 @@ fn payday(funded: bool, stability: f64) -> f64 {
             enterprise: HEALTH.to_string(),
             cents: 1_000_000,
         })
-        .expect("the founders fund the clinic");
+        .expect("the owner funds the clinic");
+    } else {
+        // Nor has its owner, who would make up the wages.
+        let ledger = &mut life.money.as_mut().unwrap().ledger;
+        let owner = Holder::Person("Gem-D".to_string());
+        let all = ledger.balance(&owner);
+        ledger
+            .transfer(0, &owner, &Holder::Bank, all, "for the test")
+            .unwrap();
     }
     let clinic = life
         .money

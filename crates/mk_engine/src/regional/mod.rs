@@ -65,6 +65,7 @@ pub mod town;
 pub mod training;
 pub mod volcanism;
 pub mod weather;
+pub mod wills;
 pub mod wood_burner;
 pub mod world;
 pub mod zonal;

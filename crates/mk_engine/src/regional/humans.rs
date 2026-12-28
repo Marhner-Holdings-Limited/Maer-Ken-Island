@@ -187,10 +187,7 @@ pub fn room_daylight_factor(label: &str) -> f64 {
 }
 
 fn founders_estate(property: &PropertySystem) -> Option<&StarterProperty> {
-    property
-        .properties
-        .iter()
-        .find(|p| p.owner_agent_ids.iter().any(|id| id == "Gem-D"))
+    property.properties.iter().find(|p| p.is_founders_estate())
 }
 
 pub(crate) fn medium_cell_of(domain: &IslandDomain, position_m: (f64, f64)) -> GridPosition {

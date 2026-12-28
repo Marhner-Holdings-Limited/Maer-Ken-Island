@@ -631,7 +631,7 @@ impl StarterProperty {
     /// account.
     pub fn founders_estate(location: (usize, usize)) -> Self {
         let mut estate = Self::maerken_homestead();
-        estate.id = 2;
+        estate.id = FOUNDERS_ESTATE_ID;
         estate.name = "Gem-D's Estate".to_string();
         estate.owner_agent_ids = vec!["Gem-D".to_string()];
         estate.location = Some(location);
@@ -655,6 +655,16 @@ impl StarterProperty {
         estate
     }
 }
+
+impl StarterProperty {
+    /// The founders' estate, whoever it belongs to by now.
+    pub fn is_founders_estate(&self) -> bool {
+        self.id == FOUNDERS_ESTATE_ID
+    }
+}
+
+/// Which property the founders' estate is.
+const FOUNDERS_ESTATE_ID: u64 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PropertySystem {
@@ -682,7 +692,7 @@ impl PropertySystem {
     pub fn founders_estate_location(&self) -> Option<(usize, usize)> {
         self.properties
             .iter()
-            .find(|property| property.owner_agent_ids.iter().any(|id| id == "Gem-D"))
+            .find(|property| property.is_founders_estate())
             .and_then(|property| property.location)
     }
 }

@@ -91,6 +91,9 @@ pub struct IslandProjection {
     #[serde(skip)]
     pub records: Arc<BTreeMap<String, HumanBeing>>,
     pub records_at_tick: u64,
+    /// Everybody's will, for the per-person page. Not in the JSON.
+    #[serde(skip)]
+    pub wills: BTreeMap<String, mk_engine::regional::wills::Will>,
     /// The estate's properties: buildings, items, who owns them and where
     /// they stand.
     ///
@@ -657,6 +660,7 @@ impl IslandProjection {
             land: land(life),
             stocks: stocks(life),
             records,
+            wills: life.society.wills.clone(),
             records_at_tick,
             properties,
             economy,

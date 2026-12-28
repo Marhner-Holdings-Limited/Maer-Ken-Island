@@ -10,10 +10,12 @@ use super::enterprise::{
 };
 use super::market::{MeteredBill, Meters, Tariffs};
 use super::money::{
-    owner_shares, BillingAccount, Cents, FinanceReference, Holder, MoneyError, MoneyLedger, OWNER,
+    owner_shares, split, BillingAccount, Cents, FinanceReference, Holder, MoneyError, MoneyLedger,
+    OWNER,
 };
 
-/// The couple who came to the island first. All of it is Gem-D's ([`OWNER`]).
+/// The couple who came to the island first. All of it is Gem-D's
+/// ([`OWNER`]) until somebody inherits.
 pub const FOUNDERS: [&str; 2] = ["Gem-D", "Gem-K"];
 
 /// The business that runs the oil fields and the refinery (Task 4, D58).
@@ -49,6 +51,14 @@ pub struct IslandEconomy {
     /// Next fortnightly payroll run (`PAY_PERIOD_S`), when scheduled.
     #[serde(default)]
     pub next_payroll_s: Option<u64>,
+    /// Who has the estate and every business nobody has bought: Gem-D, then
+    /// whoever inherits.
+    #[serde(default = "owner_shares", skip_serializing_if = "is_the_first_owners")]
+    pub owners: Vec<(Holder, f64)>,
+}
+
+fn is_the_first_owners(owners: &[(Holder, f64)]) -> bool {
+    owners == owner_shares()
 }
 
 /// Result of billing and settling a household's monthly electricity and water
@@ -144,6 +154,7 @@ impl IslandEconomy {
             month_s,
             next_month_s: now_s + month_s,
             next_payroll_s: None,
+            owners: owner_shares(),
         })
     }
 
@@ -156,7 +167,8 @@ impl IslandEconomy {
         if let Some(pos) = self.enterprises.iter().position(|e| e.name == name) {
             return &mut self.enterprises[pos];
         }
-        self.enterprises.push(Enterprise::new(name, owner_shares()));
+        self.enterprises
+            .push(Enterprise::new(name, self.owners.clone()));
         self.enterprises.last_mut().expect("just pushed")
     }
 
@@ -224,8 +236,8 @@ impl IslandEconomy {
         }
     }
 
-    /// What `name` is short of its wages, Gem-D puts in before they are paid,
-    /// or what he has if that is less (owner, 2026-12-28). A business that
+    /// What `name` is short of its wages, its owner puts in before they are
+    /// paid, or what they have if that is less (owner, 2026-12-28). A business that
     /// somebody else has bought is theirs to keep in money.
     pub fn owner_covers_wages(
         &mut self,
@@ -236,18 +248,86 @@ impl IslandEconomy {
         let Some(business) = self.enterprise(name) else {
             return Ok(0);
         };
-        if business.shareholders != owner_shares() {
+        if business.shareholders != self.owners {
             return Ok(0);
         }
         let account = business.holder();
-        let owner = Holder::Person(OWNER.to_string());
         let short = business.wages_due(pay) - self.ledger.balance(&account);
-        let put_in = short.min(self.ledger.balance(&owner)).max(0);
-        if put_in > 0 {
-            self.ledger
-                .transfer(at_s, &owner, &account, put_in, "owner's money for wages")?;
+        let mut put_in = 0;
+        for (owner, share) in split(short.max(0), &self.owners) {
+            let share = share.min(self.ledger.balance(&owner));
+            if share > 0 {
+                self.ledger
+                    .transfer(at_s, &owner, &account, share, "owner's money for wages")?;
+                put_in += share;
+            }
         }
         Ok(put_in)
+    }
+
+    /// The owners pay `cents` to `to` between them, or nothing moves.
+    fn owners_pay(
+        &mut self,
+        at_s: u64,
+        to: &Holder,
+        cents: Cents,
+        memo: &str,
+    ) -> Result<(), IslandEconomyError> {
+        let parts = split(cents, &self.owners);
+        for (owner, asked) in &parts {
+            let held = self.ledger.balance(owner);
+            if held < *asked {
+                return Err(MoneyError::Insufficient {
+                    holder: owner.clone(),
+                    held,
+                    asked: *asked,
+                }
+                .into());
+            }
+        }
+        for (owner, part) in parts.into_iter().filter(|(_, part)| *part > 0) {
+            self.ledger.transfer(at_s, &owner, to, part, memo)?;
+        }
+        Ok(())
+    }
+
+    /// The most the owners can pay between them.
+    fn owners_can_pay(&self) -> Cents {
+        let most = self
+            .owners
+            .iter()
+            .map(|(owner, share)| self.ledger.balance(owner) as f64 / share)
+            .fold(f64::INFINITY, f64::min);
+        // Each may owe an odd cent of it.
+        let odd = self.owners.len() as Cents - 1;
+        (most.floor() as Cents - odd * self.owners.len() as Cents).max(0)
+    }
+
+    pub fn owns_a_business(&self, holder: &Holder) -> bool {
+        self.enterprises
+            .iter()
+            .any(|e| e.shareholders.iter().any(|(h, _)| h == holder))
+    }
+
+    /// What `from` owned goes to `heirs`, who divide it by their shares: the
+    /// estate and every business. To the bank, which stands in for the
+    /// Crown, if there are none.
+    pub fn inherit(&mut self, from: &Holder, heirs: &[(Holder, f64)]) {
+        let crown = [(Holder::Bank, 1.0)];
+        let heirs = if heirs.is_empty() { &crown } else { heirs };
+        let businesses = self.enterprises.iter_mut().map(|e| &mut e.shareholders);
+        for owned in businesses.chain([&mut self.owners]) {
+            let Some(at) = owned.iter().position(|(h, _)| h == from) else {
+                continue;
+            };
+            let (_, whole) = owned.remove(at);
+            for (heir, share) in heirs {
+                match owned.iter_mut().find(|(h, _)| h == heir) {
+                    Some((_, has)) => *has += whole * share,
+                    None => owned.push((heir.clone(), whole * share)),
+                }
+            }
+        }
     }
 
     /// Books kept before Gem-D had everything split it between the founders:
@@ -598,13 +678,12 @@ impl IslandEconomy {
                 .into());
             }
         }
-        self.ledger.transfer(
-            at_s,
-            &buyer_holder,
-            &Holder::Person(OWNER.to_string()),
-            price_cents,
-            memo,
-        )?;
+        for (owner, part) in split(price_cents, &self.owners) {
+            if part > 0 {
+                self.ledger
+                    .transfer(at_s, &buyer_holder, &owner, part, memo)?;
+            }
+        }
         Ok(())
     }
 
@@ -612,27 +691,23 @@ impl IslandEconomy {
     /// the island has no petroleum business to buy from.
     pub fn diesel_budget(&self) -> Option<Cents> {
         self.enterprise(PETROLEUM)?;
-        let owner = Holder::Person(OWNER.to_string());
-        Some(self.ledger.balance(&owner).max(0))
+        Some(self.owners_can_pay())
     }
 
     /// The estate buys `cents` of diesel from the petroleum business on its
-    /// owner's account. If he cannot pay the whole price nothing moves.
+    /// owner's account. If they cannot pay the whole price nothing moves.
     pub fn sell_diesel(&mut self, at_s: u64, cents: Cents) -> Result<(), IslandEconomyError> {
-        let Some(company) = self.enterprises.iter_mut().find(|e| e.name == PETROLEUM) else {
+        let Some(seller) = self.enterprise(PETROLEUM).map(Enterprise::holder) else {
             return Ok(());
         };
-        let seller = company.holder();
         if cents > 0 {
-            let owner = Holder::Person(OWNER.to_string());
-            self.ledger
-                .transfer(at_s, &owner, &seller, cents, "diesel")?;
+            self.owners_pay(at_s, &seller, cents, "diesel")?;
         }
-        company.book_income(cents);
+        self.register_enterprise(PETROLEUM).book_income(cents);
         Ok(())
     }
 
-    /// Gem-D funds a capital expansion or renovation for `enterprise_name`, or
+    /// The owner funds a capital expansion or renovation for `enterprise_name`, or
     /// nothing moves. It goes to the enterprise's account and is not operating
     /// income.
     pub fn fund_capital_expansion(
@@ -649,9 +724,7 @@ impl IslandEconomy {
             .enterprise(enterprise_name)
             .ok_or_else(|| IslandEconomyError::UnknownEnterprise(enterprise_name.to_string()))?
             .holder();
-        let owner = Holder::Person(OWNER.to_string());
-        self.ledger.transfer(at_s, &owner, &target, cents, memo)?;
-        Ok(())
+        self.owners_pay(at_s, &target, cents, memo)
     }
 
     /// Run every month that has ended by `now_s`: the bank takes its
@@ -748,6 +821,38 @@ mod tests {
         assert_eq!(economy.enterprises[1].shareholders, sold, "it was bought");
         assert_eq!(economy.ledger.balance(&k), 0);
         assert_eq!(economy.ledger.balance(&d), before + 700);
+        economy.ledger.audit().unwrap();
+    }
+
+    #[test]
+    fn heirs_own_and_pay_in_their_shares() {
+        let mut economy = IslandEconomy::open(&finance(), 12_000, 0, &[PETROLEUM, "Shop"]).unwrap();
+        let who = |id: &str| Holder::Person(id.to_string());
+        let sold = vec![(who("villager"), 1.0)];
+        economy.enterprises[1].shareholders = sold.clone();
+        let heirs = [(who("a"), 0.75), (who("b"), 0.25)];
+        economy.inherit(&who("Gem-D"), &heirs);
+        assert_eq!(economy.owners, heirs);
+        assert_eq!(economy.enterprises[0].shareholders, heirs);
+        assert_eq!(economy.enterprises[1].shareholders, sold);
+
+        // Both pay, or neither does.
+        economy.ledger.issue(1, who("a"), 7_500, "for a").unwrap();
+        assert_eq!(economy.diesel_budget(), Some(0));
+        assert!(economy.sell_diesel(2, 100).is_err());
+        assert_eq!(economy.ledger.balance(&who("a")), 7_500);
+        economy.ledger.issue(3, who("b"), 2_500, "for b").unwrap();
+        let most = economy.diesel_budget().unwrap();
+        assert!((9_990..=10_000).contains(&most), "{most}");
+        economy.sell_diesel(4, 1_001).unwrap();
+        assert_eq!(economy.ledger.balance(&who("a")), 7_500 - 751);
+        assert_eq!(economy.ledger.balance(&who("b")), 2_500 - 250);
+
+        // One leaves theirs to the other, who leaves it to nobody.
+        economy.inherit(&who("b"), &[(who("a"), 1.0)]);
+        assert_eq!(economy.owners, [(who("a"), 1.0)]);
+        economy.inherit(&who("a"), &[]);
+        assert_eq!(economy.owners, [(Holder::Bank, 1.0)]);
         economy.ledger.audit().unwrap();
     }
 

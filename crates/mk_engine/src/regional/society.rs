@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use super::choice::{EnterpriseJob, JobDecision, Work};
 use super::economy::enterprise::{Enterprise, EnterpriseError, PayReference, Payslip};
 use super::economy::island::{IslandEconomy, IslandEconomyError};
-use super::economy::money::{owner_shares, Cents, Holder, MoneyError, OWNER};
+use super::economy::money::{split, Cents, Holder, MoneyError, OWNER};
 use super::embodiment::{
     valid_identifier, CognitionProvider, EmbodimentError, MINIMUM_ADULT_CONSENT_AGE_YEARS,
 };
@@ -106,6 +106,8 @@ pub struct EmploymentOffer {
 pub struct DeceasedEstateHold {
     pub deceased_id: String,
     pub died_at_tick: u64,
+    #[serde(default)]
+    pub died_s: u64,
     pub frozen_balance_cents: Cents,
     pub frozen_parcels: Vec<(usize, usize)>,
     pub frozen_materials: BTreeMap<Material, f64>,
@@ -282,6 +284,8 @@ pub enum SocietyError {
         minimum_years: f64,
         action: String,
     },
+    /// Every owner is dead or a child, with nobody to act for them.
+    NobodyActsForTheOwner,
     EconomyNotOpened,
     /// Nobody free in the town wanted the job offered at this business.
     NobodyTookTheJob(String),
@@ -369,6 +373,9 @@ impl std::fmt::Display for SocietyError {
                 f,
                 "inhabitant '{inhabitant_id}' (age {age_years:.2}) is under adult contract age {minimum_years:.2} for {action}"
             ),
+            Self::NobodyActsForTheOwner => {
+                write!(f, "nobody living acts for whoever owns the business")
+            }
             Self::EconomyNotOpened => write!(f, "island economy has not been opened"),
             Self::Money(e) => write!(f, "{e}"),
             Self::Enterprise(e) => write!(f, "{e:?}"),
@@ -503,6 +510,9 @@ pub struct SocietyState {
     pub employment_offers: BTreeMap<String, EmploymentOffer>,
     pub estates: BTreeMap<String, DeceasedEstateHold>,
     pub applied_reconciliations: BTreeSet<String>,
+    /// Everybody's will, the living's and the dead's.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub wills: BTreeMap<String, super::wills::Will>,
 }
 
 impl SocietyState {
@@ -515,6 +525,7 @@ impl SocietyState {
             && self.employment_offers.is_empty()
             && self.estates.is_empty()
             && self.applied_reconciliations.is_empty()
+            && self.wills.is_empty()
     }
 
     pub fn holding(&self, owner: &str, material: Material) -> f64 {
@@ -591,7 +602,7 @@ impl SocietyState {
     pub fn freeze_estate_on_death(
         &mut self,
         deceased_id: &str,
-        tick: u64,
+        (tick, now_s): (u64, u64),
         money: Option<&IslandEconomy>,
     ) {
         if self.estates.contains_key(deceased_id) {
@@ -629,9 +640,12 @@ impl SocietyState {
         let frozen_materials = self.holdings.get(deceased_id).cloned().unwrap_or_default();
 
         // Wages still due will be paid into the estate at the next payday.
+        let owns_a_business =
+            money.is_some_and(|m| m.owns_a_business(&Holder::Person(deceased_id.to_string())));
         let wages_due = money.is_some_and(|m| m.owes_wages(deceased_id));
         if frozen_balance_cents != 0
             || wages_due
+            || owns_a_business
             || !frozen_parcels.is_empty()
             || !frozen_materials.is_empty()
         {
@@ -640,6 +654,7 @@ impl SocietyState {
                 DeceasedEstateHold {
                     deceased_id: deceased_id.to_string(),
                     died_at_tick: tick,
+                    died_s: now_s,
                     frozen_balance_cents,
                     frozen_parcels,
                     frozen_materials,
@@ -1537,17 +1552,16 @@ impl IslandLife {
         trade: Option<Trade>,
         hire: impl Fn(&mut Enterprise, &PayReference, &str, Cents) -> Result<(), EnterpriseError>,
     ) -> Result<String, SocietyError> {
-        if !self.is_alive(OWNER) {
-            return Err(SocietyError::InhabitantDeceased(OWNER.to_string()));
+        if self.acting_owner().is_none() {
+            return Err(SocietyError::NobodyActsForTheOwner);
         }
         let pay = self.pay_reference()?;
-        let business = self
-            .money
-            .as_ref()
-            .ok_or(SocietyError::EconomyNotOpened)?
+        let economy = self.money.as_ref().ok_or(SocietyError::EconomyNotOpened)?;
+        let owners = &economy.owners;
+        let business = economy
             .enterprise(enterprise)
             .ok_or_else(|| SocietyError::UnknownEnterprise(enterprise.to_string()))?;
-        if business.shareholders != owner_shares() {
+        if business.shareholders != *owners {
             return Err(SocietyError::NotEnterpriseOwner(enterprise.to_string()));
         }
         let fit = |life: &Self, id: &str| trade.is_none_or(|t| life.training.is_trained(id, t));
@@ -1638,28 +1652,28 @@ impl IslandLife {
         let (now_s, tick) = (self.sim_time_s, self.tick);
         for id in dead {
             if let Some(settled) = self.social_lifecycle.settled_estates.get(&id) {
-                let heirs: Vec<Holder> = settled
-                    .heirs
-                    .iter()
-                    .filter(|heir| self.is_alive(heir))
-                    .map(|heir| Holder::Person(heir.clone()))
+                let mut heirs: Vec<(Holder, f64)> = settled
+                    .shares()
+                    .into_iter()
+                    .filter(|(heir, _)| self.is_alive(heir))
+                    .map(|(heir, share)| (Holder::Person(heir), share))
                     .collect();
-                let heirs = if heirs.is_empty() {
-                    vec![Holder::Bank]
-                } else {
-                    heirs
-                };
+                let whole: f64 = heirs.iter().map(|(_, share)| share).sum();
+                for (_, share) in &mut heirs {
+                    *share /= whole;
+                }
+                if heirs.is_empty() {
+                    heirs.push((Holder::Bank, 1.0));
+                }
                 let economy = self.money.as_mut().ok_or(SocietyError::EconomyNotOpened)?;
                 let from = Holder::Person(id.clone());
                 let late = economy.ledger.balance(&from);
-                let n = heirs.len() as Cents;
-                for (i, heir) in heirs.iter().enumerate() {
-                    let share = late / n + Cents::from((i as Cents) < late % n);
+                for (heir, share) in split(late, &heirs) {
                     if share > 0 {
                         economy.ledger.transfer(
                             now_s,
                             &from,
-                            heir,
+                            &heir,
                             share,
                             &format!("late wages of {id}"),
                         )?;
@@ -1667,7 +1681,8 @@ impl IslandLife {
                 }
             } else {
                 let money = self.money.as_ref();
-                self.society.freeze_estate_on_death(&id, tick, money);
+                self.society
+                    .freeze_estate_on_death(&id, (tick, now_s), money);
                 if let (Some(hold), Some(money)) = (self.society.estates.get_mut(&id), money) {
                     hold.frozen_balance_cents = money.ledger.balance(&Holder::Person(id.clone()));
                 }
@@ -1686,26 +1701,50 @@ impl IslandLife {
             .is_some_and(|h| matches!(h.profile.status, HumanStatus::Alive))
     }
 
+    /// Whoever runs what the owners have: one of them, or somebody for them.
+    fn acting_owner(&self) -> Option<String> {
+        self.money
+            .as_ref()?
+            .owners
+            .iter()
+            .find_map(|(h, _)| match h {
+                Holder::Person(id) => self.acts_for(id),
+                _ => None,
+            })
+    }
+
     /// Whose money `id` shops with: Gem-K, who lives with him, shops with
-    /// Gem-D's while he is alive; everybody else with their own.
+    /// Gem-D's until his estate is shared out; everybody else with their own.
     pub(super) fn purse_of(&self, id: &str) -> Holder {
-        let shared = is_founder(id) && self.is_alive(OWNER);
+        let settled = &self.social_lifecycle.settled_estates;
+        let shared = is_founder(id) && !settled.contains_key(OWNER);
         Holder::Person(if shared { OWNER } else { id }.to_string())
     }
 
-    /// Move `cents` from Gem-D into `enterprise`, on the owner's approval. Only
-    /// a business that is his may be funded, and only while he is alive: a
-    /// dead man's money is his estate's.
+    /// Move `cents` from the owners into `enterprise`, on the project owner's
+    /// approval. Only a business that is theirs may be funded, and only while
+    /// they are alive: the money of the dead is not for whoever looks after
+    /// it to invest.
     pub fn fund_enterprise(&mut self, enterprise: &str, cents: Cents) -> Result<(), SocietyError> {
-        if !self.is_alive(OWNER) {
-            return Err(SocietyError::InhabitantDeceased(OWNER.to_string()));
+        let owners = self
+            .money
+            .as_ref()
+            .ok_or(SocietyError::EconomyNotOpened)?
+            .owners
+            .clone();
+        for (owner, _) in &owners {
+            match owner {
+                Holder::Person(id) if self.is_alive(id) => {}
+                Holder::Person(id) => return Err(SocietyError::InhabitantDeceased(id.clone())),
+                _ => return Err(SocietyError::NobodyActsForTheOwner),
+            }
         }
         let now_s = self.sim_time_s;
         let economy = self.money.as_mut().ok_or(SocietyError::EconomyNotOpened)?;
         let business = economy
             .enterprise(enterprise)
             .ok_or_else(|| SocietyError::UnknownEnterprise(enterprise.to_string()))?;
-        if business.shareholders != owner_shares() {
+        if business.shareholders != owners {
             return Err(SocietyError::NotEnterpriseOwner(enterprise.to_string()));
         }
         economy.fund_capital_expansion(now_s, enterprise, cents, "owner's capital")?;

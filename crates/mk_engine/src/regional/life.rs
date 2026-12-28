@@ -33,7 +33,6 @@ use super::economy::enterprise::ROSTER_DAY_S;
 use super::economy::enterprise::{Enterprise, PayReference};
 use super::economy::island::{IslandEconomy, IslandEconomyError, PETROLEUM};
 use super::economy::market::Tariffs;
-use super::economy::money::owner_shares;
 use super::economy::money::FinanceReference;
 use super::energy::{solar_output_kw, EstateEnergy, FuelKind, ROOM_LIGHT_LUX};
 use super::estate_layout::{Space, SpaceId};
@@ -903,7 +902,7 @@ impl IslandLife {
             .property
             .properties
             .iter()
-            .find(|p| p.owner_agent_ids.iter().any(|i| i == "Gem-D"))
+            .find(|p| p.is_founders_estate())
             .expect("the estate was placed");
         let mut energy = EstateEnergy::from_config(&scenario.estate_energy, estate);
         energy.wire_lighting(&placed.layout, estate);
@@ -1034,7 +1033,7 @@ impl IslandLife {
                 .property
                 .properties
                 .iter()
-                .find(|p| p.owner_agent_ids.iter().any(|i| i == "Gem-D"))
+                .find(|p| p.is_founders_estate())
             {
                 life.energy.wire_lighting(&life.placed.layout, estate);
             }
@@ -2742,7 +2741,7 @@ impl IslandLife {
             .property
             .properties
             .iter()
-            .filter(|p| p.owner_agent_ids.iter().any(|i| i == "Gem-D"))
+            .filter(|p| p.is_founders_estate())
             .flat_map(|p| p.items.iter())
             .any(|item| item.name == name)
     }
@@ -3978,7 +3977,7 @@ impl IslandLife {
             .property
             .properties
             .iter()
-            .filter(|p| p.owner_agent_ids.iter().any(|i| i == "Gem-D"))
+            .filter(|p| p.is_founders_estate())
             .flat_map(|p| p.items.iter())
             .filter(|item| item.name == crate::organisms::property::WATER_JERRYCAN)
             .count() as f64;
@@ -4474,9 +4473,8 @@ impl IslandLife {
         }
         let money = self.money.as_mut().expect("checked above");
         for name in [town::HEALTH, town::SCHOOL, town::ESTATE_FARM] {
-            money
-                .enterprises
-                .push(Enterprise::new(name, owner_shares()));
+            let owners = money.owners.clone();
+            money.enterprises.push(Enterprise::new(name, owners));
         }
         for person in &founded.people {
             let Some((enterprise, role)) = &person.job else {
@@ -4866,8 +4864,12 @@ impl IslandLife {
         if let Some(economy) = self.money.as_mut() {
             economy.call_scheduled_paydays(now_s);
         }
+        self.settle_estates_that_are_due()?;
         self.take_up_payroll()?;
         self.take_up_attendance()?;
+        if now_s.is_multiple_of(3_600) {
+            self.take_up_wills()?;
+        }
         if let Some(economy) = self.money.as_mut() {
             economy.advance(now_s).map_err(IslandLifeError::Economy)?;
         }
@@ -4923,25 +4925,22 @@ impl IslandLife {
             })
     }
 
-    /// Living adult owners of `name`.
+    /// Living adults who own `name` or act for an owner of it.
     fn able_owners(&self, name: &str) -> Vec<String> {
-        self.money
-            .as_ref()
-            .and_then(|m| m.enterprise(name))
-            .map_or_else(Vec::new, |e| {
-                e.shareholders
-                    .iter()
-                    .filter_map(|(holder, _)| match holder {
-                        super::economy::money::Holder::Person(id) if self.is_a_living_adult(id) => {
-                            Some(id.clone())
-                        }
-                        _ => None,
-                    })
-                    .collect()
-            })
+        let business = self.money.as_ref().and_then(|m| m.enterprise(name));
+        let mut able = Vec::new();
+        for (holder, _) in business.map_or(&[][..], |e| &e.shareholders) {
+            let super::economy::money::Holder::Person(id) = holder else {
+                continue;
+            };
+            if let Some(acting) = self.acts_for(id).filter(|a| !able.contains(a)) {
+                able.push(acting);
+            }
+        }
+        able
     }
 
-    fn is_a_living_adult(&self, id: &str) -> bool {
+    pub(super) fn is_a_living_adult(&self, id: &str) -> bool {
         self.humans.registry.get_human(id).is_some_and(|h| {
             matches!(h.profile.status, mk_core::human::HumanStatus::Alive)
                 && h.development.age_years >= super::embodiment::MINIMUM_ADULT_CONSENT_AGE_YEARS
@@ -4950,7 +4949,7 @@ impl IslandLife {
 
     /// Whether `id` acts for themselves, is awake and is at nothing that a
     /// duty may not interrupt.
-    fn is_free_for_a_duty(&self, id: &str) -> bool {
+    pub(super) fn is_free_for_a_duty(&self, id: &str) -> bool {
         matches!(
             self.embodiments.cognition_provider(id),
             super::embodiment::CognitionProvider::Native
@@ -5933,8 +5932,11 @@ impl IslandLife {
             self.positions.0.remove(id);
             self.embodiments.mark_deceased(id, self.tick);
             self.actions.cancel_for(id);
-            self.society
-                .freeze_estate_on_death(id, self.tick, self.money.as_ref());
+            self.society.freeze_estate_on_death(
+                id,
+                (self.tick, self.sim_time_s),
+                self.money.as_ref(),
+            );
         }
         Ok(())
     }

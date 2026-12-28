@@ -524,7 +524,20 @@ pub fn pay_dividends(
     Ok(paid)
 }
 
-/// Who has the island's money, businesses and estate (owner, 2026-12-28).
+/// `cents` divided by `shares` of the whole, the odd cents to the first.
+pub fn split<T: Clone>(cents: Cents, shares: &[(T, f64)]) -> Vec<(T, Cents)> {
+    let mut parts: Vec<(T, Cents)> = shares
+        .iter()
+        .map(|(who, share)| (who.clone(), (cents as f64 * share).floor() as Cents))
+        .collect();
+    let odd = cents - parts.iter().map(|(_, c)| c).sum::<Cents>();
+    if let Some(first) = parts.first_mut() {
+        first.1 += odd;
+    }
+    parts
+}
+
+/// Who has the island's money, businesses and estate to begin with (owner, 2026-12-28).
 pub const OWNER: &str = "Gem-D";
 
 /// Ownership of every enterprise unless it is sold: all [`OWNER`]'s.

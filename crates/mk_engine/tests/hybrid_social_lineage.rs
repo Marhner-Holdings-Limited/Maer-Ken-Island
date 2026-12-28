@@ -817,8 +817,9 @@ fn canonical_conception_gestation_birth_lineage_and_estate_settlement_work() {
 
     let ledger = &life.money.as_ref().unwrap().ledger;
     assert_eq!(ledger.balance(&Holder::Person(mother_id.clone())), 0);
-    assert_eq!(ledger.balance(&Holder::Person(father_id.clone())), 45_000);
-    assert_eq!(ledger.balance(&Holder::Person(child_id.clone())), 45_000);
+    // Without a will the first $155,000 is the partner's.
+    assert_eq!(ledger.balance(&Holder::Person(father_id.clone())), 90_000);
+    assert_eq!(ledger.balance(&Holder::Person(child_id.clone())), 0);
     assert_eq!(
         ledger.balance(&Holder::Person(returning_body_id.clone())),
         0,

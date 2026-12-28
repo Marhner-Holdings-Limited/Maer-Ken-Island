@@ -258,6 +258,26 @@ pub fn physique_section(p: &mk_island_api::Physique) -> Section {
     )
 }
 
+/// The will somebody has made, as they made it.
+pub fn will_section(will: &mk_engine::regional::wills::Will) -> Section {
+    let shares = will.wishes.shares.iter();
+    let shares: Vec<String> = shares
+        .map(|(who, share)| format!("{who} {:.0}%", 100.0 * share))
+        .collect();
+    let [first, second] = &will.witnesses;
+    section(
+        "will",
+        "Will",
+        "Who they want to have what is theirs, in their own words and time.",
+        vec![
+            text("Leaves everything to", shares.join(", ")),
+            text("Executor", will.wishes.executor.clone()),
+            text("Witnesses", format!("{first} and {second}")),
+            measure("Made on day", will.made_s as f64 / 86_400.0, 0, ""),
+        ],
+    )
+}
+
 pub fn family_section(human: &HumanBeing, everyone: &[&HumanBeing]) -> Section {
     // Each of the three states in its own words: dormant is not dead.
     let named = |h: &HumanBeing| match h.profile.status {
