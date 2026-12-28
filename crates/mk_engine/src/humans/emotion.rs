@@ -475,11 +475,12 @@ impl EmotionSnapshot {
         let disgust_target = (self.baseline.disgust + sickness * 0.3).clamp(0.0, 1.0);
         let contentment_target = (self.baseline.contentment + satisfaction * 0.3).clamp(0.0, 1.0);
 
-        // Being with somebody they love feeds love, and so does social
-        // trust; low trust feeds jealousy.
+        // Having somebody they love about warms them a little, and so does
+        // social trust; low trust feeds jealousy. Time spent with them is
+        // what stirs love up (`feelings::HOUR_WITH_A_LOVED_ONE`).
         let love_target = (self.baseline.love
             + social_cognition.trust_assessment * 0.2
-            + self.provocation.loved_one * 0.3)
+            + self.provocation.loved_one * 0.1)
             .clamp(0.0, 1.0);
 
         // Novelty-seeking/insight generation feeds curiosity; attention

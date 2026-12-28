@@ -354,11 +354,17 @@ impl TimedActionState {
         self.active.contains_key(inhabitant_id)
     }
 
-    /// Whether `inhabitant_id` is processing a business's pay.
-    pub fn is_processing_pay(&self, inhabitant_id: &str) -> bool {
-        self.active
-            .get(inhabitant_id)
-            .is_some_and(|a| matches!(a.kind, ActiveTimedActionKind::ProcessPayroll { .. }))
+    /// Whether `inhabitant_id`'s time may count as ordinary hours at
+    /// `enterprise`: not while they are in the middle of something else.
+    /// Processing pay and a hired shift are booked when they are done.
+    pub fn free_to_work_at(&self, inhabitant_id: &str, enterprise: &str) -> bool {
+        match self.active.get(inhabitant_id).map(|a| &a.kind) {
+            None => true,
+            Some(
+                ActiveTimedActionKind::DocumentArrears | ActiveTimedActionKind::EvictTenant { .. },
+            ) => enterprise == super::town::HOMES,
+            Some(_) => false,
+        }
     }
 
     /// Whether somebody is already processing `name`'s pay.

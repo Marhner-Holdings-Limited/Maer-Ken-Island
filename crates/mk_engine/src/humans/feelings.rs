@@ -150,6 +150,9 @@ const HOUR_OF_GOOD_COMPANY: Stirs = &[
     (Feeling::Admiration, 0.1),
     (Feeling::Nostalgia, 0.1),
 ];
+/// An hour's talk with a close friend or partner, besides: unlike company in
+/// general, this does not pall.
+const HOUR_WITH_A_LOVED_ONE: Stirs = &[(Feeling::Love, 0.6)];
 /// An hour's talk with somebody they hold everything against.
 const HOUR_OF_BAD_COMPANY: Stirs = &[
     (Feeling::Anger, 0.6),
@@ -421,6 +424,9 @@ impl HumanBeing {
             HOUR_OF_GOOD_COMPANY,
             warmth * wanted * (1.0 - grudge) * hours,
         );
+        if closeness == Closeness::CloseFriend {
+            self.moved_by(HOUR_WITH_A_LOVED_ONE, (1.0 - grudge) * hours);
+        }
         if grudge > 0.0 {
             self.moved_by(HOUR_OF_BAD_COMPANY, grudge * hours);
         }

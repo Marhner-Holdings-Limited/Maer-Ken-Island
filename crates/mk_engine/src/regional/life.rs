@@ -4744,8 +4744,6 @@ impl IslandLife {
             .humans
             .registry
             .iter()
-            // Processing the pay is booked when it is done (`pay_staff`).
-            .filter(|h| !self.actions.is_processing_pay(h.agent_id()))
             .filter(|h| {
                 self.townsfolk.contains(h.agent_id())
                     || (!self.actions.has_active(h.agent_id())
@@ -4766,10 +4764,14 @@ impl IslandLife {
             .collect();
         for id in at_work {
             for enterprise in &mut money.enterprises {
-                if enterprise.staff.iter().any(|s| s.person == id) {
+                if !self.actions.free_to_work_at(&id, &enterprise.name) {
+                    continue;
+                }
+                if let Some(staff) = enterprise.staff.iter().find(|s| s.person == id) {
+                    let teaches = !staff.admin;
                     let mut hours = dt_s / 3_600.0;
-                    if let (town::SCHOOL, Some(housing)) =
-                        (enterprise.name.as_str(), self.housing.as_mut())
+                    if let (town::SCHOOL, true, Some(housing)) =
+                        (enterprise.name.as_str(), teaches, self.housing.as_mut())
                     {
                         housing.taught_h += hours;
                     }

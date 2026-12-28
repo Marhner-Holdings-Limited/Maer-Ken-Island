@@ -166,3 +166,63 @@ fn a_family_is_billed_for_a_taught_month_and_not_for_an_untaught_one() {
         assert!(life.money.as_ref().unwrap().enterprise(SCHOOL).is_some());
     }
 }
+
+fn school_hours(life: &IslandLife) -> f64 {
+    let school = life.money.as_ref().unwrap().enterprise(SCHOOL).unwrap();
+    school.staff.iter().map(|s| s.hours_unpaid).sum()
+}
+
+#[test]
+fn a_teacher_at_the_doctors_is_neither_teaching_nor_paid() {
+    let mut life = island();
+    a_patient_and_the_doctor(&mut life);
+    let school = life.money.as_ref().unwrap().enterprise(SCHOOL).unwrap();
+    let teacher = school.staff[0].person.clone();
+    let town = life.town_cell.unwrap();
+    let homes = &mut life.housing.as_mut().unwrap().homes;
+    let home = homes
+        .iter_mut()
+        .find(|h| Some(h.household.as_str()) == household_of(&teacher))
+        .unwrap();
+    home.care_due = 1.0;
+    let human = life.humans.registry.get_human_mut(&teacher).unwrap();
+    human.position.row = town.0 as i32;
+    human.position.col = town.1 as i32;
+    human.circadian.asleep = false;
+    let now = life.sim_time_s;
+    let (from, to) = (
+        Holder::Person("Gem-D".into()),
+        Holder::Person(teacher.clone()),
+    );
+    let ledger = &mut life.money.as_mut().unwrap().ledger;
+    ledger.transfer(now, &from, &to, 1_000_000, "gift").unwrap();
+    // Only the one at the doctor's is on the books.
+    let staff = life.money.as_mut().unwrap().enterprises.iter_mut();
+    staff
+        .filter(|e| e.name == SCHOOL)
+        .for_each(|e| e.staff.retain(|s| s.person == teacher));
+
+    life.submit_native_timed_action(visit(&teacher)).unwrap();
+    life.advance(60).unwrap();
+    assert!(life.actions.has_active(&teacher), "still at the doctor's");
+    assert_eq!(school_hours(&life), 0.0);
+    assert_eq!(life.housing.as_ref().unwrap().taught_h, 0.0);
+}
+
+#[test]
+fn an_administrators_hours_are_paid_but_are_not_teaching() {
+    let mut life = island();
+    let staff = life.money.as_mut().unwrap().enterprises.iter_mut();
+    staff
+        .filter(|e| e.name == SCHOOL)
+        .flat_map(|e| &mut e.staff)
+        .for_each(|s| s.admin = true);
+    for _ in 0..1_440 {
+        life.advance(60).unwrap();
+        if school_hours(&life) > 0.0 {
+            break;
+        }
+    }
+    assert!(school_hours(&life) > 0.0, "somebody worked");
+    assert_eq!(life.housing.as_ref().unwrap().taught_h, 0.0);
+}
