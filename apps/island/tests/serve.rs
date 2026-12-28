@@ -1636,6 +1636,11 @@ async fn properties_economy_and_timeline_serve_what_the_island_really_holds() {
             businesses.iter().all(|e| e["unpaid_hours"].is_number()),
             "{body}"
         );
+        let homes = town["homes"].as_array().expect("the town's homes");
+        assert!(!homes.is_empty(), "{body}");
+        let housed: u64 = homes.iter().map(|h| h["people"].as_u64().unwrap()).sum();
+        assert_eq!(housed, town["residents"].as_u64().unwrap(), "{body}");
+        assert!(town["power"]["generated_kwh"].is_number(), "{body}");
         for employer in businesses {
             let workers = employer["workers"]
                 .as_array()

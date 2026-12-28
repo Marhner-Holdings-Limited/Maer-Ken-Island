@@ -593,7 +593,7 @@ impl IslandLife {
             bought = true;
         }
         if !bought {
-            self.shortfalls.food += 1;
+            self.shortfalls.sold_out += 1;
         }
         Ok(())
     }

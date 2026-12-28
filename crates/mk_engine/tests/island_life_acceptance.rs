@@ -260,7 +260,7 @@ const DAY: u64 = 86_400;
 /// water shortfalls, Gem-D body carbon 12.9/13.0 kg, 89 minutes a day eating,
 /// asleep at home 52/52 h; Gem-K 10.4/10.4 kg, 74 minutes, 53/54 h; glycogen
 /// never below 0.30 for either; NPP 471 g C/m2/yr.
-const WEEK_DIGEST: &str = "108483260fe82b85c005d10b8baf7d3403ad8c1a9e17f2ad96a346652f700ac0";
+const WEEK_DIGEST: &str = "9e7d0afab2783ebd363fa75b2f87fb71ea79c32bcb98df874ec6e5620d0cb63f";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -421,12 +421,13 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
     println!("digest {}", hex(w.state_digest()));
     let deferred_digest = hex(w.state_digest());
     println!(
-        "audits {} (water hourly {}), shortfalls food {} water {}, economy events {}, \
+        "audits {} (water hourly {}), shortfalls food {} water {} (stall sold out {}), economy events {}, \
          patch trees {}",
         w.audits_closed,
         w.water_audits_closed,
         w.shortfalls.food,
         w.shortfalls.water,
+        w.shortfalls.sold_out,
         w.economy.events.len(),
         w.vegetation.trees.len()
     );

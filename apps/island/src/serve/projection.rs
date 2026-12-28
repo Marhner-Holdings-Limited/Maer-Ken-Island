@@ -1297,6 +1297,8 @@ pub struct Food {
     /// Times someone wanted food or water and found none.
     pub food_shortfalls: u64,
     pub water_shortfalls: u64,
+    /// Trips to the town's stall that found it sold out.
+    pub stall_sold_out: u64,
     /// Who is out gathering food, and who is fetching water.
     pub foraging: Vec<String>,
     pub fetching_water: Vec<String>,
@@ -1311,6 +1313,7 @@ fn food(life: &IslandLife) -> Food {
         tank_stored_kg: life.household_water.as_ref().map(|w| w.stored_kg),
         food_shortfalls: life.shortfalls.food,
         water_shortfalls: life.shortfalls.water,
+        stall_sold_out: life.shortfalls.sold_out,
         foraging: life.foraging.keys().cloned().collect(),
         fetching_water: life.water_trips.keys().cloned().collect(),
     }

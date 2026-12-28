@@ -1,5 +1,42 @@
 # Handoff
 
+## The town has homes, bills and things to buy — 2026-12-28
+
+- **Homes and power** (`regional/housing.rs`, D70): each founding household rents a home on
+  the town cell from the founders' Gem Homes and buys power from a hydro plant on the estate's
+  river. People keep back a month's food, then pay rent, then power. Power is cut after a month
+  with nothing paid. Arrears are written up by whoever keeps the books; nobody is put out
+  unless a person chooses it.
+- **Buying a home** (D76): a grown tenant can buy at the national median price if the bank
+  would lend to them. On town wages almost nobody will.
+- **Clinic and school** (`regional/services.rs`, D71): with no government, the school charges
+  tuition and the clinic charges for consultations.
+- **Bottled gas and petrol** (`regional/bottled_gas.rs`, D73, D74): homes buy gas only by
+  choosing to. The refinery makes petrol, refills the estate's, and stops when a tank is full.
+- **Sheep** (D75): the estate farm keeps the smallest flock safe from inbreeding and sells lamb.
+- **Wear** (D31, D72): growth falls where a soil is worn below where it began; hydro plants count
+  their hours towards an overhaul.
+- **Hauling** (D40): hauls go round buildings and the sea, and vehicles stay where they were left.
+- **Seeing it**: homes and power on the Town page; the town and the oil fields in the 3D view.
+
+**Bugs found on the way.** The new tank limit gave the refinery-gas tank no room, so the refinery
+never ran. Logs on a dead person's vehicle could never be moved again. Both have tests.
+
+`WEEK_DIGEST` moved to `9e7d0afab2783ebd363fa75b2f87fb71ea79c32bcb98df874ec6e5620d0cb63f`. In that
+week a founder twice walked to the stall and found it sold out, then ate elsewhere. That used to
+count as finding no food; it now has its own count (`Shortfalls::sold_out`), shown on the Food page.
+
+**What to know**
+
+- Fees cannot pay for a doctor and two nurses in a town this small, so the clinic will go on owing
+  wages unless its owners put money in. That is the owner's decision and has not been made.
+- Nobody buys the refinery's residue, so in the end it stops the refinery.
+- The year test (`island_industry_acceptance`, slow) now also checks that power sold matches power
+  metered and that every rent bill is paid or owed. Its result is recorded on the pull request.
+
+Evidence: `island_housing` (11), `island_services` (4), `island_bottled_gas` (4),
+`island_industry_chain` (8), `island_stall` (7), `island_fuel_depot` (2), the release week (5 of 5).
+
 ## People make friends and tell each other where food is — 2026-12-26
 
 Everyone now keeps the hours they have spent talking with each person they know
@@ -607,7 +644,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`108483260fe82b85c005d10b8baf7d3403ad8c1a9e17f2ad96a346652f700ac0`) pins one simulated week. Any change to what the founders or their world do
+  (`9e7d0afab2783ebd363fa75b2f87fb71ea79c32bcb98df874ec6e5620d0cb63f`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

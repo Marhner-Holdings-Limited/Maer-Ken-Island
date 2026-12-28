@@ -229,6 +229,10 @@ impl std::error::Error for IslandLifeError {}
 pub struct Shortfalls {
     pub food: u64,
     pub water: u64,
+    /// Trips to the town's stall that found it sold out. Whoever made one
+    /// looks for food elsewhere, and is counted in `food` if there is none.
+    #[serde(default)]
+    pub sold_out: u64,
 }
 
 /// A walk to water (realism programme R1b): out to `source` at the packs'
@@ -8045,6 +8049,8 @@ mod tests {
         let opening = life.scenario.estate_energy.diesel_litres;
         assert!(life.energy.stored_litres(FuelKind::Diesel) <= opening);
 
+        let petrol_before = life.energy.stored_litres(FuelKind::Petrol);
+
         // Half the diesel gone: a day of the plant puts it back.
         let half = opening / 2.0;
         for s in &mut life.energy.fuel_stores {
@@ -8077,7 +8083,10 @@ mod tests {
             .island;
         assert!((island.litres - half).abs() < 1e-6, "{island:?}");
         assert!(island.kgc > 0.0);
-        // The estate paid the petroleum business for it at the pump price.
+        // The estate paid the petroleum business for it at the pump price,
+        // and for the petrol that topped up its own store that day.
+        let petrol = life.energy.stored_litres(FuelKind::Petrol) - petrol_before;
+        assert!(petrol > 0.0, "the refinery's petrol is sold too");
         let tariffs = Tariffs::from_reference(life.labour.library()).unwrap();
         let takings = life
             .money
@@ -8085,10 +8094,10 @@ mod tests {
             .and_then(|m| m.enterprise(PETROLEUM))
             .map(|e| e.month_income)
             .unwrap();
-        let expected = tariffs.diesel_price(half) as f64;
+        let expected = tariffs.diesel_price(half) as f64 + petrol * tariffs.petrol_cents_per_litre;
         assert!(
-            (takings as f64 - expected).abs() <= 24.0,
-            "{takings} vs {expected}"
+            (takings as f64 - expected).abs() <= 48.0,
+            "within a cent an hour for each fuel: {takings} vs {expected}"
         );
 
         // The generator burns it: material carbon to the air, audited.

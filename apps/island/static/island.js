@@ -507,6 +507,7 @@ async function showFood() {
   }
   parts.append(pair("Times someone found no food", data.food_shortfalls.toLocaleString()));
   parts.append(pair("Times someone found no water", data.water_shortfalls.toLocaleString()));
+  parts.append(pair("Times the stall had sold out", data.stall_sold_out.toLocaleString()));
   parts.append(pair("Out gathering food", data.foraging.length ? data.foraging.join(", ") : "Nobody"));
   parts.append(
     pair("Out fetching water", data.fetching_water.length ? data.fetching_water.join(", ") : "Nobody"),
