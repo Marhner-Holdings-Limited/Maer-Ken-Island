@@ -1,5 +1,18 @@
 # Handoff
 
+## Stone houses are made of stone, by people who can build — 2026-12-29
+
+- `TimedActionRequest::QuarryStone` (`quarry_stone` in the gateway and the
+  Python SDK): break rubble out of hard rock where one stands. It takes real
+  hours, is dangerous like mining, and goes to whoever did it. D87.
+- A stone house used to be 150 kg of timber and no stone, open to anyone
+  whose knowledge timer had run for decades. It now takes about 62 t of stone
+  as well, some 300 hours, and somebody practised at building; lessons count
+  (`Skills::is_practised`). D46.
+- Only outside agents ask for either so far: nobody native quarries or builds
+  in stone by choice.
+- Stone is not hauled: like timber, it is used wherever its owner builds. D87.
+
 ## Bodies age and need food to grow, and people cannot see in the dark — 2026-12-29
 
 - `regional/fitness.rs`: stamina now goes on falling after 50 (FRIEND, to

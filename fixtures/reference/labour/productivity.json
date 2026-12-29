@@ -94,6 +94,12 @@
       "key": "rupprecht_shaft",
       "citation": "Rupprecht, S. (n.d.). Shaft Sinking for Small-Scale Mining in Africa. University of Johannesburg (ujcontent.uj.ac.za, conference-style paper; year not stated in the text), Introduction, 'Artisanal shafts' and 'Design Characteristics' sections; retrieved 2026-10-14.",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "boswinkel2021",
+      "citation": "Boswinkel, Y. (2021). Labouring with large stones: A study into the investment and impact of construction projects on Mycenaean communities in Late Bronze Age Greece. PhD thesis, Leiden University, chapters 6 and 7. https://hdl.handle.net/1887/3135054",
+      "url": "https://hdl.handle.net/1887/3135054",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -707,6 +713,75 @@
         "point": 0.8
       },
       "note": "Design Characteristics: 'a 1.8 m x 2.4 m rectangular shaft advance 0.8 m per day will produce 3.5 m3 or 9.3 t of broken rock per advance.' Labour: 'Overall advance, including platform installation is approximately 20 metres per month.' Timbered cycle: 'This equates to approximately 10 m advance per month.' Proposed design, not a survey of artisanal practice."
+    },
+    {
+      "key": "rubble_quarrying_rate",
+      "description": "Rubble one person breaks out by hand in an hour",
+      "unit": "kg / person-hour",
+      "source": "boswinkel2021",
+      "confidence": "low",
+      "value": {
+        "point": 900
+      },
+      "note": "Section 7.1: 'Abrams (1994: 46-47) stated that 7,200kg of rubble can be produced by a person in 8 hrs, based on an experiment. That means an average of 900kg/ph.' The rock in the experiment was soft tuff; harder rock is slower (limestone in larger pieces 0.057-0.09 m3/ph)."
+    },
+    {
+      "key": "rubble_bulk_density",
+      "description": "Bulk density of rubble, the gaps between the stones included",
+      "unit": "kg / m3",
+      "source": "boswinkel2021",
+      "confidence": "medium",
+      "value": {
+        "range": {
+          "min": 1535,
+          "max": 1889
+        }
+      },
+      "note": "Section 7.1: 'the density of the rubble (between 1,535kg/m3 (Hurst 1905: 338) and 1889kg/m3 (Rosenstock et al. 2019: 1102))'. Taken for rubble in a wall too; tightly built rubble walls are about 20% gaps (Mundell et al. 2009, in chapter 6)."
+    },
+    {
+      "key": "rubble_walling_rate",
+      "description": "Rubble wall one person builds in an hour, the stone at hand",
+      "unit": "m3 / person-hour",
+      "source": "boswinkel2021",
+      "confidence": "medium",
+      "value": {
+        "point": 0.159
+      },
+      "note": "Table 7.21, assembly of stone for a house: 0.159 m3/ph (Hurst 1905: 381, observed). Devolder (2013) has 0.1274."
+    },
+    {
+      "key": "timber_roofing_rate",
+      "description": "House roof one person builds in an hour",
+      "unit": "m2 / person-hour",
+      "source": "boswinkel2021",
+      "confidence": "medium",
+      "value": {
+        "point": 0.4
+      },
+      "note": "Table 7.21, assembly of the roof: 0.400 m2/ph (Lekson 1984: 280-1)."
+    },
+    {
+      "key": "stone_house_wall_thickness",
+      "description": "Thickness of the outer walls of a stone house",
+      "unit": "m",
+      "source": "boswinkel2021",
+      "confidence": "medium",
+      "value": {
+        "point": 0.66
+      },
+      "note": "Chapter 6: 'an overall average width for the walls from all 15 buildings is 0.66m for the exterior walls' (0.45-1.40 m)."
+    },
+    {
+      "key": "stone_house_wall_height",
+      "description": "Height of a stone house's walls, one storey",
+      "unit": "m",
+      "source": "boswinkel2021",
+      "confidence": "medium",
+      "value": {
+        "point": 2.5
+      },
+      "note": "Chapter 6: 'The height of the walls is kept consistent at 2.5m per floor.'"
     }
   ]
 }

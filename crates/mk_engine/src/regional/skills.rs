@@ -46,8 +46,10 @@ pub enum Task {
     /// Gathering food (one unit per meal gathered, a third of a day's food;
     /// one per catch of fish).
     Foraging,
-    /// Building with timber (one unit per building finished).
+    /// Building (one unit per building finished).
     Building,
+    /// Breaking out stone (one unit per eight-hour day's rubble).
+    Quarrying,
 }
 
 /// One person's experience at one task.
@@ -223,6 +225,11 @@ impl Skills {
             shown_s: 0.0,
         }
         .time_factor(rates)
+    }
+
+    /// Whether `who` does `task` as well at `now_s` as somebody practised.
+    pub fn is_practised(&self, rates: &LearningRates, who: &str, task: Task, now_s: f64) -> bool {
+        self.time_factor(rates, who, task, now_s) <= 1.0
     }
 
     /// Books `units` of `task` done by `who` at `now_s`, after first taking

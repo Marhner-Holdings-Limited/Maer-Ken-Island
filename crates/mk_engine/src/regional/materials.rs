@@ -65,9 +65,11 @@ pub enum Material {
     Water,
     /// Gold won from a placer (`regional::resources`).
     Gold,
+    /// Rubble broken out of silicate rock, to build with.
+    Stone,
 }
 
-pub const ALL_MATERIALS: [Material; 10] = [
+pub const ALL_MATERIALS: [Material; 11] = [
     Material::Wood,
     Material::Charcoal,
     Material::Coal,
@@ -78,6 +80,7 @@ pub const ALL_MATERIALS: [Material; 10] = [
     Material::Fibre,
     Material::Water,
     Material::Gold,
+    Material::Stone,
 ];
 
 /// Food amounts below one nanogram are numerical meal residuals, not a
@@ -169,6 +172,12 @@ pub fn composition(m: Material) -> Composition {
             water_per_kg: 0.0,
             origin: Mineral,
             source: "Au, an element",
+        },
+        Material::Stone => Composition {
+            carbon_per_kg: 0.0,
+            water_per_kg: 0.0,
+            origin: Mineral,
+            source: "silicate rock; carbonate rock is `Limestone`",
         },
     }
 }
@@ -2091,13 +2100,17 @@ impl MaterialLedger {
     }
 
     /// Age the structures by `dt_years`: each loses the fraction
-    /// `1 - exp(-dt / lifetime)` of its mass, its carbon to detritus.
+    /// `1 - exp(-dt / lifetime)` of its mass, its carbon to detritus. Stone
+    /// does not rot.
     pub fn decay_structures(&mut self, dt_years: f64, ledger: &mut Ledger) {
         if dt_years <= 0.0 {
             return;
         }
         let lose = 1.0 - (-dt_years / TIMBER_STRUCTURE_LIFETIME_YEARS).exp();
         for s in self.structures.values_mut() {
+            if s.material == Material::Stone {
+                continue;
+            }
             let gone = s.kg * lose;
             s.kg -= gone;
             flow(
