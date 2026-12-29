@@ -333,7 +333,7 @@ impl AutonomousMind {
                 + policy.map_or(0.0, |p| p.decision_bias(action))
  + mood_score(action, mood_points);
             // Someone who feels themselves dying wants to live.
-            let score = dying.map_or(score, |d| d.weigh(action, score));
+            let score = dying.map_or(score, |d| d.weigh(action, score, needs));
             if score > best_score {
                 best_score = score;
                 selected = action;

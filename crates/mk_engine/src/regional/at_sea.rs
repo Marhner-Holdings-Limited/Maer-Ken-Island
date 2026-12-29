@@ -783,10 +783,12 @@ impl IslandLife {
                 && !h.circadian.asleep
                 && !self.foraging.contains_key(id)
                 && !self.water_trips.contains_key(id)
-                && !matches!(
-                    h.economy_action.kind,
-                    ActionKind::Rest | ActionKind::SeekWater | ActionKind::SeekFood
-                )
+                && match h.economy_action.kind {
+                    // The ill can sit still in a surgery.
+                    ActionKind::Rest => self.actions.is_seeing_doctor(id),
+                    ActionKind::SeekWater | ActionKind::SeekFood => false,
+                    _ => true,
+                }
         })
     }
 

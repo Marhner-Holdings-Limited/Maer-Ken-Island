@@ -66,6 +66,14 @@ pub struct BodySnapshot {
     /// injuries persisted.
     #[serde(default)]
     pub injury: f64,
+    /// How ill an infection makes them, `0..=1` (1 is death). Whoever runs
+    /// the infection sets it; nothing here does.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub infection: f64,
+}
+
+fn is_zero(x: &f64) -> bool {
+    *x == 0.0
 }
 
 /// Healing rate of a fully nourished, hydrated body, per year of exponential
@@ -75,7 +83,12 @@ pub const INJURY_HEALING_PER_YEAR: f64 = 25.0;
 impl BodySnapshot {
     /// Add tissue damage from harm of `severity` (`0..=1`).
     pub fn wound(&mut self, severity: f64) {
-        self.injury = (self.injury + severity.clamp(0.0, 1.0) * 0.4).clamp(0.0, 1.0);
+        self.injure(severity.clamp(0.0, 1.0) * 0.4);
+    }
+
+    /// Add `injury` of tissue damage on the scale of [`Self::injury`].
+    pub fn injure(&mut self, injury: f64) {
+        self.injury = (self.injury + injury.max(0.0)).clamp(0.0, 1.0);
         self.vital_energy = self.vital_energy.min(1.0 - self.injury);
     }
 
@@ -172,6 +185,7 @@ impl BodySnapshot {
             eye_color: non_empty_or(&appearance.eye_color, "brown"),
             skin_tone: default_skin_tone(),
             injury: 0.0,
+            infection: 0.0,
         }
     }
 
@@ -292,6 +306,7 @@ impl BodySnapshot {
             eye_color: "brown".to_string(),
             skin_tone: default_skin_tone(),
             injury: 0.0,
+            infection: 0.0,
         }
     }
 }

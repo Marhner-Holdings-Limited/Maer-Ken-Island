@@ -1,0 +1,265 @@
+{
+  "id": "accidents",
+  "domain": "humans",
+  "title": "How often work hurts people, and how badly",
+  "retrieved": "2026-12-29",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "statsnz2021",
+      "citation": "Stats NZ (2022). Injury statistics - work-related claims: 2021, incidence rates by industry (provisional) and by claim type; https://stats.govt.nz/information-releases/injury-statistics-work-related-claims-2021",
+      "licence": "CC BY 4.0"
+    },
+    {
+      "key": "mbie2018",
+      "citation": "MBIE (2018). Health and Safety at Work Strategy 2018-2028, forestry sector factsheet, figures of fatal (2014-2016 average) and serious non-fatal (2016) work-related injury by industry; source Stats NZ and WorkSafe",
+      "licence": "CC BY 4.0"
+    }
+  ],
+  "items": [
+    {
+      "key": "work_injury_claims",
+      "description": "New accepted work injury claims a year per 1,000 full-time equivalent workers, 2021",
+      "unit": "claims per 1,000 FTE per year",
+      "source": "statsnz2021",
+      "confidence": "high",
+      "value": {
+        "table": {
+          "row_label": "trade",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "farming",
+              "values": [
+                172
+              ]
+            },
+            {
+              "label": "forestry",
+              "values": [
+                172
+              ]
+            },
+            {
+              "label": "mining",
+              "values": [
+                98
+              ]
+            },
+            {
+              "label": "building",
+              "values": [
+                143
+              ]
+            },
+            {
+              "label": "manufacturing",
+              "values": [
+                162
+              ]
+            },
+            {
+              "label": "power",
+              "values": [
+                118
+              ]
+            },
+            {
+              "label": "shops",
+              "values": [
+                71
+              ]
+            },
+            {
+              "label": "health",
+              "values": [
+                61
+              ]
+            },
+            {
+              "label": "teaching",
+              "values": [
+                49
+              ]
+            },
+            {
+              "label": "office",
+              "values": [
+                23
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Agriculture, forestry and fishing share one figure. Shops are retail trade; office is professional, scientific and technical services; power is electricity, gas, water and waste."
+    },
+    {
+      "key": "work_injury_over_a_week",
+      "description": "Share of accepted claims that led to entitlement payments, mostly pay for more than a week off work, all industries, 2021 (39,000 of 223,300)",
+      "unit": "fraction",
+      "source": "statsnz2021",
+      "confidence": "high",
+      "value": {
+        "point": 0.1747
+      }
+    },
+    {
+      "key": "work_injury_serious",
+      "description": "Serious non-fatal work injuries a year per 100,000 full-time equivalent workers, 2016",
+      "unit": "per 100,000 FTE per year",
+      "source": "mbie2018",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "trade",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "farming",
+              "values": [
+                74.5
+              ]
+            },
+            {
+              "label": "forestry",
+              "values": [
+                175.4
+              ]
+            },
+            {
+              "label": "mining",
+              "values": [
+                15.8
+              ]
+            },
+            {
+              "label": "building",
+              "values": [
+                21.2
+              ]
+            },
+            {
+              "label": "manufacturing",
+              "values": [
+                13.4
+              ]
+            },
+            {
+              "label": "power",
+              "values": [
+                40.8
+              ]
+            },
+            {
+              "label": "shops",
+              "values": [
+                15.8
+              ]
+            },
+            {
+              "label": "health",
+              "values": [
+                15.8
+              ]
+            },
+            {
+              "label": "teaching",
+              "values": [
+                15.8
+              ]
+            },
+            {
+              "label": "office",
+              "values": [
+                15.8
+              ]
+            }
+          ]
+        }
+      },
+      "note": "15.8 is the figure for all industries, used where the factsheet gives none of its own."
+    },
+    {
+      "key": "work_injury_fatal",
+      "description": "Fatal work injuries a year per 100,000 full-time equivalent workers, 2014-2016 average",
+      "unit": "per 100,000 FTE per year",
+      "source": "mbie2018",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "trade",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "farming",
+              "values": [
+                16.3
+              ]
+            },
+            {
+              "label": "forestry",
+              "values": [
+                37.2
+              ]
+            },
+            {
+              "label": "mining",
+              "values": [
+                2.4
+              ]
+            },
+            {
+              "label": "building",
+              "values": [
+                1.9
+              ]
+            },
+            {
+              "label": "manufacturing",
+              "values": [
+                2.1
+              ]
+            },
+            {
+              "label": "power",
+              "values": [
+                2.4
+              ]
+            },
+            {
+              "label": "shops",
+              "values": [
+                2.4
+              ]
+            },
+            {
+              "label": "health",
+              "values": [
+                2.4
+              ]
+            },
+            {
+              "label": "teaching",
+              "values": [
+                2.4
+              ]
+            },
+            {
+              "label": "office",
+              "values": [
+                2.4
+              ]
+            }
+          ]
+        }
+      },
+      "note": "2.4 is the figure for all industries, used where the factsheet gives none of its own."
+    }
+  ]
+}

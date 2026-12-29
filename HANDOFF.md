@@ -1,5 +1,33 @@
 # Handoff
 
+## People get hurt at work — 2026-12-29
+
+- `regional/accidents.rs`: every hour of work carries New Zealand's chance of
+  an injury claim for that trade, and of its being serious or fatal
+  (`fixtures/reference/humans/accidents.json`). Forestry and farming are the
+  most dangerous, an office the least. Paid shifts, felling, panning,
+  building, splitting wood, fishing and boat building all count.
+- An injury goes into the body as a blow does: they feel it, slow down, lie up
+  and heal over weeks, and a town household needs the doctor. A fatal one
+  kills. `IslandLife::accidents` lists every one, and is saved.
+- Fault found on the way: anyone badly hurt, by a blow too, lay still and
+  stopped eating, and without food a body does not heal. The hurt now eat and
+  drink (`dying::Dying::weigh`).
+- D51 says what is left out: accidents at home and infected wounds.
+
+## People fall ill, and the doctor can help — 2026-12-29
+
+- `regional/illness.rs`: skin infections at a cited rate, with pain and fever
+  over five-day courses. Untreated, a tenth of the ill die
+  (`fixtures/reference/humans/illness.json`).
+- The doctor cures nearly all of them while the clinic's 40 capsules last.
+  That is two courses, and nothing on the island makes more (D84).
+- Somebody ill gets up for the doctor, and an adult goes for a child. Someone
+  outside the town walks in. Founders could not see their own clinic's doctor
+  before; now they can. The fee is the same for everybody, and whoever cannot
+  pay it is not seen.
+- There are no colds on purpose: nobody arrives to bring one.
+
 ## Boats drift and people swim — 2026-12-29
 
 Owner: "if they hop out they are in the water swimming not forced inside the

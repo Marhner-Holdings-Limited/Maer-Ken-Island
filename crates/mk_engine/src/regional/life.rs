@@ -27,6 +27,7 @@ use mk_island::{
     DomainLevel, IslandDomain, IslandDomainError, IslandScenario, IslandScenarioError,
 };
 
+use super::accidents::{Accident, AccidentModel, Trade};
 use super::ecology::{RegionalEcologyError, RegionalEcologyState};
 use super::economy::enterprise::{Enterprise, PayReference};
 use super::economy::island::{IslandEconomy, IslandEconomyError, PETROLEUM};
@@ -43,6 +44,7 @@ use super::humans::{
     RegionalHumanContext, RegionalHumanError,
 };
 use super::hydrology::discharge_m3_s;
+use super::illness::{Illness, IllnessModel};
 use super::industry::chain::{ChainModels, IndustryChain};
 use super::industry::refinery::Product;
 use super::labour::{LabourBody, LabourError, LabourTable, LabourTool};
@@ -394,6 +396,11 @@ pub struct IslandLifeSnapshot {
     pub mining: BTreeMap<String, MiningJob>,
     #[serde(default)]
     pub firewood_shed: Option<ShedBuild>,
+    /// Everybody hurt at work so far.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accidents: Vec<Accident>,
+    #[serde(default, skip_serializing_if = "Illness::is_none")]
+    pub illness: Illness,
     #[serde(default)]
     pub split_wood_kg: f64,
     #[serde(default)]
@@ -536,6 +543,15 @@ pub struct IslandLife {
     /// The placer each founder is panning and how long they have been at
     /// it, walks included (D9).
     mining: BTreeMap<String, MiningJob>,
+    /// Everybody hurt at work so far.
+    pub accidents: Vec<Accident>,
+    pub(super) accident_model: AccidentModel,
+    /// Who is ill, and what medicine is gone.
+    pub illness: Illness,
+    pub illness_model: IllnessModel,
+    /// Who worked at what for how long (s) this step, until
+    /// `accidents_step` reads it.
+    pub(super) work_done: Vec<(String, Trade, f64)>,
     /// The firewood shed, once its building has begun (D9, R5).
     pub firewood_shed: Option<ShedBuild>,
     /// How much of the store's air-dry wood has been split into firewood
@@ -969,6 +985,8 @@ impl IslandLife {
             felling: BTreeMap::new(),
             resources: None,
             mining: BTreeMap::new(),
+            accidents: Vec::new(),
+            illness: Illness::default(),
             firewood_shed: None,
             split_wood_kg: 0.0,
             hauling: BTreeMap::new(),
@@ -977,6 +995,10 @@ impl IslandLife {
             physiques: super::physique::Physiques::default(),
             physique_models: super::physique::PhysiqueModels::load_default()
                 .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
+            illness_model: Self::illness_model_from(labour.library())?,
+            accident_model: AccidentModel::from_reference(labour.library())
+                .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
+            work_done: Vec::new(),
             water: super::at_sea::WaterModel::from_reference(labour.library())
                 .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
             wills: Default::default(),
@@ -1123,6 +1145,8 @@ impl IslandLife {
             felling: self.felling.clone(),
             resources: self.resources.clone(),
             mining: self.mining.clone(),
+            accidents: self.accidents.clone(),
+            illness: self.illness.clone(),
             firewood_shed: self.firewood_shed,
             split_wood_kg: self.split_wood_kg,
             hauling: self.hauling.clone(),
@@ -1333,6 +1357,8 @@ impl IslandLife {
             felling: snapshot.felling,
             resources: snapshot.resources,
             mining: snapshot.mining,
+            accidents: snapshot.accidents,
+            illness: snapshot.illness,
             firewood_shed: snapshot.firewood_shed,
             split_wood_kg: snapshot.split_wood_kg,
             hauling: snapshot.hauling,
@@ -1341,6 +1367,10 @@ impl IslandLife {
             physiques: snapshot.physiques,
             physique_models: super::physique::PhysiqueModels::load_default()
                 .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
+            illness_model: Self::illness_model_from(labour.library())?,
+            accident_model: AccidentModel::from_reference(labour.library())
+                .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
+            work_done: Vec::new(),
             water: super::at_sea::WaterModel::from_reference(labour.library())
                 .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
             wills: snapshot.wills,
@@ -1825,6 +1855,7 @@ impl IslandLife {
         }
         self.town_power_step(dt_physical as f64)?;
         self.home_gas_step(dt_physical as f64)?;
+        self.illness_step(dt_physical as f64)?;
         self.town_care_step(dt_physical as f64)?;
         self.home_buying_step()?;
         // Everybody burns food and loses water, wherever they live.
@@ -1980,6 +2011,7 @@ impl IslandLife {
                     };
                     self.physiques
                         .record(&self.physique_models, &id, effective_met, dt_s, 0.0);
+                    self.at_work(&id, Trade::Forestry, work_s);
                     if let Some(h) = self.humans.registry.get_human_mut(&id) {
                         h.labour_met = Some(effective_met);
                     }
@@ -2211,6 +2243,7 @@ impl IslandLife {
             *self.labour_kcal.entry(id.clone()).or_insert(0.0) += extra.max(0.0);
             self.physiques
                 .record(&self.physique_models, &id, met, dt_s, 0.0);
+            self.at_work(&id, Trade::Forestry, dt_s);
             if let Some(h) = self.humans.registry.get_human_mut(&id) {
                 h.labour_met = Some(met);
             }
@@ -3634,6 +3667,26 @@ impl IslandLife {
         Ok(())
     }
 
+    /// Set `id` walking from `stands` to `cell`, to stay there.
+    pub(super) fn walk_to(
+        &mut self,
+        id: &str,
+        stands: (usize, usize),
+        cell: (usize, usize),
+    ) -> Result<(), IslandLifeError> {
+        if let Some(trip) = self.forage_trip(id, stands, cell, 0.0, 0.0)? {
+            self.foraging.insert(
+                id.to_string(),
+                ForageTrip {
+                    from_home: false,
+                    back_s: 0.0,
+                    ..trip
+                },
+            );
+        }
+        Ok(())
+    }
+
     /// The trip [`Self::plan_forage`] plans, were `cell` as picked over as
     /// `scarcity` says.
     fn forage_trip(
@@ -4791,6 +4844,8 @@ impl IslandLife {
                         hours = hours.min(stall.garden.hours_due(&models.garden));
                         stall.garden.record_work(hours);
                     }
+                    let trade = Trade::of_business(&enterprise.name, staff.admin);
+                    self.work_done.push((id.clone(), trade, hours * 3_600.0));
                     enterprise.record_hours(&pay, &id, hours).map_err(|e| {
                         IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
                     })?;
@@ -5401,6 +5456,9 @@ impl IslandLife {
             *self.labour_kcal.entry(id.clone()).or_insert(0.0) += extra.max(0.0);
             self.physiques
                 .record(&self.physique_models, &id, met, dt_s, 0.0);
+            if at_pan {
+                self.at_work(&id, Trade::Mining, dt_s);
+            }
             if let Some(h) = self.humans.registry.get_human_mut(&id) {
                 h.labour_met = Some(met);
             }
@@ -5550,6 +5608,7 @@ impl IslandLife {
             *self.labour_kcal.entry(id.clone()).or_insert(0.0) += extra.max(0.0);
             self.physiques
                 .record(&self.physique_models, &id, met, dt_s, 0.0);
+            self.at_work(&id, Trade::Building, dt_s);
             if let Some(h) = self.humans.registry.get_human_mut(&id) {
                 h.labour_met = Some(met);
             }
@@ -5655,6 +5714,7 @@ impl IslandLife {
             *self.labour_kcal.entry(id.clone()).or_insert(0.0) += extra.max(0.0);
             self.physiques
                 .record(&self.physique_models, &id, met, dt_s, 0.0);
+            self.at_work(&id, Trade::Forestry, dt_s);
             if let Some(h) = self.humans.registry.get_human_mut(&id) {
                 h.labour_met = Some(met);
             }
@@ -6291,6 +6351,7 @@ impl IslandLife {
             self.close_physique_days();
             self.industry_step(human_s as f64)?;
             self.town_work(human_s as f64)?;
+            self.accidents_step()?;
             self.garden_step(human_s)?;
             self.economy_step()?;
             self.everyone_looks_around();
