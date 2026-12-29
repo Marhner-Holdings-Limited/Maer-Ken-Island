@@ -290,7 +290,12 @@ const DAY: u64 = 86_400;
 /// and the week's hunger (D65), and people to learn only the ground they
 /// stand on in the dark (D86). Both are saved, so both are in the digest. The
 /// rest of the test passed first, with every figure above unchanged.
-const WEEK_DIGEST: &str = "ed1a4697cd80c3f0a3b8e912e5dfd28102ab1936a63b08c4b869c84245406ac1";
+///
+/// Re-pinned on 2026-12-29, from ed1a4697..., when the island came to record
+/// who has had chickenpox (D88). With that record alone left out of the
+/// digest, the week still gives ed1a4697..., so nobody's week changed. The
+/// rest of the test passed first, in CI and locally with this same digest.
+const WEEK_DIGEST: &str = "58487c09d2196abc89293d0cf401e08aa39f9930269331439cb36be2dec45827";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

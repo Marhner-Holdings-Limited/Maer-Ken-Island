@@ -1,0 +1,401 @@
+{
+  "id": "chickenpox",
+  "domain": "humans",
+  "title": "Chickenpox and shingles: who has had it, how it passes, how long it lasts and whom it kills",
+  "retrieved": "2026-12-29",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "gidding2003",
+      "citation": "Gidding HF, MacIntyre CR, Burgess MA, Gilbert GL (2003). The seroepidemiology and transmission dynamics of varicella in Australia. Epidemiology and Infection 131(3):1085-1089. doi:10.1017/S0950268803001134 (abstract)",
+      "licence": "cited facts"
+    },
+    {
+      "key": "turner2018",
+      "citation": "Turner NM et al. (2018). Quantifying the incidence and burden of herpes zoster in New Zealand general practice. BMJ Open 8(5):e021241. doi:10.1136/bmjopen-2017-021241",
+      "licence": "cited facts"
+    },
+    {
+      "key": "seward2004",
+      "citation": "Seward JF et al. (2004). Contagiousness of varicella in vaccinated cases: a household contact study. JAMA 292(6):704-708. doi:10.1001/jama.292.6.704 (abstract)",
+      "licence": "cited facts"
+    },
+    {
+      "key": "meyer2000",
+      "citation": "Meyer PA et al. (2000). Varicella mortality: trends before vaccine licensure in the United States, 1970-1994. Journal of Infectious Diseases 182(2):383-390. doi:10.1086/315714 (abstract)",
+      "licence": "cited facts"
+    },
+    {
+      "key": "cdc_pinkbook",
+      "citation": "CDC. Epidemiology and Prevention of Vaccine-Preventable Diseases, chapter 22, Varicella (May 2024); https://www.cdc.gov/pinkbook/hcp/table-of-contents/chapter-22-varicella.html",
+      "licence": "cited facts"
+    },
+    {
+      "key": "cdc_chickenpox",
+      "citation": "CDC. Chickenpox symptoms and complications (May 2024); https://www.cdc.gov/chickenpox/signs-symptoms/index.html",
+      "licence": "cited facts"
+    },
+    {
+      "key": "cdc_shingles",
+      "citation": "CDC. Shingles symptoms and complications (April 2024); https://www.cdc.gov/shingles/signs-symptoms/index.html",
+      "licence": "cited facts"
+    }
+  ],
+  "items": [
+    {
+      "key": "chickenpox_force_of_infection",
+      "description": "Chickenpox caught a year by those who have not had it, Australia before the vaccine",
+      "unit": "per susceptible person-year",
+      "source": "gidding2003",
+      "confidence": "high",
+      "value": {
+        "table": {
+          "row_label": "age",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "0-4",
+              "values": [
+                0.139
+              ]
+            },
+            {
+              "label": "5-9",
+              "values": [
+                0.195
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "chickenpox_had_it",
+      "description": "Share of people who have had chickenpox",
+      "unit": "fraction",
+      "source": "cdc_pinkbook",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "age",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "10-19",
+              "values": [
+                0.83
+              ]
+            },
+            {
+              "label": "20-29",
+              "values": [
+                0.965
+              ]
+            },
+            {
+              "label": "30+",
+              "values": [
+                0.98
+              ]
+            }
+          ]
+        }
+      },
+      "note": "The first row is Gidding et al. (2003): 83% of sera from ages 10-14, kept to 19. The others are the middles of the CDC's 96-97% at 20-29 and 97-99% from 30."
+    },
+    {
+      "key": "shingles_by_age",
+      "description": "First consultations for shingles in New Zealand general practice, by age",
+      "unit": "per 10,000 person-years",
+      "source": "turner2018",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "age",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "0-4",
+              "values": [
+                8.8
+              ]
+            },
+            {
+              "label": "5-9",
+              "values": [
+                15.1
+              ]
+            },
+            {
+              "label": "10-14",
+              "values": [
+                19.2
+              ]
+            },
+            {
+              "label": "15-19",
+              "values": [
+                20.0
+              ]
+            },
+            {
+              "label": "20-24",
+              "values": [
+                21.5
+              ]
+            },
+            {
+              "label": "25-29",
+              "values": [
+                23.7
+              ]
+            },
+            {
+              "label": "30-34",
+              "values": [
+                28.9
+              ]
+            },
+            {
+              "label": "35-39",
+              "values": [
+                27.8
+              ]
+            },
+            {
+              "label": "40-44",
+              "values": [
+                30.4
+              ]
+            },
+            {
+              "label": "45-49",
+              "values": [
+                37.9
+              ]
+            },
+            {
+              "label": "50-54",
+              "values": [
+                52.8
+              ]
+            },
+            {
+              "label": "55-59",
+              "values": [
+                62.5
+              ]
+            },
+            {
+              "label": "60-64",
+              "values": [
+                74.1
+              ]
+            },
+            {
+              "label": "65-69",
+              "values": [
+                89.7
+              ]
+            },
+            {
+              "label": "70-74",
+              "values": [
+                103.9
+              ]
+            },
+            {
+              "label": "75-79",
+              "values": [
+                115.5
+              ]
+            },
+            {
+              "label": "80-84",
+              "values": [
+                132.3
+              ]
+            },
+            {
+              "label": "85-89",
+              "values": [
+                130.4
+              ]
+            },
+            {
+              "label": "90-94",
+              "values": [
+                119.2
+              ]
+            },
+            {
+              "label": "95+",
+              "values": [
+                47.2
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Measured off the bars of figure 2 (707 x 485 pixels, 0.37 a pixel); the text gives 128 for ages 80 to 90. Cases nobody saw a doctor about are not in it. The rate is over everybody, had chickenpox or not."
+    },
+    {
+      "key": "chickenpox_caught_at_home",
+      "description": "Share of unvaccinated children of 1-14 who catch it from an unvaccinated case in the household",
+      "unit": "fraction",
+      "source": "seward2004",
+      "confidence": "high",
+      "value": {
+        "point": 0.715
+      }
+    },
+    {
+      "key": "shingles_infectiousness",
+      "description": "How catching shingles is beside chickenpox",
+      "unit": "ratio",
+      "source": "cdc_pinkbook",
+      "confidence": "medium",
+      "value": {
+        "point": 0.2
+      },
+      "note": "'about 1/5 as infectious as varicella'."
+    },
+    {
+      "key": "chickenpox_incubation_days",
+      "description": "From catching chickenpox to the rash",
+      "unit": "days",
+      "source": "cdc_pinkbook",
+      "confidence": "high",
+      "value": {
+        "range": {
+          "min": 14,
+          "max": 16
+        }
+      },
+      "note": "The full range is 10 to 21 days."
+    },
+    {
+      "key": "chickenpox_catching_before_rash_days",
+      "description": "How long before the rash chickenpox can be passed on",
+      "unit": "days",
+      "source": "cdc_pinkbook",
+      "confidence": "high",
+      "value": {
+        "range": {
+          "min": 1,
+          "max": 2
+        }
+      }
+    },
+    {
+      "key": "chickenpox_crusted_days",
+      "description": "From the rash until every blister is a scab, when it can no longer be passed on",
+      "unit": "days",
+      "source": "cdc_chickenpox",
+      "confidence": "high",
+      "value": {
+        "point": 7
+      },
+      "note": "'about 1 week'."
+    },
+    {
+      "key": "chickenpox_lasts_days",
+      "description": "How long chickenpox lasts",
+      "unit": "days",
+      "source": "cdc_chickenpox",
+      "confidence": "high",
+      "value": {
+        "range": {
+          "min": 4,
+          "max": 7
+        }
+      }
+    },
+    {
+      "key": "chickenpox_fever_c",
+      "description": "Fever of a healthy child with chickenpox, at most",
+      "unit": "degrees C",
+      "source": "cdc_pinkbook",
+      "confidence": "medium",
+      "value": {
+        "point": 38.9
+      },
+      "note": "102 F."
+    },
+    {
+      "key": "chickenpox_deaths",
+      "description": "Deaths among people with chickenpox before the vaccine",
+      "unit": "per 100,000 cases",
+      "source": "cdc_pinkbook",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "age",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "under_1",
+              "values": [
+                4
+              ]
+            },
+            {
+              "label": "1-14",
+              "values": [
+                1
+              ]
+            },
+            {
+              "label": "15-19",
+              "values": [
+                6
+              ]
+            },
+            {
+              "label": "20+",
+              "values": [
+                21
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Infants from Meyer et al. (2000): four times the risk of children of 1-4."
+    },
+    {
+      "key": "shingles_scabbed_days",
+      "description": "From the shingles rash until it has scabbed over, when it can no longer be passed on",
+      "unit": "days",
+      "source": "cdc_shingles",
+      "confidence": "high",
+      "value": {
+        "range": {
+          "min": 7,
+          "max": 10
+        }
+      }
+    },
+    {
+      "key": "shingles_lasts_days",
+      "description": "How long until shingles clears up",
+      "unit": "days",
+      "source": "cdc_shingles",
+      "confidence": "high",
+      "value": {
+        "range": {
+          "min": 14,
+          "max": 28
+        }
+      },
+      "note": "Two to four weeks. Pain that outlasts the rash is not in it."
+    }
+  ]
+}

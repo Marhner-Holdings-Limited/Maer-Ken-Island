@@ -1,5 +1,21 @@
 # Handoff
 
+## Chickenpox passes from the settlers to children born here — 2026-12-29
+
+- `regional/chickenpox.rs`: most grown-ups carry chickenpox from before they
+  came. Now and then it breaks out as shingles, more often with age, and gives
+  chickenpox to people they live or talk with who never had it: mostly
+  children born here. It brings fever and pain, is over in about a week, and
+  very rarely kills. D88; figures in `fixtures/reference/humans/chickenpox.json`.
+- Expect it to be rare. At New Zealand's rates the 17 people alive after the
+  test year get shingles about once in 25 years between them, and one bout
+  infects one child in seven at home.
+- Older saves load: everybody is looked at for having had it in the first hour.
+- The week's digest is now
+  `58487c09d2196abc89293d0cf401e08aa39f9930269331439cb36be2dec45827`.
+  Only the record of who has had chickenpox changed it: without that record
+  the week still gives `ed1a4697…`.
+
 ## Stone houses are made of stone, by people who can build — 2026-12-29
 
 - `TimedActionRequest::QuarryStone` (`quarry_stone` in the gateway and the
@@ -881,7 +897,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`ed1a4697cd80c3f0a3b8e912e5dfd28102ab1936a63b08c4b869c84245406ac1`) pins one simulated week. Any change to what the founders or their world do
+  (`58487c09d2196abc89293d0cf401e08aa39f9930269331439cb36be2dec45827`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

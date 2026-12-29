@@ -8,6 +8,7 @@ pub mod agent_construction;
 pub mod at_sea;
 pub mod bottled_gas;
 pub mod boundary;
+pub mod chickenpox;
 pub mod choice;
 pub mod climate;
 pub mod command_journal;

@@ -3322,6 +3322,7 @@ impl IslandLife {
         );
         for (a, b) in self.humans.take_talking() {
             self.humans.spend_time_together(&a, &b, dt_s / 3600.0);
+            self.talk_can_pass_chickenpox(&a, &b, dt_s);
             let old_enough = |id: &str| {
                 self.humans
                     .registry
