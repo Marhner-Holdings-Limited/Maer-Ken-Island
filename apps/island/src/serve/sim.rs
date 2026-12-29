@@ -66,6 +66,17 @@ pub enum SimSpeed {
     AsFastAsPossible,
 }
 
+/// Simulated seconds per real second at which one of the island's own days,
+/// 36 hours from sunrise to sunrise, passes in a real minute.
+pub const ISLAND_DAY_A_MINUTE: u32 = 2_160;
+
+impl Default for SimSpeed {
+    /// One island day a minute (owner, 2026-12-29).
+    fn default() -> Self {
+        Self::Times(ISLAND_DAY_A_MINUTE)
+    }
+}
+
 impl SimSpeed {
     /// How long a step of `step_seconds` should take in real time, or
     /// `None` when it should not be waited for at all.
@@ -82,6 +93,7 @@ impl SimSpeed {
     pub fn describe(self) -> String {
         match self {
             Self::RealTime => "real time".into(),
+            Self::Times(ISLAND_DAY_A_MINUTE) => "one island day a minute (2160x real time)".into(),
             Self::Times(k) => format!("{k}x real time"),
             Self::AsFastAsPossible => "as fast as possible".into(),
         }
@@ -1640,6 +1652,20 @@ mod tests {
             (at_once.clock.day_length_hours - 36.0).abs() < 0.001,
             "the local day is {} hours, not 36",
             at_once.clock.day_length_hours
+        );
+    }
+
+    #[test]
+    fn left_alone_the_island_passes_one_of_its_own_days_a_minute() {
+        let canon = mk_core::canon::CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap();
+        let SimSpeed::Times(k) = SimSpeed::default() else {
+            panic!("the default is a multiplier");
+        };
+        assert_eq!(f64::from(k) * 60.0, canon.rotation_period_s);
+        assert_eq!("2160".parse(), Ok(SimSpeed::default()));
+        assert_eq!(
+            SimSpeed::default().describe(),
+            "one island day a minute (2160x real time)"
         );
     }
 

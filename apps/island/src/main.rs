@@ -35,8 +35,9 @@ serve    the dashboard: the overview at /, the roster at /people, the island
   --bind ADDR      address and port to listen on (default 127.0.0.1:8080)
   --scenario PATH  also simulate the island, served at /api/world
   --snapshot PATH  simulate it from a saved island instead
-  --speed SPEED    real (one simulated second per real second, the default),
-                   max, or a multiplier like 60. Speed changes how often a
+  --speed SPEED    real (one simulated second per real second), max, or a
+                   multiplier like 60. The default is 2160: one of the
+                   island's own 36-hour days a minute. Speed changes how often a
                    step runs, never its size, so the island is the same at
                    any speed.
   --log PATH       record every command this dashboard applies, so the
@@ -461,7 +462,7 @@ fn main() {
         (None, None) => None,
         (scenario, snapshot) => {
             let speed = match flag(rest, "--speed") {
-                None => serve::sim::SimSpeed::RealTime,
+                None => serve::sim::SimSpeed::default(),
                 Some(text) => text.parse().unwrap_or_else(|e: String| {
                     eprintln!("{e}\n");
                     usage()

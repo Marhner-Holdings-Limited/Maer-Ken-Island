@@ -58,9 +58,10 @@ island-ui (--scenario <path> | --snapshot <path>) [--data-dir <dir>] [--speed re
                    draws -- every building, room and thing is a box at the
                    simulation's own metres -- but it draws without the
                    models.
-  --speed SPEED    real (the default), max, or a multiplier like 60. Only
-                   for an island run here; a remote one is paced by
-                   whoever started it, and the controls can change it.
+  --speed SPEED    real, max, or a multiplier like 60. The default is 2160,
+                   one island day a minute. Only for an island run here;
+                   a remote one is paced by whoever started it, and the
+                   controls can change it.
   --view WHICH     island (the default) or estate: which of the two frames
                    to open on. The panel switches between them at any
                    time, as do the `i` and `e` keys; this is for opening
@@ -760,7 +761,7 @@ fn main() {
         (None, scenario, snapshot) => {
             let data_dir = flag(&args, "--data-dir").unwrap_or_else(|| "island-data".to_string());
             let speed = match flag(&args, "--speed") {
-                None => island::serve::sim::SimSpeed::RealTime,
+                None => island::serve::sim::SimSpeed::default(),
                 Some(text) => text.parse().unwrap_or_else(|e: String| {
                     eprintln!("{e}\n");
                     usage()
@@ -2287,7 +2288,7 @@ fn panels(
                     for speed in inspectors::SPEEDS {
                         if ui
                             .selectable_label(
-                                clock.requested_speed == speed,
+                                inspectors::is_speed(&clock.requested_speed, speed),
                                 inspectors::speed_label(speed),
                             )
                             .clicked()
