@@ -1,0 +1,86 @@
+{
+  "id": "feeding",
+  "domain": "humans",
+  "title": "Feeding small children: how much milk, what it costs, and when solids start and milk ends",
+  "retrieved": "2026-12-29",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "butte2005",
+      "citation": "Butte NF, King JC (2005). Energy requirements during pregnancy and lactation. Public Health Nutrition 8(7A):1010-1027. doi:10.1079/phn2005793 (abstract)",
+      "licence": "cited facts"
+    },
+    {
+      "key": "sellen2001",
+      "citation": "Sellen DW (2001). Comparison of infant feeding patterns reported for nonindustrial populations with current recommendations. Journal of Nutrition 131(10):2707-2715. doi:10.1093/jn/131.10.2707 (abstract)",
+      "licence": "cited facts"
+    },
+    {
+      "key": "kent2006",
+      "citation": "Kent JC, Mitoulas LR, Cregan MD, Ramsay DT, Doherty DA, Hartmann PE (2006). Volume and frequency of breastfeedings and fat content of breast milk throughout the day. Pediatrics 117(3):e387-e395. doi:10.1542/peds.2005-1417 (abstract)",
+      "licence": "cited facts"
+    }
+  ],
+  "items": [
+    {
+      "key": "milk_g_per_day",
+      "description": "Milk a mother makes a day while breastfeeding exclusively",
+      "unit": "g/day",
+      "source": "butte2005",
+      "confidence": "high",
+      "value": {
+        "point": 749
+      }
+    },
+    {
+      "key": "milk_kj_per_g",
+      "description": "Energy in human milk",
+      "unit": "kJ/g",
+      "source": "butte2005",
+      "confidence": "high",
+      "value": {
+        "point": 2.8
+      }
+    },
+    {
+      "key": "milk_energy_efficiency",
+      "description": "Share of the energy a mother spends on milk that is in the milk",
+      "unit": "fraction",
+      "source": "butte2005",
+      "confidence": "high",
+      "value": {
+        "point": 0.8
+      }
+    },
+    {
+      "key": "solids_from_months",
+      "description": "Mean age at first solid food in 113 nonindustrial populations (SD 4.0)",
+      "unit": "months",
+      "source": "sellen2001",
+      "confidence": "medium",
+      "value": {
+        "point": 5.0
+      }
+    },
+    {
+      "key": "breastfed_months",
+      "description": "Mean duration of breastfeeding in 113 nonindustrial populations (SD 10.0)",
+      "unit": "months",
+      "source": "sellen2001",
+      "confidence": "medium",
+      "value": {
+        "point": 29.0
+      }
+    },
+    {
+      "key": "breastfeeds_per_day",
+      "description": "Feeds in 24 hours by 71 exclusively breastfed infants of 1 to 6 months, fed on demand (SD 3, range 6-18)",
+      "unit": "count/day",
+      "source": "kent2006",
+      "confidence": "high",
+      "value": {
+        "point": 11.0
+      }
+    }
+  ]
+}

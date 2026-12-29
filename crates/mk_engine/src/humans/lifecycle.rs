@@ -343,8 +343,7 @@ pub fn step_lifecycle(
     // water come only from choosing to eat and drink; a longer step has its
     // meals and drinks inside it.
     let dt_hours = dt_years.max(0.0) / super::rates::HOUR_YEARS;
-    // Small children are fed by whoever looks after them.
-    let counted = observation.meals_are_counted && human.development.age_years >= FED_BY_HAND_YEARS;
+    let counted = observation.meals_are_counted;
     let meals = if counted {
         super::needs::Meals::NotEating
     } else {
@@ -613,7 +612,8 @@ pub const HAND_MINING_MET: f64 = 6.75;
 pub const CARPENTRY_MET: f64 = 3.5;
 pub const SEXUAL_ACTIVITY_MET: f64 = 2.05;
 
-/// Below this age (years) a child does not find its own food.
+/// Below this age (years) a child does not find its own food: where meals are
+/// counted, somebody has to give it some (`regional::feeding`).
 pub const FED_BY_HAND_YEARS: f64 = 5.0;
 
 /// How food reaches a human over a step of `dt_hours` while doing `action`

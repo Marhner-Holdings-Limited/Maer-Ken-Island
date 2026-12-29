@@ -25,7 +25,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mk_core::human::HumanStatus;
+use mk_core::human::{BiologicalSex, HumanStatus};
 use mk_island::DomainLevel;
 use serde::{Deserialize, Serialize};
 
@@ -305,6 +305,88 @@ impl IslandLife {
             taught_h: 0.0,
         });
         Ok(())
+    }
+
+    /// Write down whose children the town's first children are: the couple
+    /// whose household they came with (`town::settle` draws them from the
+    /// mother's age). Without it nobody nurses them, they follow nobody and
+    /// brother and sister are strangers. Islands founded before this was
+    /// recorded get it within the hour. Returns whose were written down.
+    pub(super) fn record_town_parentage(&mut self) -> Vec<String> {
+        let mut born = Vec::new();
+        for child in self.humans.registry.iter() {
+            let id = child.agent_id();
+            let member = id.rsplit_once('-').and_then(|(_, n)| n.parse::<u32>().ok());
+            let (Some(household), Some(2..)) = (super::town::household_of(id), member) else {
+                continue;
+            };
+            if child.parent_agent_ids().is_some() || child.profile.canonical_schema.is_none() {
+                continue;
+            }
+            let couple = [format!("{household}-0"), format!("{household}-1")];
+            let of_sex = |sex: BiologicalSex| {
+                couple.iter().find(|p| {
+                    self.humans
+                        .registry
+                        .get_human(p)
+                        .is_some_and(|h| *h.biological_sex() == sex)
+                })
+            };
+            if let (Some(father), Some(mother)) =
+                (of_sex(BiologicalSex::Male), of_sex(BiologicalSex::Female))
+            {
+                born.push((id.to_string(), father.clone(), mother.clone()));
+            }
+        }
+        let recorded = born.iter().map(|(id, _, _)| id.clone()).collect();
+        for (id, father_id, mother_id) in born {
+            let Some(child) = self.humans.registry.get_human_mut(&id) else {
+                continue;
+            };
+            let birth_timestamp = child.profile.core_identity.birth_timestamp.clone();
+            if let Some(schema) = child.profile.canonical_schema.as_mut() {
+                schema
+                    .reproductive_systems
+                    .genetics_system
+                    .birth_records
+                    .push(mk_core::human::schema::BirthRecordSchema {
+                        // Not `birth_`: that is for births on the island.
+                        birth_id: format!("arrived_{id}"),
+                        genotype_id: format!("genotype_{id}"),
+                        father_id,
+                        mother_id,
+                        birth_timestamp,
+                        agent_id: id,
+                        mutations: Vec::new(),
+                    });
+            }
+            child.reproduction.birth_record_count += 1;
+        }
+        recorded
+    }
+
+    /// Islands founded before that also gave the town's children the bodies
+    /// of the adults they will be. Give each the body of its age, and the
+    /// ledger the carbon of that body.
+    pub(super) fn mend_old_town_children(&mut self) {
+        for id in self.record_town_parentage() {
+            let Some(child) = self.humans.registry.get_human_mut(&id) else {
+                continue;
+            };
+            let age = child.development.age_years;
+            if age >= crate::humans::growth::ADULT_AGE_YEARS {
+                continue;
+            }
+            let sex = *child.biological_sex();
+            let grown = crate::humans::body::BodySnapshot::from_profile(&child.profile);
+            child.body.height_cm =
+                grown.height_cm * crate::humans::growth::height_fraction(sex, age);
+            child.body.weight_kg =
+                grown.weight_kg * crate::humans::growth::weight_fraction(sex, age);
+            child.refresh_phase11_layers();
+            let weight_kg = child.body.weight_kg;
+            self.materials.correct_body(&id, weight_kg);
+        }
     }
 
     /// The living members of each town household, by household.

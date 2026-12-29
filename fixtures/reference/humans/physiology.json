@@ -126,6 +126,28 @@
       "note": "Predicts measured REE within +/-10% for about 80% of non-obese adults. 1 kcal = 4184 J."
     },
     {
+      "key": "bmr_children_by_weight",
+      "description": "Basal metabolic rate under 18 from body weight alone, BMR = per_kg W + constant (W kg), by the sex and the age the band starts at (0-3, 3-10 and 10-18 years)",
+      "unit": "kcal/day",
+      "source": "fao2004",
+      "confidence": "high",
+      "value": {
+        "table": {
+          "row_label": "sex and age",
+          "columns": ["per_kg", "constant"],
+          "rows": [
+            { "label": "male_0", "values": [59.512, -30.4] },
+            { "label": "male_3", "values": [22.706, 504.3] },
+            { "label": "male_10", "values": [17.686, 658.2] },
+            { "label": "female_0", "values": [58.317, -31.1] },
+            { "label": "female_3", "values": [20.315, 485.9] },
+            { "label": "female_10", "values": [13.384, 692.6] }
+          ]
+        }
+      },
+      "note": "Table 5.2 (https://www.fao.org/4/y5686e/y5686e07.htm); standard errors of estimate 59 to 111 kcal/day."
+    },
+    {
       "key": "physical_activity_level",
       "description": "Physical activity level PAL = total daily energy expenditure / BMR",
       "unit": "multiple of BMR",

@@ -35,6 +35,7 @@ use super::economy::market::Tariffs;
 use super::economy::money::FinanceReference;
 use super::energy::{solar_output_kw, EstateEnergy, FuelKind, ROOM_LIGHT_LUX};
 use super::estate_layout::{Space, SpaceId};
+use super::feeding::FeedingModel;
 use super::household_water::{
     installed_capacity_kg, storage_needed_kg, HouseholdWater, HouseholdWaterSpec,
 };
@@ -108,7 +109,7 @@ const LOOKING_EPOCH: u32 = 0x4C4F_4F4B;
 /// someone at home stops waiting for whoever is out: a third of their
 /// glycogen is gone, about eight hours of an ordinary day. A choice, not a
 /// measurement.
-const HUNGRY: f64 = 1.0 / 3.0;
+pub(super) const HUNGRY: f64 = 1.0 / 3.0;
 
 /// Meals in a day's food, for counting what a forager has practised.
 const MEALS_A_DAY: f64 = 3.0;
@@ -259,6 +260,10 @@ pub struct WaterTrip {
     pub cans_kg: f64,
 }
 
+/// The longest anyone picks for on one trip away from home: a day's light.
+/// A choice.
+const LONGEST_PICKING_S: f64 = 43_200.0;
+
 /// A meal being gathered (realism programme R3): the walk to `cell`, the
 /// hours of picking and preparing there at the pack's return rate for the
 /// food energy owed when they set out, and, for someone who set out from
@@ -401,6 +406,8 @@ pub struct IslandLifeSnapshot {
     pub accidents: Vec<Accident>,
     #[serde(default, skip_serializing_if = "Illness::is_none")]
     pub illness: Illness,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub milk_from_s: BTreeMap<String, f64>,
     #[serde(default)]
     pub split_wood_kg: f64,
     #[serde(default)]
@@ -549,6 +556,9 @@ pub struct IslandLife {
     /// Who is ill, and what medicine is gone.
     pub illness: Illness,
     pub illness_model: IllnessModel,
+    /// When each nursing mother began to make the milk she has now (s).
+    pub(super) milk_from_s: BTreeMap<String, f64>,
+    pub(super) feeding_model: FeedingModel,
     /// Who worked at what for how long (s) this step, until
     /// `accidents_step` reads it.
     pub(super) work_done: Vec<(String, Trade, f64)>,
@@ -645,7 +655,7 @@ pub struct IslandLife {
     pub at_table: BTreeSet<String>,
     /// Who has eaten this step and has yet to drink with it: empty between
     /// steps, so it is not saved.
-    ate: BTreeSet<String>,
+    pub(super) ate: BTreeSet<String>,
     /// Where each person knows of food and water (realism programme R6).
     pub known_places: super::place_memory::PlaceMemory,
     /// The oil fields and the refinery, run as one plant (Phase 4b Task 4,
@@ -987,6 +997,7 @@ impl IslandLife {
             mining: BTreeMap::new(),
             accidents: Vec::new(),
             illness: Illness::default(),
+            milk_from_s: BTreeMap::new(),
             firewood_shed: None,
             split_wood_kg: 0.0,
             hauling: BTreeMap::new(),
@@ -996,6 +1007,8 @@ impl IslandLife {
             physique_models: super::physique::PhysiqueModels::load_default()
                 .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
             illness_model: Self::illness_model_from(labour.library())?,
+            feeding_model: FeedingModel::from_reference(labour.library())
+                .map_err(IslandLifeError::Labour)?,
             accident_model: AccidentModel::from_reference(labour.library())
                 .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
             work_done: Vec::new(),
@@ -1147,6 +1160,7 @@ impl IslandLife {
             mining: self.mining.clone(),
             accidents: self.accidents.clone(),
             illness: self.illness.clone(),
+            milk_from_s: self.milk_from_s.clone(),
             firewood_shed: self.firewood_shed,
             split_wood_kg: self.split_wood_kg,
             hauling: self.hauling.clone(),
@@ -1359,6 +1373,7 @@ impl IslandLife {
             mining: snapshot.mining,
             accidents: snapshot.accidents,
             illness: snapshot.illness,
+            milk_from_s: snapshot.milk_from_s,
             firewood_shed: snapshot.firewood_shed,
             split_wood_kg: snapshot.split_wood_kg,
             hauling: snapshot.hauling,
@@ -1368,6 +1383,8 @@ impl IslandLife {
             physique_models: super::physique::PhysiqueModels::load_default()
                 .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
             illness_model: Self::illness_model_from(labour.library())?,
+            feeding_model: FeedingModel::from_reference(labour.library())
+                .map_err(IslandLifeError::Labour)?,
             accident_model: AccidentModel::from_reference(labour.library())
                 .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
             work_done: Vec::new(),
@@ -1710,6 +1727,7 @@ impl IslandLife {
     }
 
     fn hourly(&mut self) -> Result<(), IslandLifeError> {
+        self.mend_old_town_children();
         // The estate's plants take their water this hour at the flow they
         // last measured, returning it at their tailraces.
         let cols = self.domain.cols(DomainLevel::Medium);
@@ -2906,6 +2924,8 @@ impl IslandLife {
                 (owed > 0.0).then(|| (h.agent_id().to_string(), owed))
             })
             .collect();
+        // Small children do not feed themselves.
+        let sent_out = self.feed_small_children(dt_s)?;
         let eaters: Vec<(String, f64)> = self
             .humans
             .registry
@@ -2913,16 +2933,23 @@ impl IslandLife {
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
             .filter(|h| !self.actions.afloat(h.agent_id()))
             .filter(|h| !self.foraging.contains_key(h.agent_id()))
+            .filter(|h| h.development.age_years >= DEPENDENT_AGE_YEARS)
             .filter(|h| {
                 crate::humans::lifecycle::is_eating(h.economy_action.kind)
                     || h.economy_action.kind == crate::humans::ActionKind::Buy
+                    || sent_out.contains(h.agent_id())
                     || (self.at_table.contains(h.agent_id())
                         && !h.circadian.asleep
                         && !self.water_trips.contains_key(h.agent_id()))
             })
             .filter_map(|h| {
-                let owed = self.respired_since_meal.get(h.agent_id()).copied()?;
-                (owed > 0.0).then(|| (h.agent_id().to_string(), owed))
+                let owed = self
+                    .respired_since_meal
+                    .get(h.agent_id())
+                    .copied()
+                    .unwrap_or(0.0);
+                (owed > 0.0 || sent_out.contains(h.agent_id()))
+                    .then(|| (h.agent_id().to_string(), owed))
             })
             .collect();
         if eaters.is_empty() && drinkers.is_empty() {
@@ -2981,28 +3008,9 @@ impl IslandLife {
                 Some((_, food)) if !at_home => *food,
                 _ => Material::PlantFood,
             };
-            let meal_carbon_per_kg = composition(food).carbon_per_kg;
             if store_kg > 0.0 && !shopping_only {
-                // A meal takes the time a meal takes.
-                let kg = owed_kgc.min(self.eats_kgc(id, dt_s)?) / meal_carbon_per_kg;
-                let kg = kg.min(store_kg);
-                let mut eaten = 0.0;
-                self.audited(|life, ledger| {
-                    if life.materials.eat(id, food, kg, ledger).is_ok() {
-                        eaten = kg;
-                    }
-                })?;
-                if let Some((owner, food)) = &larder {
-                    self.society
-                        .debit_holding(owner, *food, eaten)
-                        .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
-                }
-                self.feed_body(id, eaten * meal_carbon_per_kg, owed_kgc);
-                owed_kgc = (owed_kgc - eaten * meal_carbon_per_kg).max(0.0);
-                if owed_kgc <= FOOD_NEED_ROUNDING_EPSILON_KGC {
-                    owed_kgc = 0.0;
-                }
-                self.respired_since_meal.insert(id.clone(), owed_kgc);
+                let owner = larder.as_ref().map(|(owner, _)| owner.as_str());
+                owed_kgc = self.eat_from_store(id, owner, food, store_kg, dt_s)?;
                 // Whoever sits down to a meal finishes it, whatever else
                 // crosses their mind meanwhile.
                 if owed_kgc > 0.0 {
@@ -3068,7 +3076,7 @@ impl IslandLife {
             }
             self.look_around(id);
             let wanted = if !at_home {
-                owed_kgc
+                owed_kgc + self.small_children_owe_kgc(id)
             } else if someone_out {
                 // Somebody is seeing to the others: theirs, and a day's.
                 owed_kgc + self.quiet_day_kgc(id)?
@@ -3097,10 +3105,44 @@ impl IslandLife {
         self.drink(&drinkers, false, dt_s)
     }
 
+    /// `id` eats for `dt_s` from `store_kg` of `food` kept at home, or in the
+    /// larder of `owner`: a meal takes the time a meal takes. Returns what
+    /// they still owe (kg C).
+    pub(super) fn eat_from_store(
+        &mut self,
+        id: &str,
+        owner: Option<&str>,
+        food: Material,
+        store_kg: f64,
+        dt_s: f64,
+    ) -> Result<f64, IslandLifeError> {
+        let owed_kgc = self.respired_since_meal.get(id).copied().unwrap_or(0.0);
+        let carbon_per_kg = composition(food).carbon_per_kg;
+        let kg = (owed_kgc.min(self.eats_kgc(id, dt_s)?) / carbon_per_kg).min(store_kg);
+        let mut eaten = 0.0;
+        self.audited(|life, ledger| {
+            if life.materials.eat(id, food, kg, ledger).is_ok() {
+                eaten = kg;
+            }
+        })?;
+        if let Some(owner) = owner {
+            self.society
+                .debit_holding(owner, food, eaten)
+                .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
+        }
+        self.feed_body(id, eaten * carbon_per_kg, owed_kgc);
+        let mut left_kgc = (owed_kgc - eaten * carbon_per_kg).max(0.0);
+        if left_kgc <= FOOD_NEED_ROUNDING_EPSILON_KGC {
+            left_kgc = 0.0;
+        }
+        self.respired_since_meal.insert(id.to_string(), left_kgc);
+        Ok(left_kgc)
+    }
+
     /// Whoever has eaten since this last ran drinks with their meal, if
     /// there is water where they eat: when and how much people drink is
     /// mostly decided by eating (de Castro 1988, Physiol Behav 43:705-714).
-    fn drink_with_meals(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
+    pub(super) fn drink_with_meals(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
         let dining: Vec<(String, f64)> = std::mem::take(&mut self.ate)
             .into_iter()
             .filter(|id| {
@@ -3619,7 +3661,7 @@ impl IslandLife {
 
     /// Plant carbon `id` gets through in `dt_s` of eating (kg C), at the
     /// pace people eat: a day's food in `EATING_MINUTES_PER_DAY`.
-    fn eats_kgc(&self, id: &str, dt_s: f64) -> Result<f64, IslandLifeError> {
+    pub(super) fn eats_kgc(&self, id: &str, dt_s: f64) -> Result<f64, IslandLifeError> {
         let day_s = crate::humans::needs::EATING_MINUTES_PER_DAY * 60.0;
         Ok(self.quiet_day_kgc(id)? * dt_s / day_s)
     }
@@ -3783,6 +3825,10 @@ impl IslandLife {
             // on being full rather than stay for ever.
             let kept = (1.0 - burns(foraging_met)? * pick_s_per_kgc).max(0.25);
             owed_kgc = (owed_kgc + walking_kgc) / kept;
+            // However hungry they are, a day ends: what they still want is
+            // for the next trip.
+            let s_per_kgc = pick_s_per_kgc + 1.0 / self.eats_kgc(id, 1.0)?.max(f64::MIN_POSITIVE);
+            owed_kgc = owed_kgc.min(LONGEST_PICKING_S / s_per_kgc);
         }
         // Away from home the meal is eaten where it was gathered, before
         // they move on.
@@ -3993,11 +4039,19 @@ impl IslandLife {
                 if trip.kgc <= 0.0 {
                     continue;
                 }
-                let left_kgc = (trip.kgc - trip.eaten_kgc).max(0.0);
+                let mut left_kgc = (trip.kgc - trip.eaten_kgc).max(0.0);
                 if !trip.from_home {
                     let owed = life.respired_since_meal.get(id).copied().unwrap_or(0.0);
                     if left_kgc.min(owed) > 0.0 {
-                        life.pick_and_eat(id, left_kgc.min(owed), trip.cell, ledger);
+                        let eaten = life.pick_and_eat(id, left_kgc.min(owed), trip.cell, ledger);
+                        left_kgc -= eaten;
+                    }
+                    for child in life.small_children_of(id) {
+                        let owed = life.respired_since_meal.get(&child).copied().unwrap_or(0.0);
+                        let kgc = left_kgc.min(owed);
+                        if kgc > 0.0 {
+                            left_kgc -= life.pick_and_eat(&child, kgc, trip.cell, ledger);
+                        }
                     }
                 } else if left_kgc > 0.0
                     && life
@@ -4076,7 +4130,7 @@ impl IslandLife {
 
     /// `id` eats `kgc` of plant carbon straight from `cell`, or what is left
     /// there; returns what they ate (kg C).
-    fn pick_and_eat(
+    pub(super) fn pick_and_eat(
         &mut self,
         id: &str,
         kgc: f64,
@@ -4689,6 +4743,8 @@ impl IslandLife {
             }
             self.townsfolk.insert(person.agent_id.clone());
         }
+        self.record_town_parentage();
+        self.keep_children_with_mothers();
         // Households arrive close; everybody else is a stranger to them.
         for household in &founded.households {
             for (i, a) in household.members.iter().enumerate() {
@@ -6077,7 +6133,7 @@ impl IslandLife {
     /// Children under `DEPENDENT_AGE_YEARS` go where their mother goes: they
     /// are carried, then toddle behind her, instead of wandering off alone.
     /// A child whose mother is dead or absent keeps its own movement.
-    fn keep_children_with_mothers(&mut self) {
+    pub(super) fn keep_children_with_mothers(&mut self) {
         let following: Vec<(
             String,
             crate::humans::GridPosition,
@@ -6114,9 +6170,8 @@ impl IslandLife {
     }
 
     /// Deterministic parental caregiving for minors placed with consenting
-    /// guardians: keeps dependents co-located with a living guardian and
-    /// stabilizes critical hydration/nutrition needs when co-located with an
-    /// able guardian. No-op when `self.embodiments.is_empty()`.
+    /// guardians: keeps dependents co-located with a living guardian, who
+    /// feeds them as any parent does (`regional::feeding`). No-op when `self.embodiments.is_empty()`.
     fn apply_guardian_caregiving(&mut self) {
         if self.embodiments.is_empty() {
             return;
@@ -6125,7 +6180,6 @@ impl IslandLife {
             String,
             crate::humans::GridPosition,
             Option<super::humans::EstatePosition>,
-            bool,
         )> = Vec::new();
         for binding in self.embodiments.by_account.values() {
             if binding.guardian_parent_ids.is_empty() {
@@ -6147,43 +6201,26 @@ impl IslandLife {
             else {
                 continue;
             };
-            let dist = (child.position.row - guardian.position.row).abs()
-                + (child.position.col - guardian.position.col).abs();
-            let guardian_able = guardian.needs.thirst < 0.85 && guardian.needs.hunger < 0.85;
             let follow = child.development.age_years < DEPENDENT_AGE_YEARS;
             let guardian_estate = self.positions.0.get(guardian.agent_id()).copied();
-            if follow || (dist <= 1 && guardian_able) {
+            if follow {
                 updates.push((
                     binding.inhabitant_id.clone(),
                     guardian.position,
                     guardian_estate,
-                    dist <= 1 && guardian_able,
                 ));
             }
         }
-        for (child_id, guardian_grid, guardian_estate, stabilize_needs) in updates {
-            let follow_child = self
-                .humans
-                .registry
-                .get_human(&child_id)
-                .is_some_and(|c| c.development.age_years < DEPENDENT_AGE_YEARS);
-            if follow_child {
-                if let Some(child) = self.humans.registry.get_human_mut(&child_id) {
-                    child.set_runtime_position(guardian_grid);
-                }
-                match guardian_estate {
-                    Some(at) => {
-                        self.positions.0.insert(child_id.clone(), at);
-                    }
-                    None => {
-                        self.positions.0.remove(&child_id);
-                    }
-                }
+        for (child_id, guardian_grid, guardian_estate) in updates {
+            if let Some(child) = self.humans.registry.get_human_mut(&child_id) {
+                child.set_runtime_position(guardian_grid);
             }
-            if stabilize_needs {
-                if let Some(child) = self.humans.registry.get_human_mut(&child_id) {
-                    child.needs.thirst = child.needs.thirst.min(0.35);
-                    child.needs.hunger = child.needs.hunger.min(0.35);
+            match guardian_estate {
+                Some(at) => {
+                    self.positions.0.insert(child_id, at);
+                }
+                None => {
+                    self.positions.0.remove(&child_id);
                 }
             }
         }
@@ -6474,6 +6511,16 @@ impl IslandLife {
         h.update(canonical(&self.water_trips).as_bytes());
         h.update(canonical(&self.foraging).as_bytes());
         h.update(canonical(&self.at_table).as_bytes());
+        // Absent from older islands, whose digests must not change.
+        if !self.accidents.is_empty() {
+            h.update(canonical(&self.accidents).as_bytes());
+        }
+        if !self.illness.is_none() {
+            h.update(canonical(&self.illness).as_bytes());
+        }
+        if !self.milk_from_s.is_empty() {
+            h.update(canonical(&self.milk_from_s).as_bytes());
+        }
         h.update(canonical(&self.known_places).as_bytes());
         h.update(canonical(&self.industry).as_bytes());
         h.update(canonical(&self.money).as_bytes());
@@ -8572,6 +8619,18 @@ mod tests {
         let handling = full.forage_s / 1.5;
         assert!((half.forage_s - handling * 2.0).abs() < 1e-6 * half.forage_s);
         assert_eq!(half.out_s, full.out_s);
+
+        // Whatever somebody away from home owes, the day ends.
+        let there = life
+            .forage_trip("Gem-D", (0, 0), (0, 0), 1_000.0 * owed, 2.0)
+            .unwrap()
+            .unwrap();
+        assert!(!there.from_home);
+        assert!(
+            (there.forage_s - LONGEST_PICKING_S).abs() < 1e-3,
+            "{}",
+            there.forage_s
+        );
     }
 
     /// People drink with their meals (de Castro 1988), no faster than they

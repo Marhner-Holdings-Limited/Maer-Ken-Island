@@ -534,3 +534,12 @@ Human behaviour and biology.
 4. `mk_engine::humans::feelings` — new `FELL_ILL`.
 
 The island also sets `immune.inflammation`, which nothing used to, so the ill run a fever.
+
+## Feeding small children (2026-12-29)
+
+Human behaviour and biology.
+
+1. `mk_engine::humans::lifecycle` — where meals are counted, children under five no longer fill up by wanting food: somebody has to give it to them (`regional::feeding`). Worlds that do not count meals are unchanged.
+2. `mk_engine::humans::needs` — new `spend`, what a nursing mother gives away.
+3. `mk_engine::humans::spawn` — somebody spawned under 18 gets a child's body and development for their age. They used to get the body of the adult they would become, and then grow.
+4. `mk_engine::humans::autonomy` — a brain in the `Fatigued` state no longer settles the choice for somebody who is awake and dying: they can still go for water or food. Asleep, or in no danger, they rest as before.

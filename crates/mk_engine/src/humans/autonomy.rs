@@ -267,8 +267,11 @@ impl AutonomousMind {
         // score up alongside every other drive — a genuinely asleep human
         // does not weigh options. `neurochemistry` lags the current tick by
         // one step (see call site), same lag already tolerated elsewhere
-        // in this pipeline.
-        if neurochemistry.modulation_effects.current_brain_state == BrainState::Fatigued {
+        // in this pipeline. A brain can be that tired and still awake; then
+        // somebody dying of thirst gets up and drinks.
+        if neurochemistry.modulation_effects.current_brain_state == BrainState::Fatigued
+            && (neurochemistry.asleep || dying.is_none())
+        {
             let action = AgentAction {
                 kind: ActionKind::Rest,
                 intensity: intensity_for(ActionKind::Rest, needs, dark_triad, reproduction),
@@ -1201,24 +1204,38 @@ mod tests {
         neurochemistry.modulation_effects.current_brain_state = BrainState::Fatigued;
         let registry = RngRegistry::new([1; 32]);
 
-        let mut mind = AutonomousMind::default();
-        let action = mind.choose_action(
-            &needs,
-            &observation,
-            &genetics,
-            &carrying,
-            &dark_triad,
-            &core_systems,
-            &reproduction,
-            &neurochemistry,
-            None,
-            None,
-            1,
-            1,
-            &registry,
-        );
+        let choose = |needs: &NeedsSnapshot, asleep: bool, dying| {
+            let mut neurochemistry = neurochemistry.clone();
+            neurochemistry.asleep = asleep;
+            AutonomousMind::default()
+                .choose_action(
+                    needs,
+                    &observation,
+                    &genetics,
+                    &carrying,
+                    &dark_triad,
+                    &core_systems,
+                    &reproduction,
+                    &neurochemistry,
+                    None,
+                    dying,
+                    1,
+                    1,
+                    &registry,
+                )
+                .kind
+        };
+        assert_eq!(choose(&needs, false, None), ActionKind::Rest);
 
-        assert_eq!(action.kind, ActionKind::Rest);
+        // However tired, somebody awake and dying of thirst drinks.
+        needs.hydration = 0.1;
+        needs.thirst = 0.9;
+        let dying = Some(crate::humans::dying::Dying {
+            cause: crate::humans::dying::Cause::Thirst,
+            nearness: 0.85,
+        });
+        assert_eq!(choose(&needs, false, dying), ActionKind::SeekWater);
+        assert_eq!(choose(&needs, true, dying), ActionKind::Rest);
     }
 
     #[test]

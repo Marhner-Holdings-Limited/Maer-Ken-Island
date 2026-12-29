@@ -1837,6 +1837,14 @@ impl MaterialLedger {
         });
     }
 
+    /// Set right a body that was entered at the wrong weight. Not a flow: the
+    /// carbon was never there.
+    pub(super) fn correct_body(&mut self, id: &str, weight_kg: f64) {
+        if let Some(body) = self.bodies.get_mut(id) {
+            body.carbon_kg = weight_kg * BODY_CARBON_PER_KG;
+        }
+    }
+
     /// Whether this person's body is in the ledger.
     pub fn is_registered(&self, id: &str) -> bool {
         self.bodies.contains_key(id)
@@ -1897,6 +1905,21 @@ impl MaterialLedger {
             kgc,
         );
         Ok(())
+    }
+
+    /// Milk: up to `kgc` of carbon goes from one body into another. Returns
+    /// how much did. Both are people's carbon, so the ledger has no entry.
+    pub fn nurse(&mut self, mother: &str, child: &str, kgc: f64) -> f64 {
+        let has = self.bodies.get(mother).map_or(0.0, |b| b.carbon_kg);
+        let kgc = kgc.min(has).max(0.0);
+        let Some(body) = self.bodies.get_mut(child) else {
+            return 0.0;
+        };
+        body.carbon_kg += kgc;
+        if let Some(body) = self.bodies.get_mut(mother) {
+            body.carbon_kg -= kgc;
+        }
+        kgc
     }
 
     /// Respire `kcal` of energy: body carbon returns to the air as CO₂ at

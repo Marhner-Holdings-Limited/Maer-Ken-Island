@@ -193,6 +193,15 @@ fn slow_a_year_of_industry_and_money_closes_every_ledger_and_resumes_exactly() {
             money.ledger.balance(&Holder::Person(id.into())) as f64 / 100.0
         );
     }
+    // Books that balance over a dead town are no success. Whoever dies in
+    // this year needs a cause somebody has looked into.
+    let dead: Vec<_> = life
+        .humans
+        .registry
+        .iter()
+        .filter(|h| h.profile.status != mk_core::human::HumanStatus::Alive)
+        .map(|h| (h.agent_id().to_string(), h.death_reason.clone()))
+        .collect();
     eprintln!("hurt at work: {:?}", life.accidents);
     eprintln!(
         "ill: {:?}, {} capsules left",
@@ -207,6 +216,7 @@ fn slow_a_year_of_industry_and_money_closes_every_ledger_and_resumes_exactly() {
         chain.fields.len(),
         hex(life.state_digest())
     );
+    assert!(dead.is_empty(), "died in the year: {dead:?}");
 }
 
 #[test]

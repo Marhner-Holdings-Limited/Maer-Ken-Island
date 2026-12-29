@@ -276,7 +276,16 @@ const DAY: u64 = 86_400;
 /// Gem-D body carbon 12.9/13.0 kg, 72 minutes a day eating, asleep at home
 /// 54/54 h; Gem-K 10.4/10.4 kg, 74 minutes, 53/53 h; glycogen never below
 /// 0.33 for either.
-const WEEK_DIGEST: &str = "d7dcc501777a80bfb4b7f76724a8f12dd3edbb684c6c38ff4be70381b7887aba";
+///
+/// Re-pinned on 2026-12-29, from d7dcc501..., when small children came to be
+/// nursed and fed out of real food (D85), and the town's first children to
+/// have parents. Seeing to them changes what the town picks and says, which
+/// reaches the founders. The rest of the test passed first: 54,583 ledger
+/// audits (167 hourly water audits), 0 food and water shortfalls, Gem-D body
+/// carbon 12.9/13.0 kg, 73 minutes a day eating, asleep at home 54/54 h;
+/// Gem-K 10.4/10.4 kg, 76 minutes, 53/53 h; glycogen never below 0.33 for
+/// either.
+const WEEK_DIGEST: &str = "c02bdd4672a4f4ad82f644b16aa2c01258b88a66ade328ea21db40ac6c336e8d";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

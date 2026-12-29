@@ -137,6 +137,10 @@ fn with_the_tank_dry_a_founder_walks_to_water_and_carries_it_home() {
         let tank = life.household_water.as_mut().unwrap();
         tank.stored_kg = 0.0;
         tank.roof_area_m2 = 0.0;
+        // Thirsty at home, before a meal picked beside a stream can see to it.
+        let founder = life.humans.registry.get_human_mut("Gem-D").unwrap();
+        founder.needs.hydration = 0.5;
+        founder.needs.thirst = 0.5;
     }
     let mut longest_trip_s: f64 = 0.0;
     for _ in 0..(2 * 86_400 / 60) {

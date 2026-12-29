@@ -474,9 +474,31 @@ impl LabourTable {
         })
     }
 
-    /// Basal metabolic rate (kcal/day), Mifflin–St Jeor with the packs' terms.
+    /// Basal metabolic rate (kcal/day): Mifflin–St Jeor with the packs'
+    /// terms, which is for adults; FAO/WHO/UNU's by weight under 18.
     pub fn bmr_kcal_per_day(&self, body: &LabourBody) -> Result<f64, LabourError> {
         let h = ReferenceDomain::Humans;
+        if body.age_years < crate::humans::growth::ADULT_AGE_YEARS {
+            let sex = match body.sex {
+                BiologicalSex::Male => "male",
+                _ => "female",
+            };
+            let band = match body.age_years {
+                age if age < 3.0 => 0,
+                age if age < 10.0 => 3,
+                _ => 10,
+            };
+            let key = "bmr_children_by_weight";
+            let row = format!("{sex}_{band}");
+            let term = |column: &str| {
+                self.library()
+                    .item(h, key)
+                    .and_then(|item| item.table())
+                    .and_then(|table| table.get(&row, column))
+                    .ok_or_else(|| LabourError::MissingReference(format!("humans/{key}/{row}")))
+            };
+            return Ok(term("per_kg")? * body.weight_kg + term("constant")?);
+        }
         let key = "bmr_mifflin_st_jeor";
         let sex_constant = match body.sex {
             BiologicalSex::Male => self.scalar(h, key, "male_constant")?,
