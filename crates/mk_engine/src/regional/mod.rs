@@ -58,6 +58,7 @@ pub mod scheduler;
 pub mod seismicity;
 pub mod services;
 pub mod shape;
+pub mod sight;
 pub mod skills;
 pub mod social_lifecycle;
 pub mod society;

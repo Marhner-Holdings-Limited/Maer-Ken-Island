@@ -49,6 +49,11 @@
       "key": "kelly2009",
       "citation": "Kelly, T. L., Wilson, K. E. and Heymsfield, S. B. (2009). Dual energy X-ray absorptiometry body composition reference values from NHANES. PLoS ONE 4, e7038. doi:10.1371/journal.pone.0007038",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "murphy2022",
+      "citation": "Murphy, C. and Koehler, K. (2022). Energy deficiency impairs resistance training gains in lean mass but not strength: a meta-analysis and meta-regression. Scandinavian Journal of Medicine & Science in Sports 32, 125-137. doi:10.1111/sms.14075",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -258,6 +263,27 @@
                 38.8,
                 27.9
               ]
+            },
+            {
+              "label": "55",
+              "values": [
+                33.8,
+                24.2
+              ]
+            },
+            {
+              "label": "65",
+              "values": [
+                29.4,
+                20.7
+              ]
+            },
+            {
+              "label": "75",
+              "values": [
+                25.8,
+                18.3
+              ]
             }
           ]
         }
@@ -388,28 +414,186 @@
     },
     {
       "key": "fat_free_fraction",
-      "description": "Fat-free share of body mass at age 25: 1 minus the DXA body fat of about 24% (men) and 38% (women)",
+      "description": "Fat-free share of body mass by age: 1 minus the median DXA body fat, the unweighted mean of the survey's three groups (Kelly 2009, supplementary Tables S9 for ages 8-18 and S2 for 20-85)",
       "unit": "fraction",
       "source": "kelly2009",
       "confidence": "medium",
       "value": {
         "table": {
-          "row_label": "group",
+          "row_label": "age_years",
           "columns": [
             "male",
             "female"
           ],
           "rows": [
             {
-              "label": "adult",
+              "label": "8",
               "values": [
-                0.76,
-                0.62
+                0.7367,
+                0.693
+              ]
+            },
+            {
+              "label": "10",
+              "values": [
+                0.7313,
+                0.6853
+              ]
+            },
+            {
+              "label": "12",
+              "values": [
+                0.7393,
+                0.684
+              ]
+            },
+            {
+              "label": "14",
+              "values": [
+                0.7653,
+                0.6793
+              ]
+            },
+            {
+              "label": "16",
+              "values": [
+                0.7857,
+                0.668
+              ]
+            },
+            {
+              "label": "18",
+              "values": [
+                0.785,
+                0.648
+              ]
+            },
+            {
+              "label": "20",
+              "values": [
+                0.7747,
+                0.6363
+              ]
+            },
+            {
+              "label": "25",
+              "values": [
+                0.759,
+                0.6233
+              ]
+            },
+            {
+              "label": "30",
+              "values": [
+                0.7467,
+                0.6127
+              ]
+            },
+            {
+              "label": "35",
+              "values": [
+                0.7377,
+                0.6043
+              ]
+            },
+            {
+              "label": "40",
+              "values": [
+                0.7303,
+                0.5963
+              ]
+            },
+            {
+              "label": "45",
+              "values": [
+                0.7247,
+                0.5877
+              ]
+            },
+            {
+              "label": "50",
+              "values": [
+                0.719,
+                0.5797
+              ]
+            },
+            {
+              "label": "55",
+              "values": [
+                0.7117,
+                0.573
+              ]
+            },
+            {
+              "label": "60",
+              "values": [
+                0.7053,
+                0.569
+              ]
+            },
+            {
+              "label": "65",
+              "values": [
+                0.699,
+                0.567
+              ]
+            },
+            {
+              "label": "70",
+              "values": [
+                0.6953,
+                0.568
+              ]
+            },
+            {
+              "label": "75",
+              "values": [
+                0.6923,
+                0.5703
+              ]
+            },
+            {
+              "label": "80",
+              "values": [
+                0.6907,
+                0.5743
+              ]
+            },
+            {
+              "label": "85",
+              "values": [
+                0.689,
+                0.5793
               ]
             }
           ]
         }
-      }
+      },
+      "note": "The unweighted mean gives 24.1% (men) and 37.7% (women) fat at 25, the paper's own 'approximately 24%' and '38%'. A 1999-2004 United States population, so fatter than hard-working islanders are likely to be."
+    },
+    {
+      "key": "lean_gain_energy_deficit",
+      "description": "Energy deficit at which resistance training no longer adds lean mass (meta-regression); strength gains did not differ with a deficit",
+      "unit": "kcal/day",
+      "source": "murphy2022",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "term",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "stops_lean_gain",
+              "values": [
+                500.0
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Read from the abstract. The gain is taken to shrink in proportion to the deficit, from full at none to nothing at 500 kcal a day, as a meta-regression line does."
     }
   ]
 }

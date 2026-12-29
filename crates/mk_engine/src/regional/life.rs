@@ -3354,19 +3354,21 @@ impl IslandLife {
     }
 
     /// `id` sees the food and water around `at`, as far as each can be
-    /// noticed (`FORAGE_RADIUS_CELLS`, `WATER_RADIUS_CELLS`), and will
-    /// remember it.
-    fn see_from(&mut self, id: &str, at: (usize, usize)) {
+    /// noticed (`FORAGE_RADIUS_CELLS`, `WATER_RADIUS_CELLS`) by the light
+    /// there is, and will remember it.
+    pub(super) fn see_from(&mut self, id: &str, at: (usize, usize)) {
         let (rows, cols) = (
             self.domain.rows(DomainLevel::Medium),
             self.domain.cols(DomainLevel::Medium),
         );
         let area = self.domain.cell_area_m2(DomainLevel::Medium);
-        let food: Vec<(usize, Option<f64>)> = cells_around(at, FORAGE_RADIUS_CELLS, rows, cols)
+        let food_cells = self.sees_as_far_as(at, FORAGE_RADIUS_CELLS);
+        let water_cells = self.sees_as_far_as(at, WATER_RADIUS_CELLS);
+        let food: Vec<(usize, Option<f64>)> = cells_around(at, food_cells, rows, cols)
             .into_iter()
             .map(|c| (c.0 * cols + c.1, self.food_seen_at(c)))
             .collect();
-        let water: Vec<(usize, bool)> = cells_around(at, WATER_RADIUS_CELLS, rows, cols)
+        let water: Vec<(usize, bool)> = cells_around(at, water_cells, rows, cols)
             .into_iter()
             .map(|c| {
                 let kg = super::materials::water_available_kg(&self.physical.hydrology, c, area);
@@ -6117,15 +6119,22 @@ impl IslandLife {
         if day <= self.physiques.day {
             return;
         }
-        let bodies: Vec<(String, bool, f64, f64)> = self
+        let kgc_per_kcal = super::materials::respired_carbon_kg_per_kcal();
+        let bodies: Vec<(String, super::fitness::BodyNow)> = self
             .humans
             .registry
             .iter()
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
             .map(|h| {
-                let male = matches!(h.biological_sex(), mk_core::human::BiologicalSex::Male);
-                let age = h.development.age_years;
-                (h.agent_id().to_string(), male, age, self.body_mass_kg(h))
+                let id = h.agent_id().to_string();
+                let owed_kgc = self.respired_since_meal.get(&id).copied().unwrap_or(0.0);
+                let body = super::fitness::BodyNow {
+                    female: !matches!(h.biological_sex(), mk_core::human::BiologicalSex::Male),
+                    age_years: h.development.age_years,
+                    mass_kg: self.body_mass_kg(h),
+                    energy_owed_kcal: owed_kgc / kgc_per_kcal,
+                };
+                (id, body)
             })
             .collect();
         self.physiques
@@ -8676,6 +8685,36 @@ mod tests {
             (life.lost_since_drink["Gem-D"] - 0.9).abs() < 1e-9,
             "the meal is over"
         );
+    }
+
+    /// What a person burnt and has not eaten back reaches their body: a week
+    /// of rising debt is a week without the food to build muscle.
+    #[test]
+    fn a_week_of_hunger_reaches_the_body_that_trains() {
+        let mut scenario =
+            IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
+        scenario.estate_patch.tree_cap = 200;
+        let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
+        let mut life = IslandLife::bootstrap(scenario, canon).expect("the island bootstraps");
+        life.admit_physiques();
+        let per_kcal = super::super::materials::respired_carbon_kg_per_kcal();
+        for day in 1..=7_u32 {
+            life.sim_time_s = (life.physiques.day + 1) * 86_400;
+            life.respired_since_meal
+                .insert("Gem-D".into(), f64::from(day) * 600.0 * per_kcal);
+            life.respired_since_meal.insert("Gem-K".into(), 0.0);
+            life.close_physique_days();
+        }
+        let deficit = |id: &str| life.physiques.fitness[id].energy_deficit_kcal();
+        assert!(
+            (deficit("Gem-D") - 600.0).abs() < 1e-6,
+            "{}",
+            deficit("Gem-D")
+        );
+        assert_eq!(deficit("Gem-K"), 0.0);
+        let models = &life.physique_models.training;
+        assert_eq!(models.lean_gain_share(deficit("Gem-D")), 0.0);
+        assert_eq!(models.lean_gain_share(deficit("Gem-K")), 1.0);
     }
 
     /// A founder who goes to eat first gathers the meal (R3): nothing is

@@ -1,5 +1,19 @@
 # Handoff
 
+## Bodies age and need food to grow, and people cannot see in the dark — 2026-12-29
+
+- `regional/fitness.rs`: stamina now goes on falling after 50 (FRIEND, to
+  70-79; it used to be held at the forties' value for life) and the lean share
+  of the body follows age from 8 to 85 (Kelly et al. 2009; it used to be a
+  25-year-old's at every age). Muscle is not built out of a shortfall: the gain
+  shrinks with the week's energy deficit and stops at 500 kcal a day, and
+  strength still rises (Murphy and Koehler 2022). D65.
+- `regional/sight.rs`: once it is darker than the end of civil twilight
+  (3.2 lux), people make out only the ground they stand on. They used to spot
+  food and water kilometres off at midnight. They can still walk to places they
+  know. D86.
+- Older saves load: the week's hunger starts empty.
+
 ## People teach, share food, and take after their parents — 2026-12-29
 
 - `regional/skills.rs`, `Skills::show`: when two people talk, whoever does a
