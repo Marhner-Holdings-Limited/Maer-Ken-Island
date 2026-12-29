@@ -7,6 +7,12 @@
 //! back. Whoever leaves a boat away from the shore is in the water. They
 //! swim at a cited pace, drift, lose heat to the sea and tire, and go under
 //! when their arms fail or they are spent; nobody floats without swimming.
+//!
+//! The wind raises waves over the open water upwind of a boat, and one high
+//! enough turns it over. A swamped boat still floats: whoever was in it
+//! holds on to it until they are too cold to, or makes for a shore they can
+//! reach. Those who cannot swim go under in about a minute with nothing to
+//! hold.
 
 use mk_core::human::HumanStatus;
 use mk_island::DomainLevel;
@@ -37,6 +43,21 @@ const ARMS_REACH_M: f64 = 2.0;
 const STRIDE_M: f64 = 250.0;
 /// How far inside a cell its shore point lies (m).
 const SHORE_M: f64 = 0.5;
+/// Length of the rowing boat (m): the open skiff whose drift was measured
+/// (Allen et al. 2010).
+pub const BOAT_LENGTH_M: f64 = 4.15;
+/// How long the wind is taken to have blown as it does now when it raises
+/// waves (s). A choice: the weather here keeps no history of it.
+pub const WIND_BLOWN_S: f64 = 6.0 * 3_600.0;
+/// Highest wave met in a sea, as a multiple of its significant height, when
+/// that sea is said to be able to capsize a boat: one wave in about 3,000.
+const HIGHEST_WAVE: f64 = 2.0;
+/// The founders, who can all swim. A choice.
+const FOUNDERS: [&str; 2] = ["Gem-D", "Gem-K"];
+/// Key of the draw for a wave that turns a boat over.
+const CAPSIZE_EPOCH: u32 = 0x5741_5645;
+/// Key of the draw for whether somebody ever learned to swim.
+const SWIMMER_EPOCH: u32 = 0x5357_494D;
 /// Activity of an open-water swimmer in the reference pack.
 const SWIMMING: &str = "swimming_open_water";
 
@@ -74,6 +95,18 @@ pub struct Swimmer {
     pub in_water_s: f64,
     /// How far their core has cooled below its set point (°C).
     pub cooled_c: f64,
+    /// The swamped boat they are holding on to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holds: Option<u64>,
+}
+
+/// The waves in one place.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Waves {
+    /// Significant wave height (m).
+    pub height_m: f64,
+    /// Period of the peak (s).
+    pub period_s: f64,
 }
 
 /// The cited figures of `fixtures/reference/humans/water.json`.
@@ -90,6 +123,16 @@ pub struct WaterModel {
     pub fails_at_c: f64,
     anchor_scope: f64,
     bed_drag: f64,
+    wave_drag: (f64, f64),
+    wave_height: (f64, f64),
+    wave_period: (f64, f64),
+    wave_duration: f64,
+    /// Lowest significant wave height (m) that could turn the boat over.
+    pub capsizing_sea_m: f64,
+    can_swim: f64,
+    struggles_s: f64,
+    /// How far somebody swims before the cold stops them (m).
+    swim_reach_m: f64,
 }
 
 impl WaterModel {
@@ -122,6 +165,26 @@ impl WaterModel {
             fails_at_c: 0.0,
             anchor_scope: point("anchor_scope")?,
             bed_drag: point("tidal_bed_drag")?,
+            wave_drag: (
+                value("wind_wave_growth", "drag_base")?,
+                value("wind_wave_growth", "drag_per_m_s")?,
+            ),
+            wave_height: (
+                value("wind_wave_growth", "height")?,
+                value("wind_wave_growth", "height_full")?,
+            ),
+            wave_period: (
+                value("wind_wave_growth", "period")?,
+                value("wind_wave_growth", "period_full")?,
+            ),
+            wave_duration: value("wind_wave_growth", "duration")?,
+            capsizing_sea_m: (value("capsizing_sea", "root_base")?
+                + value("capsizing_sea", "root_per_m")? * BOAT_LENGTH_M)
+                .sqrt()
+                - 1.0,
+            can_swim: point("can_swim")?,
+            struggles_s: point("drowning_struggle")?,
+            swim_reach_m: value("cold_water_swim_failure", "distance_m")?,
         };
         // Swimmers fail at the cooling they had reached when the people
         // who were timed failed.
@@ -139,6 +202,39 @@ impl WaterModel {
         let cooling_s = (in_water_s + dt_s - self.cooling_lag_s).clamp(0.0, dt_s);
         let per_min = (self.cooling_base_c_min - self.cooling_per_c_min * water_c).max(0.0);
         per_min * self.swimming_factor * cooling_s / 60.0
+    }
+
+    /// The same for somebody who holds still.
+    fn cooled_still_c(&self, in_water_s: f64, dt_s: f64, water_c: f64) -> f64 {
+        self.cooled_c(in_water_s, dt_s, water_c) / self.swimming_factor
+    }
+
+    /// The waves that wind of `wind_m_s` raises over `fetch_m` of open
+    /// water, under gravity of `gravity_m_s2`.
+    pub fn waves(&self, wind_m_s: f64, fetch_m: f64, gravity_m_s2: f64) -> Waves {
+        if wind_m_s <= 0.0 || fetch_m <= 0.0 || gravity_m_s2 <= 0.0 {
+            return Waves::default();
+        }
+        let g = gravity_m_s2;
+        let drag = self.wave_drag.0 + self.wave_drag.1 * wind_m_s;
+        let u = drag.sqrt() * wind_m_s;
+        let blown = self.wave_duration * (g * WIND_BLOWN_S / u).powf(1.5);
+        let fetch = (g * fetch_m / (u * u)).min(blown);
+        Waves {
+            height_m: (self.wave_height.0 * fetch.sqrt()).min(self.wave_height.1) * u * u / g,
+            period_s: (self.wave_period.0 * fetch.cbrt()).min(self.wave_period.1) * u / g,
+        }
+    }
+
+    /// Chance that `dt_s` in these waves brings one that turns the boat
+    /// over. Single waves are as high as Rayleigh's distribution has them.
+    pub fn capsizes(&self, waves: Waves, dt_s: f64) -> f64 {
+        if waves.height_m <= 0.0 || waves.period_s <= 0.0 {
+            return 0.0;
+        }
+        let ratio = HIGHEST_WAVE * self.capsizing_sea_m / waves.height_m;
+        let each = (-2.0 * ratio * ratio).exp();
+        1.0 - (-each * dt_s / waves.period_s).exp()
     }
 
     /// The deepest water (m) a boat's anchor rope holds in.
@@ -260,6 +356,97 @@ impl IslandLife {
         )
     }
 
+    /// The waves at `p`: what the wind there raises over the open water
+    /// upwind. The sea goes on beyond the edge of the map.
+    pub fn waves_at(&self, p: Point) -> Waves {
+        let medium = DomainLevel::Medium;
+        let cell = self.sea_cell_of(p);
+        let wind = &self.physical.weather.wind;
+        let sample = |get: &dyn Fn(usize, usize) -> f64| {
+            sample_coarse_at_medium(get, &self.domain, cell.0, cell.1)
+        };
+        let (east, north) = (
+            sample(&|r, c| wind.get(r, c).u_east),
+            sample(&|r, c| wind.get(r, c).v_north),
+        );
+        let speed = east.hypot(north);
+        if speed <= 0.0 {
+            return Waves::default();
+        }
+        let size = self.domain.cell_size_m(medium);
+        let (width, height) = (
+            self.domain.cols(medium) as f64 * size,
+            self.domain.rows(medium) as f64 * size,
+        );
+        let step_m = size / 4.0;
+        let (dx, dy) = (-east / speed * step_m, -north / speed * step_m);
+        let mut at = p;
+        let mut fetch_m = 0.0;
+        loop {
+            at = (at.0 + dx, at.1 + dy);
+            if !(0.0..width).contains(&at.0) || !(0.0..height).contains(&at.1) {
+                fetch_m = f64::INFINITY;
+                break;
+            }
+            if self.is_land(self.sea_cell_of(at)) {
+                break;
+            }
+            fetch_m += step_m;
+        }
+        self.water
+            .waves(speed, fetch_m, self.canon.surface_gravity_m_s2)
+    }
+
+    /// Whether `id` ever learned to swim. The founders did; others as often
+    /// as people say they have.
+    pub fn can_swim(&self, id: &str) -> bool {
+        self.humans.registry.get_human(id).is_some_and(|h| {
+            FOUNDERS.contains(&id)
+                || self.rng.gen_f64_01(mk_core::rng::RngKey::new(
+                    mk_core::rng::SubsystemId::Humans,
+                    h.profile.human_id.0 as u32,
+                    SWIMMER_EPOCH,
+                    0,
+                )) < self.water.can_swim
+        })
+    }
+
+    /// The boat `vid` meets the waves for `dt_s`, and may be turned over:
+    /// everyone in it is then in the water, holding on to it.
+    fn meet_the_waves(&mut self, vid: u64, dt_s: f64) {
+        let Some(vessel) = self.actions.vessels.get(&vid) else {
+            return;
+        };
+        if vessel.swamped || vessel.mooring.alongside() {
+            return;
+        }
+        let at = self.boat_at_m(vessel);
+        let aboard: Vec<String> = vessel.aboard.iter().cloned().collect();
+        let draw = self.rng.gen_f64_01(mk_core::rng::RngKey::new(
+            mk_core::rng::SubsystemId::Weather,
+            vid as u32,
+            CAPSIZE_EPOCH,
+            self.sim_time_s,
+        ));
+        if draw >= self.water.capsizes(self.waves_at(at), dt_s) {
+            return;
+        }
+        if let Some(v) = self.actions.vessels.get_mut(&vid) {
+            v.swamped = true;
+            v.at_m = Some(at);
+            // An anchor does not hold a hull full of water.
+            v.mooring = Mooring::Adrift;
+            v.operator = None;
+        }
+        for id in aboard {
+            self.actions.cancel_for(&id);
+            self.puts_in_the_water(&id, at);
+            if let Some(s) = self.actions.in_the_sea.get_mut(&id) {
+                s.holds = Some(vid);
+            }
+        }
+    }
+
     /// Speed made good (m/s) rowing the boat at `from` towards `to`, or
     /// `None` when wind and water are too strong for the rower.
     pub(super) fn rowing_m_s(&self, from: Point, to: Point) -> Option<f64> {
@@ -345,14 +532,13 @@ impl IslandLife {
 
     /// Whether the boat can carry `id` as well as everyone already in it.
     pub(super) fn room_aboard(&self, vessel: &Vessel, id: &str) -> bool {
-        vessel
+        let others: f64 = vessel
             .aboard
             .iter()
             .filter(|other| *other != id)
             .map(|other| self.mass_kg(other))
-            .sum::<f64>()
-            + self.mass_kg(id)
-            <= vessel.capacity_kg
+            .sum();
+        !vessel.swamped && others + self.mass_kg(id) <= vessel.capacity_kg
     }
 
     /// Put `id` in the water at `p`.
@@ -372,6 +558,7 @@ impl IslandLife {
                 y_m: p.1,
                 in_water_s: 0.0,
                 cooled_c,
+                holds: None,
             },
         );
         self.water_trips.remove(id);
@@ -449,6 +636,7 @@ impl IslandLife {
                     }
                     if let Some(child) = self.actions.in_the_sea.get_mut(&id) {
                         (child.x_m, child.y_m) = (carrier.x_m, carrier.y_m);
+                        child.holds = carrier.holds;
                     }
                     continue;
                 }
@@ -460,7 +648,7 @@ impl IslandLife {
                 .actions
                 .vessels
                 .values_mut()
-                .find(|v| v.position == cell)
+                .find(|v| v.position == cell && !v.swamped)
             {
                 Some(vessel) => {
                     vessel.aboard.insert(id);
@@ -497,6 +685,7 @@ impl IslandLife {
         self.the_hungry_row_home()?;
         let boats: Vec<u64> = self.actions.vessels.keys().copied().collect();
         for vid in boats {
+            self.meet_the_waves(vid, dt_s);
             self.move_boat(vid, dt_s);
         }
         let swimmers: Vec<String> = self.actions.in_the_sea.keys().cloned().collect();
@@ -506,11 +695,16 @@ impl IslandLife {
         Ok(())
     }
 
-    /// Someone out in a boat who needs food or water rows for the nearest
-    /// shore.
+    /// Someone out in a boat who needs food or water, or sees the sea get up
+    /// enough to turn them over, rows for the nearest shore.
     fn the_hungry_row_home(&mut self) -> Result<(), IslandLifeError> {
         let mut going: Vec<(String, u64)> = Vec::new();
         for vessel in self.actions.vessels.values() {
+            if vessel.aboard.is_empty() {
+                continue;
+            }
+            let rough = !vessel.mooring.alongside()
+                && self.waves_at(self.boat_at_m(vessel)).height_m >= self.water.capsizing_sea_m;
             let rower = vessel.aboard.iter().find(|id| {
                 let busy = self.actions.active.get(*id).is_some_and(|a| {
                     !matches!(
@@ -524,7 +718,8 @@ impl IslandLife {
                     matches!(h.profile.status, HumanStatus::Alive)
                         && h.development.age_years >= FED_BY_HAND_YEARS
                         && !h.circadian.asleep
-                        && (h.dying().is_some()
+                        && (rough
+                            || h.dying().is_some()
                             || h.needs.thirst >= HEAD_HOME
                             || h.needs.hunger >= HEAD_HOME)
                 });
@@ -694,6 +889,8 @@ impl IslandLife {
         if let Some(v) = self.actions.vessels.get_mut(&vid) {
             v.at_m = Some(end);
             v.position = cell;
+            // Ashore it is tipped out.
+            v.swamped &= land.is_none();
             v.mooring = match (land, to) {
                 (None, _) => Mooring::Adrift,
                 (Some(_), Some(_)) => Mooring::Tied,
@@ -772,6 +969,52 @@ impl IslandLife {
         }
     }
 
+    /// `id` clings to the swamped `hull` for `dt_s`: they go with it, cool
+    /// as somebody holding still does, and lose their grip when they are as
+    /// cold as a swimmer whose arms fail.
+    fn hold_on(
+        &mut self,
+        id: &str,
+        mut s: Swimmer,
+        hull: &Vessel,
+        dt_s: f64,
+    ) -> Result<(), IslandLifeError> {
+        let water_c = self.sea_temperature_c(self.sea_cell_of((s.x_m, s.y_m)));
+        s.cooled_c += self.water.cooled_still_c(s.in_water_s, dt_s, water_c);
+        s.in_water_s += dt_s;
+        (s.x_m, s.y_m) = self.boat_at_m(hull);
+        if let Some(h) = self.humans.registry.get_human_mut(id) {
+            h.circadian.asleep = false;
+            h.labour_met = None;
+            h.body.body_temperature_c =
+                h.body.body_temperature_c.min(CORE_SET_POINT_C - s.cooled_c);
+        }
+        if hull.mooring.alongside() {
+            if let Some((_, land)) = self.nearest_land((s.x_m, s.y_m)) {
+                self.step_ashore(id, land);
+                return Ok(());
+            }
+        }
+        if s.cooled_c >= self.water.fails_at_c {
+            self.drown(id);
+            return Ok(());
+        }
+        self.actions.in_the_sea.insert(id.to_string(), s);
+        self.stand_at(id, hull.position);
+        Ok(())
+    }
+
+    fn drown(&mut self, id: &str) {
+        let tick = self.tick;
+        if let Some(h) = self.humans.registry.get_human_mut(id) {
+            h.profile.status = HumanStatus::Dead;
+            h.death_reason = Some("drowned".to_string());
+            crate::io::global_events::log_human_died(tick, id, h.age(), Some("drowned"));
+        }
+        self.actions.in_the_sea.remove(id);
+        self.actions.cancel_for(id);
+    }
+
     fn swim(&mut self, id: &str, dt_s: f64) -> Result<(), IslandLifeError> {
         let Some(mut s) = self.actions.in_the_sea.get(id).copied() else {
             return Ok(());
@@ -783,12 +1026,35 @@ impl IslandLife {
         let at = (s.x_m, s.y_m);
         let carried_child =
             human.development.age_years < FED_BY_HAND_YEARS && mother_of(human).is_some();
-        let own_m_s = if carried_child {
+        let swims = self.can_swim(id);
+        let own_m_s = if carried_child || !swims {
             0.0
         } else {
             self.water.swim_m_s * human.strength()
         };
         let body = LabourBody::from_human(human);
+
+        // Holding on to a swamped boat goes where it goes. They let go to
+        // swim where they chose, or for a shore within their reach.
+        if let Some(vid) = s.holds {
+            let going = matches!(
+                self.actions.active.get(id).map(|a| &a.kind),
+                Some(
+                    ActiveTimedActionKind::Swim { .. } | ActiveTimedActionKind::SwimToVessel { .. }
+                )
+            );
+            let near = swims
+                && self
+                    .nearest_land(at)
+                    .is_some_and(|(p, _)| between(at, p) <= self.water.swim_reach_m / 2.0);
+            let hull = self.actions.vessels.get(&vid).cloned();
+            match hull {
+                Some(hull) if carried_child || !(going || near) => {
+                    return self.hold_on(id, s, &hull, dt_s);
+                }
+                _ => s.holds = None,
+            }
+        }
 
         // Where they are making for: where they chose, or the nearest thing
         // that will save them.
@@ -876,7 +1142,7 @@ impl IslandLife {
         }
         let mut spent = false;
         let fails_at_c = self.water.fails_at_c;
-        let tick = self.tick;
+        let struggles_s = self.water.struggles_s;
         if let Some(h) = self.humans.registry.get_human_mut(id) {
             h.circadian.asleep = false;
             if !carried_child {
@@ -884,18 +1150,12 @@ impl IslandLife {
             }
             h.body.body_temperature_c =
                 h.body.body_temperature_c.min(CORE_SET_POINT_C - s.cooled_c);
-            spent = s.cooled_c >= fails_at_c || h.needs.fatigue >= 1.0;
-            if spent && land.is_none() && !(there && boat.is_some()) {
-                h.profile.status = HumanStatus::Dead;
-                h.death_reason = Some("drowned".to_string());
-                crate::io::global_events::log_human_died(tick, id, h.age(), Some("drowned"));
-            } else {
-                spent = false;
-            }
+            spent = s.cooled_c >= fails_at_c
+                || h.needs.fatigue >= 1.0
+                || (!swims && !carried_child && s.in_water_s >= struggles_s);
         }
-        if spent {
-            self.actions.in_the_sea.remove(id);
-            self.actions.cancel_for(id);
+        if spent && land.is_none() && !(there && boat.is_some()) {
+            self.drown(id);
             return Ok(());
         }
         if let Some(land) = land {

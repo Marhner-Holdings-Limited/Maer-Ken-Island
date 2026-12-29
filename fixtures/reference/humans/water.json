@@ -26,6 +26,26 @@
       "licence": "Facts cited with attribution"
     },
     {
+      "key": "cem2003",
+      "citation": "US Army Corps of Engineers (2003). Coastal Engineering Manual, EM 1110-2-1100 (Part II), Change 1, chapter II-2, equations II-2-36 to II-2-38",
+      "licence": "US Government work, facts cited with attribution"
+    },
+    {
+      "key": "mgn526",
+      "citation": "Maritime and Coastguard Agency (UK). MGN 526 (F): Stability guidance for fishing vessels using the Wolfson method, annex 2, section 2",
+      "licence": "Open Government Licence, facts cited with attribution"
+    },
+    {
+      "key": "gallup2021",
+      "citation": "Gallup (2021). Majority Worldwide Cannot Swim; Most of Them Are Women. Lloyd's Register Foundation World Risk Poll 2019",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "drowning2021",
+      "citation": "The experience of drowning (2021). Medico-Legal Journal, doi:10.1177/00258172211053127, reporting F. Pia (1974)",
+      "licence": "Facts cited with attribution"
+    },
+    {
       "key": "watransport",
       "citation": "Western Australia Department of Transport, Anchors (transport.wa.gov.au/imarine/anchors.asp), read 2026-12-29",
       "licence": "Facts cited with attribution"
@@ -106,6 +126,64 @@
       "confidence": "medium",
       "value": { "point": 0.0025 },
       "note": "The value the authors give as used in most depth-averaged models. Their own measurements in shelf seas ran from 0.0006 to 0.0019 and averaged 0.0011."
+    },
+    {
+      "key": "wind_wave_growth",
+      "description": "Growth of wind waves: u*^2 = CD U10^2 with CD = drag_base + drag_per_m_s U10; g Hs/u*^2 = height (g X/u*^2)^(1/2) and g Tp/u* = period (g X/u*^2)^(1/3) over fetch X, up to height_full and period_full; wind blowing for t counts as a fetch g X/u*^2 = duration (g t/u*)^(3/2)",
+      "unit": "mixed",
+      "source": "cem2003",
+      "confidence": "high",
+      "value": {
+        "table": {
+          "row_label": "quantity",
+          "columns": ["value"],
+          "rows": [
+            { "label": "drag_base", "values": [0.0011] },
+            { "label": "drag_per_m_s", "values": [0.000035] },
+            { "label": "height", "values": [0.0413] },
+            { "label": "period", "values": [0.651] },
+            { "label": "height_full", "values": [211.5] },
+            { "label": "period_full", "values": [239.8] },
+            { "label": "duration", "values": [0.00523] }
+          ]
+        }
+      }
+    },
+    {
+      "key": "capsizing_sea",
+      "description": "Lowest significant wave height that could capsize a vessel of length L: sqrt(root_base + root_per_m L) - 1 metres",
+      "unit": "mixed",
+      "source": "mgn526",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "quantity",
+          "columns": ["value"],
+          "rows": [
+            { "label": "root_base", "values": [1.0] },
+            { "label": "root_per_m", "values": [0.4] }
+          ]
+        }
+      },
+      "note": "The green/amber boundary; half of it is the amber/red one. Checked against the notice's own example: 6.44 m gives 0.89 m."
+    },
+    {
+      "key": "can_swim",
+      "description": "Share of people aged 15 and over who say they can swim without help, high-income countries",
+      "unit": "fraction",
+      "source": "gallup2021",
+      "confidence": "high",
+      "value": { "point": 0.76 },
+      "note": "44% worldwide."
+    },
+    {
+      "key": "drowning_struggle",
+      "description": "How long somebody who cannot swim struggles at the surface before going under",
+      "unit": "s",
+      "source": "drowning2021",
+      "confidence": "medium",
+      "value": { "point": 60.0 },
+      "note": "Pia's 20 to 60 seconds, from film of real drownings; the review puts the end at 60 to 90."
     }
   ]
 }

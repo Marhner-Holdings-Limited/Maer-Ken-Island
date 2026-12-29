@@ -108,6 +108,7 @@ fn boat(life: &mut IslandLife, cell: Cell, mooring: Mooring, aboard: &[&str]) ->
             at_m: None,
             mooring,
             aboard: aboard.iter().map(|s| s.to_string()).collect(),
+            swamped: false,
         },
     );
     for who in aboard {
@@ -433,4 +434,194 @@ fn someone_in_a_boat_in_an_old_save_is_still_in_it() {
     assert!(life.actions.vessels[&vid].aboard.contains(WHO));
     assert!(life.actions.in_the_sea.is_empty());
     assert_eq!(stands(&life, WHO), out);
+}
+
+fn water() -> WaterModel {
+    WaterModel::from_reference(
+        mk_engine::regional::labour::LabourTable::load_default()
+            .unwrap()
+            .library(),
+    )
+    .unwrap()
+}
+
+/// Set the wind over the whole island (m/s, towards the east and north).
+fn blow(life: &mut IslandLife, east: f64, north: f64) {
+    let wind = &mut life.physical.weather.wind;
+    for r in 0..wind.nlat() {
+        for c in 0..wind.nlon() {
+            let here = wind.get_mut(r, c);
+            here.u_east = east;
+            here.v_north = north;
+        }
+    }
+}
+
+/// Advance in this wind until the boat goes over.
+fn until_it_goes_over(life: &mut IslandLife, vid: u64, east: f64, north: f64) -> usize {
+    for minute in 0..24 * 60 {
+        if life.actions.vessels[&vid].swamped {
+            return minute;
+        }
+        blow(life, east, north);
+        life.advance(STEP).unwrap();
+    }
+    panic!("a gale never turned it over");
+}
+
+#[test]
+fn waves_grow_with_the_wind_and_the_open_water_and_fall_with_gravity() {
+    let w = water();
+    let g = 9.80665;
+    // Worked by hand from the Coastal Engineering Manual's equations: wind
+    // of 10 m/s over 20 km. CD 0.00145, u* 0.3808 m/s.
+    let sea = w.waves(10.0, 20_000.0, g);
+    assert!((sea.height_m - 0.710).abs() < 0.002, "{sea:?}");
+    assert!((sea.period_s - 2.798).abs() < 0.02, "{sea:?}");
+    assert!(w.waves(15.0, 20_000.0, g).height_m > sea.height_m);
+    assert!(w.waves(10.0, 5_000.0, g).height_m < sea.height_m);
+    assert_eq!(w.waves(0.0, 20_000.0, g).height_m, 0.0);
+    assert_eq!(w.waves(10.0, 0.0, g).height_m, 0.0);
+    // Heavier water makes lower waves of the same wind, once full grown.
+    let open = |g: f64| w.waves(4.0, f64::INFINITY, g).height_m;
+    assert!(open(2.0 * g) < open(g) && open(g).is_finite());
+
+    // MGN 526's rule for a boat of 4.15 m.
+    assert!((w.capsizing_sea_m - 0.631).abs() < 0.001);
+    let calm = w.capsizes(w.waves(5.0, 5_000.0, g), 3_600.0);
+    let gale = w.capsizes(w.waves(20.0, 50_000.0, g), 3_600.0);
+    assert!(calm < 1e-9, "{calm}");
+    assert!(gale > 0.99, "{gale}");
+}
+
+#[test]
+fn a_gale_turns_the_boat_over_and_whoever_was_in_it_holds_on() {
+    let mut life = island();
+    let out = sea(&life, 5);
+    let vid = boat(&mut life, out, Mooring::Adrift, &[WHO]);
+    let minutes = until_it_goes_over(&mut life, vid, 18.0, 0.0);
+    println!("over after {minutes} min");
+    let vessel = life.actions.vessels[&vid].clone();
+    assert!(vessel.aboard.is_empty() && vessel.operator.is_none());
+    assert_eq!(life.actions.in_the_sea[WHO].holds, Some(vid));
+    assert!(matches!(
+        order(
+            &mut life,
+            TimedActionRequest::TravelSea {
+                vessel_id: vid,
+                dest_row: out.0,
+                dest_col: out.1,
+            },
+        ),
+        Err(CommandError::TimedAction(TimedActionError::NotAboard(_)))
+    ));
+    // They go where it goes, and last longer than a swimmer would.
+    let water = water();
+    let sea_c = life.sea_temperature_c(out);
+    let swimmer_min = (1..100_000)
+        .find(|m| water.cooled_c(0.0, *m as f64 * 60.0, sea_c) >= water.fails_at_c)
+        .unwrap();
+    let mut held = 0;
+    while life.actions.in_the_sea.contains_key(WHO) && held < 10_000 {
+        let s = life.actions.in_the_sea[WHO];
+        if s.holds.is_none() {
+            break;
+        }
+        blow(&mut life, 0.0, 0.0);
+        life.advance(STEP).unwrap();
+        held += 1;
+        if let Some(s) = life.actions.in_the_sea.get(WHO) {
+            if s.holds.is_some() {
+                let hull = life.boat_at_m(&life.actions.vessels[&vid]);
+                assert_eq!((s.x_m, s.y_m), hull);
+            }
+        }
+    }
+    println!(
+        "held on {held} min, a swimmer lasts {swimmer_min}, alive {}",
+        alive(&life, WHO)
+    );
+    assert!(held > swimmer_min, "{held} {swimmer_min}");
+}
+
+#[test]
+fn a_boat_washed_ashore_is_tipped_out_and_can_be_used_again() {
+    let mut life = island();
+    let out = sea(&life, 1);
+    let shore = land_beside(&life, out);
+    let vid = boat(&mut life, out, Mooring::Adrift, &[]);
+    life.actions.vessels.get_mut(&vid).unwrap().swamped = true;
+    let toward = |a: usize, b: usize| (b as f64 - a as f64) * 15.0;
+    for _ in 0..24 * 60 {
+        if life.actions.vessels[&vid].mooring == Mooring::Aground {
+            break;
+        }
+        assert!(life.actions.vessels[&vid].swamped);
+        blow(&mut life, toward(out.1, shore.1), toward(out.0, shore.0));
+        life.advance(STEP).unwrap();
+    }
+    assert_eq!(life.actions.vessels[&vid].mooring, Mooring::Aground);
+    assert!(!life.actions.vessels[&vid].swamped);
+}
+
+#[test]
+fn somebody_who_cannot_swim_goes_under_in_minutes() {
+    let mut life = island();
+    assert!(life.can_swim("Gem-D") && life.can_swim("Gem-K"));
+    let others: Vec<String> = life
+        .humans
+        .registry
+        .iter()
+        .filter(|h| h.development.age_years >= 18.0)
+        .map(|h| h.agent_id().to_string())
+        .filter(|id| !id.starts_with("Gem-"))
+        .collect();
+    let unable: Vec<&String> = others.iter().filter(|id| !life.can_swim(id)).collect();
+    println!("{} of {} cannot swim", unable.len(), others.len());
+    assert!(!unable.is_empty() && unable.len() < others.len());
+    let who = unable[0].clone();
+    let out = sea(&life, 5);
+    stand(&mut life, &who, out);
+    assert!(matches!(
+        life.apply_command(IslandCommand::NativeTimedAction(NativeTimedActionCommand {
+            inhabitant_id: who.clone(),
+            request: swim_to((out.0, out.1 + 1)),
+        })),
+        Err(CommandError::TimedAction(TimedActionError::CannotSwim))
+    ));
+    for _ in 0..3 {
+        life.advance(STEP).unwrap();
+    }
+    assert!(!alive(&life, &who));
+    let h = life.humans.registry.get_human(&who).unwrap();
+    assert_eq!(h.death_reason.as_deref(), Some("drowned"));
+}
+
+#[test]
+fn a_rower_makes_for_the_shore_when_the_sea_gets_up() {
+    let mut life = island();
+    let out = sea(&life, 1);
+    let vid = boat(&mut life, out, Mooring::Anchored, &[WHO]);
+    blow(&mut life, 0.0, 0.0);
+    life.advance(STEP).unwrap();
+    assert!(!life.actions.has_active(WHO), "nothing drives them in");
+    let at = life.boat_at_m(&life.actions.vessels[&vid]);
+    // A wind that raises enough of a sea here, from whichever side is open.
+    let (east, north) = [(14.0, 0.0), (-14.0, 0.0), (0.0, 14.0), (0.0, -14.0)]
+        .into_iter()
+        .max_by(|a, b| {
+            let mut height = |w: &(f64, f64)| {
+                blow(&mut life, w.0, w.1);
+                life.waves_at(at).height_m
+            };
+            height(a).total_cmp(&height(b))
+        })
+        .unwrap();
+    blow(&mut life, east, north);
+    assert!(life.waves_at(at).height_m >= water().capsizing_sea_m);
+    life.advance(STEP).unwrap();
+    assert!(
+        life.actions.has_active(WHO) || life.actions.vessels[&vid].swamped,
+        "they row for the shore"
+    );
 }

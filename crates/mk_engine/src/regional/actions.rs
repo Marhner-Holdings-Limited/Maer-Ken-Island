@@ -180,6 +180,10 @@ pub struct Vessel {
     /// Everyone in it.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub aboard: BTreeSet<String>,
+    /// Turned over or full of water. It floats, but carries nobody until it
+    /// comes ashore.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub swamped: bool,
 }
 
 /// Regenerating coastal fish stock integrated with `IslandLife`.
@@ -674,6 +678,8 @@ pub enum TimedActionError {
     VesselOutOfReach(u64),
     /// Nor has it room for them.
     VesselFull(u64),
+    VesselSwamped(u64),
+    CannotSwim,
     /// They are not in the boat.
     NotAboard(u64),
     /// Wind and water are too strong to row or swim against.
@@ -806,6 +812,8 @@ impl std::fmt::Display for TimedActionError {
                 write!(f, "vessel {id} is not alongside the shore; swim to it")
             }
             Self::VesselFull(id) => write!(f, "vessel {id} cannot carry another person"),
+            Self::VesselSwamped(id) => write!(f, "vessel {id} is full of water"),
+            Self::CannotSwim => write!(f, "actor never learned to swim"),
             Self::NotAboard(id) => write!(f, "actor is not aboard vessel {id}"),
             Self::CannotMakeHeadway => {
                 write!(f, "wind and current are too strong to make headway")
@@ -1340,6 +1348,9 @@ impl IslandLife {
             }
             request @ (TimedActionRequest::Swim { .. }
             | TimedActionRequest::SwimToVessel { .. }) => {
+                if !self.can_swim(inhabitant_id) {
+                    return Err(TimedActionError::CannotSwim);
+                }
                 let boat = self.actions.boat_of(inhabitant_id);
                 let afloat = !on_land;
                 let (dest, kind) = match request {
@@ -1354,6 +1365,9 @@ impl IslandLife {
                                 row: vessel.position.0,
                                 col: vessel.position.1,
                             });
+                        }
+                        if vessel.swamped {
+                            return Err(TimedActionError::VesselSwamped(vessel_id));
                         }
                         if !self.room_aboard(vessel, inhabitant_id) {
                             return Err(TimedActionError::VesselFull(vessel_id));
@@ -2095,6 +2109,7 @@ impl IslandLife {
                             at_m: Some(at_m),
                             mooring: Mooring::Tied,
                             aboard: BTreeSet::new(),
+                            swamped: false,
                         },
                     );
                     self.skills

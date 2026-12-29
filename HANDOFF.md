@@ -26,6 +26,14 @@ physics".
   taken to be tied until somebody moves it.
 - A hungry fisher rows home with what they have caught so far. Before, a
   fishing trip cut short lost the whole catch.
+- The wind raises waves, and a big enough one turns a loose or anchored boat
+  over. It floats full of water until it washes ashore, where it is tipped
+  out. Whoever was in it holds on, or swims if the shore is close.
+- Somebody out in a boat also rows home when the sea gets up enough to
+  capsize it.
+- About one person in four cannot swim. They refuse to get in the water
+  (`CannotSwim`) and drown in about a minute if they end up in it with nothing
+  to hold. The founders can swim. Nobody can learn to yet.
 - Tests: `crates/mk_engine/tests/at_sea.rs`.
 
 **Home is where the house is.** Somebody who walked off the estate counted, for
