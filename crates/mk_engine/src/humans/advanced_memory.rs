@@ -39,7 +39,7 @@ use super::autonomy::AutonomousExperience;
 
 /// Bound on how many recent [`AutonomousExperience`]s project into
 /// `episodic_memory.episodes` each tick — real capacity is not unbounded
-/// human recall, and re-serializing all 2,000 retained experiences every
+/// human recall, and copying all 2,000 retained experiences every
 /// tick would be wasted work for a value nothing reads beyond the most
 /// recent slice.
 const MAX_PROJECTED_EPISODES: usize = 50;
@@ -74,8 +74,8 @@ pub struct LongTermSemanticLayer {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EpisodicMemoryLayer {
-    pub episodes: Vec<serde_json::Value>,
-    pub autobiographical_timeline: Vec<serde_json::Value>,
+    pub episodes: Vec<AutonomousExperience>,
+    pub autobiographical_timeline: Vec<AutonomousExperience>,
     pub memory_distortion_level: f64,
 }
 
@@ -179,20 +179,15 @@ impl AdvancedMemorySnapshot {
                 .clamp(0.0, 1.0);
 
         // Project real recorded experiences into the canon-shaped episodic
-        // slots — see module docs. `serde_json::to_value` on a plain struct
-        // of primitives cannot fail, but skip a failure gracefully rather
-        // than panicking on this non-critical projection.
+        // slots — see module docs.
         let recent = experiences.iter().rev().take(MAX_PROJECTED_EPISODES);
         for experience in recent {
-            let Ok(value) = serde_json::to_value(experience) else {
-                continue;
-            };
             if experience.reward.abs() >= AUTOBIOGRAPHICAL_REWARD_THRESHOLD {
                 next.episodic_memory
                     .autobiographical_timeline
-                    .push(value.clone());
+                    .push(experience.clone());
             }
-            next.episodic_memory.episodes.push(value);
+            next.episodic_memory.episodes.push(experience.clone());
         }
 
         next

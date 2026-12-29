@@ -96,6 +96,7 @@ pub use crate::agents::{
 use mk_core::human::schema::BiologicalSexSchema;
 pub use mk_core::human::{BiologicalSex, HumanStatus};
 use mk_core::human::{HumanId, HumanProfile, HumanSchema};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -358,15 +359,26 @@ fn sync_every_step_by_default() -> bool {
     true
 }
 
+/// How many people [`HumanSystem::canonical_chunks`] writes out side by side.
+const CANONICAL_BATCH: usize = 8;
+
 impl HumanSystem {
-    /// Feed the whole system's canonical JSON to `sink`, one human at a
-    /// time, so a digest of a large population never holds more than one
-    /// human's `serde_json::Value` (whose maps are sorted, hence canonical
-    /// whatever the in-memory `HashMap` order) in memory at once.
+    /// Feed the whole system's canonical JSON to `sink`, human by human in
+    /// registry order. At most [`CANONICAL_BATCH`] of them are held as a
+    /// `serde_json::Value` (whose maps are sorted, hence canonical whatever
+    /// the in-memory `HashMap` order) at once, however large the population.
     pub fn canonical_chunks(&self, mut sink: impl FnMut(&[u8])) {
-        for human in self.registry.iter() {
-            let value = serde_json::to_value(human).expect("a human serialises");
-            sink(value.to_string().as_bytes());
+        for few in self.registry.get_all_humans().chunks(CANONICAL_BATCH) {
+            let texts: Vec<String> = few
+                .par_iter()
+                .map(|human| {
+                    let value = serde_json::to_value(human).expect("a human serialises");
+                    value.to_string()
+                })
+                .collect();
+            for text in texts {
+                sink(text.as_bytes());
+            }
         }
         sink(&self.registry.next_human_id().to_le_bytes());
         let log = serde_json::to_value(&self.conversation_log).expect("the log serialises");

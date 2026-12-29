@@ -545,6 +545,34 @@ pub fn freshwater_to_coarse_ocean_kg(
     Grid2::from_data(&domain.storage_spec(coarse), out)
 }
 
+/// The sea cell nearest to cell `i`, ties to the lower index. Looks row by row
+/// outward and stops once a whole row lies farther than the best so far. There
+/// must be a sea cell.
+fn nearest_sea_cell(elevation: &[f64], rows: usize, cols: usize, i: usize) -> usize {
+    let (row, col) = (i / cols, i % cols);
+    // (distance squared in cells, index): the smallest pair is the answer.
+    let mut best: Option<(usize, usize)> = None;
+    for away in 0..rows {
+        if best.is_some_and(|(d, _)| away * away > d) {
+            break;
+        }
+        let above = row.checked_sub(away);
+        let below = (away > 0 && row + away < rows).then_some(row + away);
+        for r in above.into_iter().chain(below) {
+            for c in 0..cols {
+                let j = r * cols + c;
+                if elevation[j] <= 0.0 {
+                    let found = (away * away + c.abs_diff(col).pow(2), j);
+                    if best.is_none_or(|b| found < b) {
+                        best = Some(found);
+                    }
+                }
+            }
+        }
+    }
+    best.expect("the island has sea around it").1
+}
+
 /// Move fresh water that [`freshwater_to_coarse_ocean_kg`] put on coarse
 /// land cells to the nearest coarse sea cell (`coarse_elevation_m <= 0`).
 ///
@@ -556,8 +584,7 @@ pub fn freshwater_to_coarse_ocean_kg(
 pub fn route_to_coarse_sea(water_kg: &Grid2<f64>, coarse_elevation_m: &Grid2<f64>) -> Grid2<f64> {
     let (rows, cols) = (water_kg.nlat(), water_kg.nlon());
     let elevation = coarse_elevation_m.data();
-    let sea: Vec<usize> = (0..rows * cols).filter(|&i| elevation[i] <= 0.0).collect();
-    if sea.is_empty() {
+    if !elevation.iter().any(|z| *z <= 0.0) {
         return water_kg.clone();
     }
     let mut out = water_kg.data().to_vec();
@@ -565,18 +592,7 @@ pub fn route_to_coarse_sea(water_kg: &Grid2<f64>, coarse_elevation_m: &Grid2<f64
         if elevation[i] <= 0.0 || out[i] == 0.0 {
             continue;
         }
-        let (r, c) = ((i / cols) as f64, (i % cols) as f64);
-        let nearest = sea
-            .iter()
-            .copied()
-            .min_by(|&a, &b| {
-                let d = |j: usize| {
-                    let (jr, jc) = ((j / cols) as f64, (j % cols) as f64);
-                    (jr - r).powi(2) + (jc - c).powi(2)
-                };
-                d(a).total_cmp(&d(b)).then(a.cmp(&b))
-            })
-            .expect("sea is not empty");
+        let nearest = nearest_sea_cell(elevation, rows, cols, i);
         out[nearest] += out[i];
         out[i] = 0.0;
     }

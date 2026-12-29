@@ -290,7 +290,8 @@ impl AutonomousMind {
         };
         let mut selected = ActionKind::Idle;
         let mut best_score = f64::NEG_INFINITY;
-        for action in ACTIONS {
+        let in_context = self.context_preferences(observation);
+        for (action, in_context) in ACTIONS.into_iter().zip(in_context) {
             // Hard gate, not just a zeroed drive score: without it, a large
             // enough learned preference or exploration-noise draw could
             // still pick `Code`/`WebSearch`/`SendEmail` for a human who
@@ -312,8 +313,8 @@ impl AutonomousMind {
             // [`incentive`]): without it a learned taste for eating outbids
             // everything else even on a full stomach, and a learned taste for
             // intimacy outbids its own satiety.
-            let learned = (self.preference(action) + self.context_preference(action, observation))
-                * incentive(action, needs, reproduction);
+            let learned =
+                (self.preference(action) + in_context) * incentive(action, needs, reproduction);
             let score = learned
                 + drive_for(
                     action,
@@ -534,28 +535,42 @@ impl AutonomousMind {
             .map_or(0.0, |preference| preference.value)
     }
 
-    // Kernel-weighted recall: every remembered experience of this action
-    // votes with weight 1 / (1 + distance) between its context and now. The
-    // experience memory is bounded at 2,000 entries, so a linear scan is
-    // O(2,000) per decision and needs no spatial index.
-    fn context_preference(&self, action: ActionKind, observation: &AgentWorldObservation) -> f64 {
-        let mut weighted_reward = 0.0;
-        let mut weight_total = 0.0;
-        for experience in self.experiences.iter().filter(|e| e.action == action) {
+    /// Kernel-weighted recall, for each of [`ACTIONS`]: every remembered
+    /// experience of an action votes with weight 1 / (1 + distance) between
+    /// its context and now. Memory is bounded at [`MAX_EXPERIENCES`] and is
+    /// gone through once per decision, oldest first.
+    fn context_preferences(&self, observation: &AgentWorldObservation) -> [f64; ACTIONS.len()] {
+        // Summed reward and weight.
+        let mut votes = [(0.0, 0.0); ACTIONS.len()];
+        // People do the same thing for minutes on end.
+        let mut last: Option<(ActionKind, usize)> = None;
+        for experience in &self.experiences {
+            let slot = match last {
+                Some((action, slot)) if action == experience.action => slot,
+                _ => {
+                    let Some(slot) = ACTIONS.iter().position(|a| *a == experience.action) else {
+                        continue;
+                    };
+                    last = Some((experience.action, slot));
+                    slot
+                }
+            };
             let distance = (experience.caloric_access - observation.caloric_access).abs()
                 + (experience.hydration_access - observation.hydration_access).abs()
                 + (experience.shelter_quality - observation.shelter_quality).abs()
                 + (experience.hazard_index - observation.hazard_index).abs()
                 + (experience.resource_abundance - observation.resource_abundance).abs();
             let weight = 1.0 / (1.0 + distance);
-            weighted_reward += experience.reward * weight;
-            weight_total += weight;
+            votes[slot].0 += experience.reward * weight;
+            votes[slot].1 += weight;
         }
-        if weight_total == 0.0 {
-            0.0
-        } else {
-            (weighted_reward / weight_total).clamp(-1.0, 1.0)
-        }
+        votes.map(|(reward, weight)| {
+            if weight == 0.0 {
+                0.0
+            } else {
+                (reward / weight).clamp(-1.0, 1.0)
+            }
+        })
     }
 }
 

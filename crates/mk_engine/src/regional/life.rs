@@ -6336,11 +6336,7 @@ impl IslandLife {
     pub fn state_digest(&self) -> [u8; 32] {
         let mut h = blake3::Hasher::new();
         h.update(&self.physical.state_hash());
-        let mut feed = |xs: &[f64]| {
-            for x in xs {
-                h.update(&x.to_le_bytes());
-            }
-        };
+        let mut feed = |xs: &[f64]| super::par::hash_f64s(&mut h, xs);
         feed(self.ecology.biomass_kgc_m2.data());
         feed(self.ecology.npp_kgc_m2_yr.data());
         feed(self.ecology.herbivore_kgc_m2.data());
@@ -6349,15 +6345,22 @@ impl IslandLife {
                 feed(pools);
             }
         }
-        for t in &self.vegetation.trees {
-            feed(&[
-                t.position_m.0,
-                t.position_m.1,
-                t.biomass_kgc,
-                t.stem_diameter_m,
-                t.height_m,
-            ]);
-        }
+        feed(
+            &self
+                .vegetation
+                .trees
+                .iter()
+                .flat_map(|t| {
+                    [
+                        t.position_m.0,
+                        t.position_m.1,
+                        t.biomass_kgc,
+                        t.stem_diameter_m,
+                        t.height_m,
+                    ]
+                })
+                .collect::<Vec<_>>(),
+        );
         feed(
             &self
                 .vegetation
@@ -6368,7 +6371,7 @@ impl IslandLife {
                 .collect::<Vec<_>>(),
         );
         let canonical = |v: &dyn erased::Json| v.value().to_string();
-        // One human at a time, so a large population's digest never holds
+        // A few people at a time, so a large population's digest never holds
         // the whole system as one `serde_json::Value`.
         self.humans.canonical_chunks(|bytes| {
             h.update(bytes);

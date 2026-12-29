@@ -43,7 +43,7 @@ serve    the dashboard: the overview at /, the roster at /people, the island
                    session can be replayed with `island replay`
   --snapshot-dir D where a snapshot asked for from the dashboard is written.
                    Without it that request is refused rather than silently
-                   doing nothing. Writing one takes about half a minute on
+                   doing nothing. Writing one takes several seconds on
                    the full island and the island does not step meanwhile
   --autosave MIN   also keep the island in <snapshot-dir>/latest.mks,
                    rewritten every MIN minutes of real time and when the
@@ -568,7 +568,7 @@ fn main() {
             let snapshots = flag(rest, "--snapshot-dir").map(PathBuf::from);
             if let Some(dir) = &snapshots {
                 println!(
-                    "Snapshots on request go to {}. Writing one takes about half a minute on \
+                    "Snapshots on request go to {}. Writing one takes several seconds on \
                      the full island, and the clock stops while it does.",
                     dir.display()
                 );

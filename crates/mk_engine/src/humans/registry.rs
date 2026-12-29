@@ -5,6 +5,7 @@
 
 use super::{BiologicalSex, HumanBeing};
 use crate::io::{HumanStorage, HumanStorageError};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -188,8 +189,10 @@ impl HumanRegistry {
         let Some(ref storage) = self.storage else {
             return Vec::new();
         };
+        // Everybody has a folder of their own, so they are written side by
+        // side. Errors keep the order of the people they belong to.
         self.humans
-            .iter()
+            .par_iter()
             .filter_map(|human| storage.update_human(human).err())
             .collect()
     }

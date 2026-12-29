@@ -146,11 +146,16 @@ pub fn save_island_snapshot(life: &mut IslandLife, path: &Path) -> Result<(), Is
     // assembled from pieces rather than concatenated. A full island is 338 MB
     // of JSON and 44 MB compressed; holding either of them more than once
     // would cost more memory than running the island does.
-    let mut deflate =
-        flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(DEFLATE_LEVEL));
+    //
+    // Through a buffer: the serialiser writes a few bytes at a time, and the
+    // compressor clears its own output buffer on every write it is given.
+    let mut deflate = std::io::BufWriter::with_capacity(
+        1 << 16,
+        flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(DEFLATE_LEVEL)),
+    );
     serde_json::to_writer(&mut deflate, &life.snapshot())
         .map_err(IslandSnapshotError::Serialize)?;
-    let payload = deflate.finish()?;
+    let payload = deflate.into_inner().map_err(|e| e.into_error())?.finish()?;
     let canon = canon_digest(&life.canon);
 
     let mut hasher = blake3::Hasher::new();

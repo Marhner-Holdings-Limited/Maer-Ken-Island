@@ -471,34 +471,24 @@ impl SimHandle {
 /// 2,160x. A window of the last few seconds cannot miss them.
 const SPEED_WINDOW: Duration = Duration::from_secs(5);
 
-/// How often the canonical digest is recomputed, in steps.
+/// How often the canonical digest is recomputed, in steps, while there is
+/// time to spare for it ([`DIGEST_REST`]).
 ///
-/// A digest is **800 ms**, because hashing walks both 1,152,000-cell grids
-/// and every human's canonical JSON. It is not the stems, which is why
-/// `slow_what_a_step_and_a_digest_cost` can measure it on a 50-tree patch.
-///
-/// **The step it is compared against must not be measured there.** That
-/// test's step figure is 1.2 ms on its fifty trees; the real island, with
-/// 199,997 of them, steps at **4.3 ms** (`benchmarks/phase4_cost.md`), and
-/// `benchmarks/island_week.md` implied it all along at 49 s for 10,080
-/// steps. An earlier version of this comment said "650 times more" from
-/// the toy step. On the real island a digest is about **186x** a step —
-/// still enough that hashing every one made the island run far slower than
-/// it needed to, for a number nobody reads that often.
-///
-/// Sixty steps is one simulated hour at the default cadence. The digest
-/// still dominates the loop — 13.3 ms amortised per step against 4.3 ms of
-/// actual simulation — which caps the island near 3,400x real time. That is
-/// far above the `RealTime` default and enough for a dashboard.
-///
-/// Raising it would buy simulation speed and lose digest freshness, and
-/// nothing else — the digest is a read of existing state, so how often it
-/// is taken cannot change the island. It is a constant rather than a knob:
-/// a settable version was written while chasing a flaky test, did not fix
-/// the flake, and ended up with no caller at all, so it went out again
-/// rather than sit here as an unreachable method promising a tuning nobody
-/// could reach. Changing the cadence still means changing this line.
+/// Sixty steps is one simulated hour at the default cadence. A digest hashes
+/// a dozen 1,152,000-cell grids and every human's canonical JSON, which takes
+/// as long as dozens of steps, so hashing every step would mostly be hashing.
+/// It is a read of existing state: how often it is taken cannot change the
+/// island.
 const DIGEST_EVERY: u64 = 60;
+
+/// After a digest, this many times as long as it took is left to the
+/// simulation before the next one.
+///
+/// Flat out, a simulated hour passes in less than a second and hashing every
+/// one took nearly half of the island's time, for a number nobody can read
+/// that fast. This keeps it under a tenth at any speed. The page always says
+/// which tick its digest is from.
+const DIGEST_REST: u32 = 10;
 
 /// Steps between refreshes of the published views -- the people, the
 /// economy and the conversation feed.
@@ -650,6 +640,7 @@ pub fn spawn_persisting(
                 projection,
                 stop,
                 digest: first,
+                last_digest: None,
                 views,
                 inbox,
                 outcomes,
@@ -699,6 +690,8 @@ struct Loop {
     projection: Arc<RwLock<IslandProjection>>,
     stop: Arc<AtomicBool>,
     digest: Digest,
+    /// When the loop last hashed the island, and how long that took.
+    last_digest: Option<(Instant, Duration)>,
     views: Views,
     inbox: Receiver<Queued>,
     outcomes: Arc<Mutex<BTreeMap<u64, Outcome>>>,
@@ -843,6 +836,7 @@ fn run(mut it: Loop) {
             // things they are about to go and look at.
             it.views.economy = IslandProjection::economy_now(&it.life);
             it.views.economy_at_tick = it.life.tick;
+            it.views.land = IslandProjection::land_now(&it.life);
             it.views.timeline = IslandProjection::timeline_now(&it.life);
             it.views.timeline_total = it.life.replay_log().entries().len();
             // The cached digest describes the island before these
@@ -922,6 +916,7 @@ fn run(mut it: Loop) {
             it.views.records_at_tick = it.life.tick;
             it.views.economy = IslandProjection::economy_now(&it.life);
             it.views.economy_at_tick = it.life.tick;
+            it.views.land = IslandProjection::land_now(&it.life);
             // Conversations ride the same cadence as the records of the
             // people having them, which is a coherent rule and, more to
             // the point, the only one that works.
@@ -978,8 +973,14 @@ fn run(mut it: Loop) {
             }
         }
 
-        if it.life.tick.is_multiple_of(DIGEST_EVERY) {
+        if it.life.tick.is_multiple_of(DIGEST_EVERY)
+            && it
+                .last_digest
+                .is_none_or(|(at, took)| at.elapsed() >= took * DIGEST_REST)
+        {
+            let started = Instant::now();
             it.digest = IslandProjection::digest_now(&it.life);
+            it.last_digest = Some((Instant::now(), started.elapsed()));
         }
 
         let now = Instant::now();

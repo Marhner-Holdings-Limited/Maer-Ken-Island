@@ -1,5 +1,26 @@
 # Handoff
 
+## Time in the world runs faster — 2026-12-29
+
+At `max`, the live server went from 2,157x to 10,184x real time, measured one after the other on
+the same busy four-core machine (default scenario, 17 people, 60 seconds each). `island_bench`
+steps went from 15.9 to 6.8 ms and a save from 36 to 12 seconds. Nothing that happens changed:
+3,000 steps give the same state digest before and after (`56d29211…4e18`), and each rewrite below
+gives the old answer to the last bit.
+
+- **Trees.** Every six hours each stem's width was found by sixty halvings. Newton's method now
+  finds it first and only the last few are weighed, on every core.
+- **Memory.** Each person's recent experiences were turned into JSON trees every minute. They are
+  kept as themselves; the saved form is the same.
+- **Choosing.** Someone deciding went through all they remember once per option, now once.
+- **Folders** are written side by side, **saves** go to the compressor through a buffer, and
+  digests hash in blocks.
+- **The dashboard** adds up every tree and cell once a simulated hour, not every step, and at high
+  speed leaves ten times as long as a digest took before taking the next. So at `max` the digest
+  shown can be some hours old; the page says which tick it is from.
+
+`island_bench` now prints the state digest, so a change meant only to be faster can be checked.
+
 ## People feel what happens to them — 2026-12-28
 
 Everyone has the canon's 131 emotions and traits, each moved by something real in their life or

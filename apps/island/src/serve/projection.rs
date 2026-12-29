@@ -193,6 +193,9 @@ pub struct Views {
     pub properties: Arc<Vec<Property>>,
     pub economy: Arc<Economy>,
     pub economy_at_tick: u64,
+    /// Totals over every tree and every cell, which take longer to add up
+    /// than a step takes to run and move by the hour at most.
+    pub land: Land,
     pub timeline: Arc<Vec<TimelineEntry>>,
     pub timeline_total: usize,
 }
@@ -209,6 +212,7 @@ impl Views {
             properties: IslandProjection::properties_now(life),
             economy: IslandProjection::economy_now(life),
             economy_at_tick: life.tick,
+            land: IslandProjection::land_now(life),
             timeline: IslandProjection::timeline_now(life),
             timeline_total: life.replay_log().entries().len(),
         }
@@ -627,6 +631,7 @@ impl IslandProjection {
     ) -> Self {
         let Views {
             records,
+            land,
             records_at_tick,
             properties,
             economy,
@@ -651,7 +656,7 @@ impl IslandProjection {
             },
             people: people(life),
             estate: estate(life),
-            land: land(life),
+            land,
             stocks: stocks(life),
             records,
             records_at_tick,
@@ -959,6 +964,11 @@ impl IslandProjection {
         life: &IslandLife,
     ) -> Arc<Vec<mk_engine::regional::local_vegetation::TreeInstance>> {
         Arc::new(life.vegetation.trees.clone())
+    }
+
+    /// The island's land and what grows on it, added up now.
+    pub fn land_now(life: &IslandLife) -> Land {
+        land(life)
     }
 
     /// Hash the island now. Expensive — see [`Digest`].

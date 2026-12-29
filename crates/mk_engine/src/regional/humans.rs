@@ -35,8 +35,8 @@ use crate::humans::observation::{
 use crate::humans::HumanSystem;
 use crate::organisms::property::{PropertyBuildingKind, PropertySystem, StarterProperty};
 use crate::perception::{
-    daylight_fraction, Occupancy, FORAGE_HALF_SATURATION_NPP_KGC_M2_YR, KELVIN_TO_CELSIUS_OFFSET,
-    PRECIPITATION_HALF_SATURATION_MM_DAY, RUNOFF_HALF_SATURATION_MM_DAY,
+    daylight_fraction_of_peak, peak_insolation, Occupancy, FORAGE_HALF_SATURATION_NPP_KGC_M2_YR,
+    KELVIN_TO_CELSIUS_OFFSET, PRECIPITATION_HALF_SATURATION_MM_DAY, RUNOFF_HALF_SATURATION_MM_DAY,
     SURFACE_WATER_HALF_SATURATION_MM,
 };
 use crate::resource_economy::ResourceEconomyState;
@@ -349,6 +349,21 @@ pub fn observe(
     position: &GridPosition,
     agent_id: &str,
 ) -> AgentWorldObservation {
+    let peak = peak_insolation(&ctx.physical.insolation);
+    observe_under(ctx, positions, occupancy, tick, position, agent_id, peak)
+}
+
+/// [`observe`], given the [`peak_insolation`] everyone looking this step
+/// shares.
+fn observe_under(
+    ctx: &RegionalHumanContext<'_>,
+    positions: &HumanEstatePositions,
+    occupancy: &Occupancy,
+    tick: u64,
+    position: &GridPosition,
+    agent_id: &str,
+    peak_insolation_w_m2: f64,
+) -> AgentWorldObservation {
     let domain = ctx.domain;
     let medium = DomainLevel::Medium;
     let (rows, cols) = (domain.rows(medium), domain.cols(medium));
@@ -449,7 +464,12 @@ pub fn observe(
             .max(building_shelter.unwrap_or(0.0))
             .max(town_shelter),
         social_density: occupancy.social_density(*position, true),
-        daylight_fraction: daylight_fraction(&physical.insolation, coarse_r, coarse_c),
+        daylight_fraction: daylight_fraction_of_peak(
+            &physical.insolation,
+            peak_insolation_w_m2,
+            coarse_r,
+            coarse_c,
+        ),
         biome,
         computer_access: gate && in_computer_room && powered,
         // Two separate affordances, and upstream is explicit about why:
@@ -532,6 +552,7 @@ pub fn step_regional_humans_with_decisions(
         .iter()
         .map(|h| (h.agent_id().to_string(), h.position))
         .collect();
+    let peak = peak_insolation(&ctx.physical.insolation);
     let occupancy = Occupancy::new_on(
         topology,
         humans
@@ -549,7 +570,17 @@ pub fn step_regional_humans_with_decisions(
         topology,
         economy,
         &ctx.physical.geophysics.elevation_m,
-        |position, agent_id| observe(ctx, &positions_ro, &occupancy, tick, position, agent_id),
+        |position, agent_id| {
+            observe_under(
+                ctx,
+                &positions_ro,
+                &occupancy,
+                tick,
+                position,
+                agent_id,
+                peak,
+            )
+        },
         ctx.computer_bridge,
         external_decision_for,
     );
