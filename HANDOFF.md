@@ -152,7 +152,8 @@ does, and they work more. No save needs converting.
 - What makes people angry came afterwards: see the section above (D78).
 - Fees cannot pay for a doctor and two nurses in a town this small, so its owners make up what is
   short on payday while they have the money (the owner's decision, 2026-12-28).
-- Nobody buys the refinery's residue, so in the end it stops the refinery.
+- Nobody buys the refinery's residue. When it fills its tank and diesel or petrol runs low, it goes back
+  down the wells and the refinery starts again (D73).
 - The year test (`island_industry_acceptance`, slow) now also checks that power sold matches power
   metered and that every rent bill is paid or owed. Its result is recorded on the pull request.
 - The year on `9519bb8` (2026-12-29, 76 minutes in release) passed: 3,204,422 carbon and 10,373

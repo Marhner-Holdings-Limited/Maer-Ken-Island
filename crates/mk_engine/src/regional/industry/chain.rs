@@ -42,6 +42,10 @@ pub const DEFAULT_REFINERY_BBL_PER_DAY: f64 = 500.0;
 /// most of what it makes, so it runs in campaigns and stops when they fill.
 pub const TANK_DAYS: f64 = 30.0;
 
+/// How low diesel or naphtha runs, as a share of its tank, before a refinery
+/// stopped by a full tank clears it and starts again. A choice.
+pub const RESTART_SHARE: f64 = 0.1;
+
 /// The models the chain runs on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChainModels {
@@ -99,6 +103,13 @@ pub struct IndustryChain {
     /// minimal initial sizing and later founder-funded expansion.
     #[serde(default)]
     pub nameplate_bbl_per_day: Option<f64>,
+    /// Products put back down the wells for want of a buyer (t).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub returned_t: f64,
+}
+
+fn is_zero(t: &f64) -> bool {
+    *t == 0.0
 }
 
 /// What a step did.
@@ -109,6 +120,8 @@ pub struct ChainStep {
     pub leaked_kgc: f64,
     pub refined_m3: f64,
     pub burned_kgc: f64,
+    /// Unsold products put back down the wells, as carbon (kg C).
+    pub returned_kgc: f64,
     /// Methane carbon oxidised to CO₂ this step (kg C).
     pub oxidised_kgc: f64,
     /// Gas the plant took from the fields (GJ).
@@ -170,6 +183,41 @@ impl IndustryChain {
             .any(|(&held, &cap)| cap.is_finite() && cap >= 0.0 && held >= cap)
     }
 
+    /// When a full tank has stopped the refinery and what the town does buy is
+    /// nearly gone, empty the full tanks back down the wells, as the North
+    /// Slope's topping plants return the residue and naphtha they cannot use
+    /// to the oil line (Alaska Division of Oil and Gas 2007). It is not
+    /// counted as oil that can be produced again. Returns its carbon (kg C).
+    fn return_unsold(&mut self, ledger: &mut Ledger) -> f64 {
+        let Some(caps) = self.max_store_t else {
+            return 0.0;
+        };
+        let full = |held: f64, cap: f64| cap.is_finite() && cap >= 0.0 && held >= cap;
+        let low = [Product::Distillate, Product::Naphtha]
+            .map(slot)
+            .into_iter()
+            .any(|k| self.store_t[k] < RESTART_SHARE * caps[k]);
+        if !low || self.fields.is_empty() || !self.tanks_full() {
+            return 0.0;
+        }
+        let mut kgc = 0.0;
+        for (k, cap) in caps.into_iter().enumerate() {
+            if full(self.store_t[k], cap) {
+                self.returned_t += std::mem::take(&mut self.store_t[k]);
+                kgc += std::mem::take(&mut self.store_kgc[k]);
+            }
+        }
+        if kgc > 0.0 {
+            ledger.push(FluxEntry::new(
+                Reservoir::MaterialCarbon,
+                Reservoir::CrustCarbon,
+                kgc,
+                FluxKind::Carbon,
+            ));
+        }
+        kgc
+    }
+
     /// Active refinery nameplate capacity (bbl/day), using any per-island
     /// override when set.
     pub fn effective_nameplate_bbl_per_day(&self, models: &ChainModels) -> f64 {
@@ -202,6 +250,7 @@ impl IndustryChain {
             return out;
         }
         let dt_years = dt_s / SECONDS_PER_YEAR;
+        out.returned_kgc = self.return_unsold(ledger);
         let active_bbl_per_day = if self.tanks_full() {
             0.0
         } else {
