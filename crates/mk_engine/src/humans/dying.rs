@@ -35,6 +35,7 @@ pub enum Cause {
     Cold,
     Heat,
     Wounds,
+    Infection,
 }
 
 /// A body on its way to dying.
@@ -53,6 +54,7 @@ pub fn sense(body: &BodySnapshot, needs: &NeedsSnapshot) -> Option<Dying> {
         (Cause::Thirst, felt(1.0 - needs.hydration)),
         (Cause::Starvation, felt(1.0 - needs.energy_reserve)),
         (Cause::Wounds, felt(body.injury)),
+        (Cause::Infection, felt(body.infection)),
         (
             Cause::Cold,
             (HYPOTHERMIA_C - body.body_temperature_c) / (HYPOTHERMIA_C - LETHAL_HYPOTHERMIA_C),
@@ -89,7 +91,7 @@ impl Dying {
             Cause::Starvation => ActionKind::SeekFood,
             Cause::Thirst => ActionKind::SeekWater,
             Cause::Cold | Cause::Heat => ActionKind::SeekShelter,
-            Cause::Wounds => ActionKind::Rest,
+            Cause::Wounds | Cause::Infection => ActionKind::Rest,
         }
     }
 
@@ -97,13 +99,13 @@ impl Dying {
     /// gains as death nears, and everything else fades.
     ///
     /// A wound mends with rest, but only as fast as the body is fed and
-    /// watered (`BodySnapshot::step`), so the hurt want food and drink too,
+    /// watered (`BodySnapshot::step`), so the hurt, and the ill, want food and drink too,
     /// by how much they lack.
     pub fn weigh(self, action: ActionKind, score: f64, needs: &NeedsSnapshot) -> f64 {
         let helps = match (self.cause, action) {
             _ if action == self.remedy() => 1.0,
-            (Cause::Wounds, ActionKind::SeekFood) => 1.0 - needs.glucose,
-            (Cause::Wounds, ActionKind::SeekWater) => 1.0 - needs.hydration,
+            (Cause::Wounds | Cause::Infection, ActionKind::SeekFood) => 1.0 - needs.glucose,
+            (Cause::Wounds | Cause::Infection, ActionKind::SeekWater) => 1.0 - needs.hydration,
             _ => return score * (1.0 - self.nearness),
         };
         score + self.nearness * helps.clamp(0.0, 1.0)
@@ -123,6 +125,8 @@ impl Dying {
             (Cause::Heat, true) => "the heat is killing me",
             (Cause::Wounds, false) => "I'm badly hurt and it isn't stopping",
             (Cause::Wounds, true) => "I'm dying of these wounds",
+            (Cause::Infection, false) => "I'm hot and shivery and my skin is on fire",
+            (Cause::Infection, true) => "this infection is killing me",
         }
     }
 }
@@ -161,7 +165,7 @@ mod tests {
     #[test]
     fn each_way_of_dying_is_felt_more_the_nearer_it_is_and_is_total_at_death() {
         type Set = fn(&mut BodySnapshot, &mut NeedsSnapshot, f64);
-        let ways: [(Cause, ActionKind, Set); 5] = [
+        let ways: [(Cause, ActionKind, Set); 6] = [
             (Cause::Starvation, ActionKind::SeekFood, |_, n, x| {
                 n.energy_reserve = 1.0 - x
             }),
@@ -175,6 +179,9 @@ mod tests {
                 b.body_temperature_c = 37.0 + x * (LETHAL_HYPERTHERMIA_C - 37.0)
             }),
             (Cause::Wounds, ActionKind::Rest, |b, _, x| b.injury = x),
+            (Cause::Infection, ActionKind::Rest, |b, _, x| {
+                b.infection = x
+            }),
         ];
         for (cause, remedy, set) in ways {
             let mut last = 0.0;

@@ -33,6 +33,7 @@ pub mod housing;
 pub mod human_store;
 pub mod humans;
 pub mod hydrology;
+pub mod illness;
 pub mod industry;
 pub mod interventions;
 pub mod inventory;

@@ -455,6 +455,13 @@ impl TimedActionState {
             .any(|a| matches!(a.kind, ActiveTimedActionKind::SeeDoctor))
     }
 
+    /// Whether `id` is with the doctor.
+    pub fn is_seeing_doctor(&self, id: &str) -> bool {
+        self.active
+            .get(id)
+            .is_some_and(|a| matches!(a.kind, ActiveTimedActionKind::SeeDoctor))
+    }
+
     /// Whether `id` is out fetching a bottle of gas.
     pub fn fetching_gas(&self, id: &str) -> bool {
         self.active

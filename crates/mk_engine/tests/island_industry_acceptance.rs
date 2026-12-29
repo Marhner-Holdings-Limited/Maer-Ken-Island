@@ -195,6 +195,11 @@ fn slow_a_year_of_industry_and_money_closes_every_ledger_and_resumes_exactly() {
     }
     eprintln!("hurt at work: {:?}", life.accidents);
     eprintln!(
+        "ill: {:?}, {} capsules left",
+        life.illness,
+        life.clinic_capsules()
+    );
+    eprintln!(
         "a year: {} carbon and {} water audits, {:.0} m3 refined, {} fields, digest {}",
         life.audits_closed,
         life.water_audits_closed,

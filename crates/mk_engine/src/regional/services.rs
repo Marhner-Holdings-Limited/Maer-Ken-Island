@@ -86,65 +86,82 @@ impl IslandLife {
 
     /// Whether the town's doctor is at work this minute.
     pub(super) fn doctor_is_in(&self) -> bool {
-        // The practice's doctor is hired first (`town::general_practice`).
-        self.money
-            .as_ref()
-            .and_then(|m| m.enterprise(town::HEALTH))
-            .and_then(|e| e.staff.iter().find(|s| !s.admin))
-            .is_some_and(|doctor| {
-                self.is_free_in_town(&doctor.person)
-                    && self
-                        .humans
-                        .registry
-                        .get_human(&doctor.person)
-                        .is_some_and(|h| is_working(h.economy_action.kind))
-            })
-    }
-
-    /// Whether `id` is alive, awake, on the town's cell and not already busy.
-    pub(super) fn is_free_in_town(&self, id: &str) -> bool {
-        self.town_cell.is_some_and(|cell| {
-            !self.is_on_an_errand(id)
-                && self.humans.registry.get_human(id).is_some_and(|h| {
-                    matches!(h.profile.status, HumanStatus::Alive)
-                        && !h.circadian.asleep
-                        && (h.position.row, h.position.col) == (cell.0 as i32, cell.1 as i32)
-                })
+        self.town_doctor().is_some_and(|doctor| {
+            self.is_free_in_town(&doctor)
+                && self
+                    .humans
+                    .registry
+                    .get_human(&doctor)
+                    .is_some_and(|h| is_working(h.economy_action.kind))
         })
     }
 
-    /// Whether `id` could see the doctor now: grown, in the town, from a
-    /// household that needs to, able to pay, and the doctor is somebody else
-    /// and at work.
+    /// Whether `id` is alive, awake and on the town's cell.
+    pub(super) fn is_in_town(&self, id: &str) -> bool {
+        self.town_cell.is_some_and(|cell| {
+            self.humans.registry.get_human(id).is_some_and(|h| {
+                matches!(h.profile.status, HumanStatus::Alive)
+                    && !h.circadian.asleep
+                    && (h.position.row, h.position.col) == (cell.0 as i32, cell.1 as i32)
+            })
+        })
+    }
+
+    /// Whether `id` is in the town and not already busy.
+    pub(super) fn is_free_in_town(&self, id: &str) -> bool {
+        self.is_in_town(id) && !self.is_on_an_errand(id)
+    }
+
+    /// `id` and whoever shares their home in the town.
+    fn at_home_with(&self, id: &str) -> Vec<String> {
+        self.town_household(id)
+            .and_then(|household| self.town_households().remove(&household))
+            .unwrap_or_else(|| vec![id.to_string()])
+    }
+
+    /// Who the doctor should look at when `id` comes: themselves if they are
+    /// ill, or whoever is at home.
+    fn patient_of(&self, id: &str) -> Option<String> {
+        if self.needs_the_doctor(id) {
+            return Some(id.to_string());
+        }
+        self.at_home_with(id)
+            .into_iter()
+            .find(|member| self.needs_the_doctor(member))
+    }
+
+    /// Whether `id` has a consultation's fee beyond a month's food at home.
+    pub(super) fn can_pay_the_doctor(&self, id: &str) -> Result<bool, IslandLifeError> {
+        let Some(money) = self.money.as_ref() else {
+            return Ok(false);
+        };
+        let food = self.month_of_food_cents(&self.at_home_with(id), money.month_s)?;
+        let held = money.ledger.balance(&Holder::Person(id.to_string()));
+        Ok(held - food >= self.service_models()?.consultation_cents)
+    }
+
+    /// Whether `id` could see the doctor now: grown, in the town, ill or from
+    /// a household that needs to, able to pay, and the doctor is somebody
+    /// else and at work.
     pub(super) fn can_see_doctor(&self, id: &str) -> Result<bool, IslandLifeError> {
         let household = self.town_household(id);
-        let needed = self.housing.as_ref().is_some_and(|h| {
-            h.homes
-                .iter()
-                .any(|home| Some(&home.household) == household.as_ref() && home.care_due >= 1.0)
-        });
+        let needed = self.patient_of(id).is_some()
+            || self.housing.as_ref().is_some_and(|h| {
+                h.homes
+                    .iter()
+                    .any(|home| Some(&home.household) == household.as_ref() && home.care_due >= 1.0)
+            });
         let grown = self
             .humans
             .registry
             .get_human(id)
             .is_some_and(|h| h.development.age_years >= MINIMUM_ADULT_CONSENT_AGE_YEARS);
-        if !needed || !grown || !self.is_free_in_town(id) || !self.doctor_is_in() {
-            return Ok(false);
-        }
-        let Some(money) = self.money.as_ref() else {
-            return Ok(false);
-        };
-        let is_doctor = money
-            .enterprise(town::HEALTH)
-            .and_then(|e| e.staff.iter().find(|s| !s.admin))
-            .is_some_and(|doctor| doctor.person == id);
-        let members: Vec<String> = self
-            .town_households()
-            .remove(&household.unwrap_or_default())
-            .unwrap_or_default();
-        let food = self.month_of_food_cents(&members, money.month_s)?;
-        let held = money.ledger.balance(&Holder::Person(id.to_string()));
-        Ok(!is_doctor && held - food >= self.service_models()?.consultation_cents)
+        Ok(needed
+            && grown
+            && self.is_free_in_town(id)
+            && self.doctor_is_in()
+            && self.town_doctor().as_deref() != Some(id)
+            && self.can_pay_the_doctor(id)?)
     }
 
     /// An hour of the town's need for a doctor, and whoever goes to see one.
@@ -160,21 +177,28 @@ impl IslandLife {
                 home.care_due += per_s * dt_s * members as f64;
             }
         }
-        for members in households.values() {
-            for id in members {
-                let willing = matches!(self.cognition_provider(id), CognitionProvider::Native)
-                    && self
+        // The town's people, and anybody ill who has walked in.
+        let mut callers: Vec<String> = households.values().flatten().cloned().collect();
+        for id in self.illness.infections.keys() {
+            if !callers.contains(id) {
+                callers.push(id.clone());
+            }
+        }
+        for id in &callers {
+            // Illness is a reason to get up.
+            let willing = matches!(self.cognition_provider(id), CognitionProvider::Native)
+                && (self.patient_of(id).is_some()
+                    || self
                         .humans
                         .registry
                         .get_human(id)
-                        .is_some_and(|h| !answers_the_body(h.economy_action.kind));
-                if willing && !self.actions.visit_in_hand() && self.can_see_doctor(id)? {
-                    self.submit_native_timed_action(super::actions::NativeTimedActionCommand {
-                        inhabitant_id: id.clone(),
-                        request: super::actions::TimedActionRequest::SeeDoctor,
-                    })
-                    .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
-                }
+                        .is_some_and(|h| !answers_the_body(h.economy_action.kind)));
+            if willing && !self.actions.visit_in_hand() && self.can_see_doctor(id)? {
+                self.submit_native_timed_action(super::actions::NativeTimedActionCommand {
+                    inhabitant_id: id.clone(),
+                    request: super::actions::TimedActionRequest::SeeDoctor,
+                })
+                .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
             }
         }
         Ok(())
@@ -185,6 +209,9 @@ impl IslandLife {
         let fee = self.service_models()?.consultation_cents;
         let household = self.town_household(id);
         let now_s = self.sim_time_s;
+        if let Some(patient) = self.patient_of(id) {
+            self.doctor_sees(&patient);
+        }
         let (Some(housing), Some(money)) = (self.housing.as_mut(), self.money.as_mut()) else {
             return Ok(0);
         };

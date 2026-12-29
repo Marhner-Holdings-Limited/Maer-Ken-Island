@@ -66,6 +66,14 @@ pub struct BodySnapshot {
     /// injuries persisted.
     #[serde(default)]
     pub injury: f64,
+    /// How ill an infection makes them, `0..=1` (1 is death). Whoever runs
+    /// the infection sets it; nothing here does.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub infection: f64,
+}
+
+fn is_zero(x: &f64) -> bool {
+    *x == 0.0
 }
 
 /// Healing rate of a fully nourished, hydrated body, per year of exponential
@@ -177,6 +185,7 @@ impl BodySnapshot {
             eye_color: non_empty_or(&appearance.eye_color, "brown"),
             skin_tone: default_skin_tone(),
             injury: 0.0,
+            infection: 0.0,
         }
     }
 
@@ -297,6 +306,7 @@ impl BodySnapshot {
             eye_color: "brown".to_string(),
             skin_tone: default_skin_tone(),
             injury: 0.0,
+            infection: 0.0,
         }
     }
 }

@@ -523,3 +523,14 @@ Human behaviour and biology.
 3. `mk_engine::humans::feelings` — new `HAD_AN_ACCIDENT`.
 
 The accidents themselves are the island's (`regional::accidents`); the planetary world has none.
+
+## Being ill (2026-12-29)
+
+Human behaviour and biology.
+
+1. `mk_engine::humans::body` — new `infection`, how ill an infection makes someone, absent from older saves. Whoever runs the infection sets it; it is always zero in the planetary world.
+2. `mk_engine::humans::dying` — new `Cause::Infection`, felt, rested and fed like a wound.
+3. `mk_engine::humans::sensory` — an infection hurts as much as it is bad.
+4. `mk_engine::humans::feelings` — new `FELL_ILL`.
+
+The island also sets `immune.inflammation`, which nothing used to, so the ill run a fever.

@@ -13,8 +13,20 @@
 - Fault found on the way: anyone badly hurt, by a blow too, lay still and
   stopped eating, and without food a body does not heal. The hurt now eat and
   drink (`dying::Dying::weigh`).
-- D51 says what is left out: accidents at home, infected wounds, illness
-  that spreads, and treatment that makes any difference.
+- D51 says what is left out: accidents at home and infected wounds.
+
+## People fall ill, and the doctor can help — 2026-12-29
+
+- `regional/illness.rs`: skin infections at a cited rate, with pain and fever
+  over five-day courses. Untreated, a tenth of the ill die
+  (`fixtures/reference/humans/illness.json`).
+- The doctor cures nearly all of them while the clinic's 40 capsules last.
+  That is two courses, and nothing on the island makes more (D84).
+- Somebody ill gets up for the doctor, and an adult goes for a child. Someone
+  outside the town walks in. Founders could not see their own clinic's doctor
+  before; now they can. The fee is the same for everybody, and whoever cannot
+  pay it is not seen.
+- There are no colds on purpose: nobody arrives to bring one.
 
 ## Boats drift and people swim — 2026-12-29
 

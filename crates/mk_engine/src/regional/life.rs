@@ -44,6 +44,7 @@ use super::humans::{
     RegionalHumanContext, RegionalHumanError,
 };
 use super::hydrology::discharge_m3_s;
+use super::illness::{Illness, IllnessModel};
 use super::industry::chain::{ChainModels, IndustryChain};
 use super::industry::refinery::Product;
 use super::labour::{LabourBody, LabourError, LabourTable, LabourTool};
@@ -398,6 +399,8 @@ pub struct IslandLifeSnapshot {
     /// Everybody hurt at work so far.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub accidents: Vec<Accident>,
+    #[serde(default, skip_serializing_if = "Illness::is_none")]
+    pub illness: Illness,
     #[serde(default)]
     pub split_wood_kg: f64,
     #[serde(default)]
@@ -543,6 +546,9 @@ pub struct IslandLife {
     /// Everybody hurt at work so far.
     pub accidents: Vec<Accident>,
     pub(super) accident_model: AccidentModel,
+    /// Who is ill, and what medicine is gone.
+    pub illness: Illness,
+    pub illness_model: IllnessModel,
     /// Who worked at what for how long (s) this step, until
     /// `accidents_step` reads it.
     pub(super) work_done: Vec<(String, Trade, f64)>,
@@ -980,6 +986,7 @@ impl IslandLife {
             resources: None,
             mining: BTreeMap::new(),
             accidents: Vec::new(),
+            illness: Illness::default(),
             firewood_shed: None,
             split_wood_kg: 0.0,
             hauling: BTreeMap::new(),
@@ -988,6 +995,7 @@ impl IslandLife {
             physiques: super::physique::Physiques::default(),
             physique_models: super::physique::PhysiqueModels::load_default()
                 .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
+            illness_model: Self::illness_model_from(labour.library())?,
             accident_model: AccidentModel::from_reference(labour.library())
                 .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
             work_done: Vec::new(),
@@ -1138,6 +1146,7 @@ impl IslandLife {
             resources: self.resources.clone(),
             mining: self.mining.clone(),
             accidents: self.accidents.clone(),
+            illness: self.illness.clone(),
             firewood_shed: self.firewood_shed,
             split_wood_kg: self.split_wood_kg,
             hauling: self.hauling.clone(),
@@ -1349,6 +1358,7 @@ impl IslandLife {
             resources: snapshot.resources,
             mining: snapshot.mining,
             accidents: snapshot.accidents,
+            illness: snapshot.illness,
             firewood_shed: snapshot.firewood_shed,
             split_wood_kg: snapshot.split_wood_kg,
             hauling: snapshot.hauling,
@@ -1357,6 +1367,7 @@ impl IslandLife {
             physiques: snapshot.physiques,
             physique_models: super::physique::PhysiqueModels::load_default()
                 .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
+            illness_model: Self::illness_model_from(labour.library())?,
             accident_model: AccidentModel::from_reference(labour.library())
                 .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
             work_done: Vec::new(),
@@ -1844,6 +1855,7 @@ impl IslandLife {
         }
         self.town_power_step(dt_physical as f64)?;
         self.home_gas_step(dt_physical as f64)?;
+        self.illness_step(dt_physical as f64)?;
         self.town_care_step(dt_physical as f64)?;
         self.home_buying_step()?;
         // Everybody burns food and loses water, wherever they live.
@@ -3651,6 +3663,26 @@ impl IslandLife {
         let scarcity = self.forage_scarcity(cell);
         if let Some(trip) = self.forage_trip(id, stands, cell, owed_kgc, scarcity)? {
             self.foraging.insert(id.to_string(), trip);
+        }
+        Ok(())
+    }
+
+    /// Set `id` walking from `stands` to `cell`, to stay there.
+    pub(super) fn walk_to(
+        &mut self,
+        id: &str,
+        stands: (usize, usize),
+        cell: (usize, usize),
+    ) -> Result<(), IslandLifeError> {
+        if let Some(trip) = self.forage_trip(id, stands, cell, 0.0, 0.0)? {
+            self.foraging.insert(
+                id.to_string(),
+                ForageTrip {
+                    from_home: false,
+                    back_s: 0.0,
+                    ..trip
+                },
+            );
         }
         Ok(())
     }

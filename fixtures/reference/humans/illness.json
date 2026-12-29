@@ -1,0 +1,111 @@
+{
+  "id": "illness",
+  "domain": "humans",
+  "title": "Skin infection: how often, how it ends, and the medicine a practice holds",
+  "retrieved": "2026-12-29",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "simonsen2006",
+      "citation": "Ellis Simonsen SM et al. (2006). Cellulitis incidence in a defined population. Epidemiology and Infection 134(2):293-299. doi:10.1017/S095026880500484X (abstract)",
+      "licence": "cited facts"
+    },
+    {
+      "key": "spellberg2009",
+      "citation": "Spellberg B et al. (2009). Antimicrobial agents for complicated skin and skin-structure infections: justification of noninferiority margins in the absence of placebo-controlled trials. Clinical Infectious Diseases 49(3):383-391. doi:10.1086/600296 (abstract)",
+      "licence": "cited facts"
+    },
+    {
+      "key": "bpac2024",
+      "citation": "bpac nz. Antibiotics: choices for common infections, cellulitis (adults: 500 mg to 1 g of flucloxacillin, three to four times daily, for five days); https://bpac.org.nz/antibiotics",
+      "licence": "cited facts"
+    },
+    {
+      "key": "pharmac2027",
+      "citation": "Pharmac, New Zealand Pharmaceutical Schedule, January 2027, volume 34, p. 99, flucloxacillin; https://schedule.pharmac.govt.nz",
+      "licence": "cited facts"
+    }
+  ],
+  "items": [
+    {
+      "key": "cellulitis_per_1000_person_years",
+      "description": "New cases of cellulitis a year per 1,000 people, all ages",
+      "unit": "cases per 1,000 person-years",
+      "source": "simonsen2006",
+      "confidence": "high",
+      "value": {
+        "point": 24.6
+      }
+    },
+    {
+      "key": "cellulitis_cured",
+      "description": "Share of cellulitis and erysipelas cured, in papers of 1900-1950",
+      "unit": "fraction",
+      "source": "spellberg2009",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "treatment",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "none",
+              "values": [
+                0.66
+              ]
+            },
+            {
+              "label": "penicillin",
+              "values": [
+                0.98
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "cellulitis_mortality_averted",
+      "description": "How much penicillin lowered the share who died of cellulitis or erysipelas",
+      "unit": "fraction",
+      "source": "spellberg2009",
+      "confidence": "medium",
+      "value": {
+        "point": 0.1
+      },
+      "note": "Taken as the share who die untreated, with none dying of it treated."
+    },
+    {
+      "key": "flucloxacillin_course_days",
+      "description": "Length of a course of flucloxacillin for mild to moderate cellulitis",
+      "unit": "days",
+      "source": "bpac2024",
+      "confidence": "high",
+      "value": {
+        "point": 5
+      }
+    },
+    {
+      "key": "flucloxacillin_course_capsules",
+      "description": "500 mg capsules in that course, one four times a day",
+      "unit": "capsules",
+      "source": "bpac2024",
+      "confidence": "high",
+      "value": {
+        "point": 20
+      }
+    },
+    {
+      "key": "flucloxacillin_practice_supply",
+      "description": "Most 500 mg capsules of flucloxacillin a practitioner may order for the practice on one supply order",
+      "unit": "capsules",
+      "source": "pharmac2027",
+      "confidence": "high",
+      "value": {
+        "point": 40
+      }
+    }
+  ]
+}
