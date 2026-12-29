@@ -2,6 +2,7 @@
 //! the `mk_island` domain contract (dependency direction `mk_engine →
 //! mk_island → mk_core`).
 
+pub mod accidents;
 pub mod actions;
 pub mod agent_construction;
 pub mod at_sea;

@@ -1981,7 +1981,7 @@ impl IslandLife {
                 continue;
             }
             let body = LabourBody::from_human(human);
-            let (met, carried_kg, done) = {
+            let (met, carried_kg, done, trade) = {
                 let action = self.actions.active.get_mut(&id).expect("listed");
                 action.worked_s += dt_s;
                 // A boat gets there when wind and water let it.
@@ -2001,8 +2001,12 @@ impl IslandLife {
                     action.met,
                     action.carried_kg,
                     there.unwrap_or(action.worked_s + 1e-9 >= action.duration_s),
+                    super::accidents::Trade::of_action(&action.kind),
                 )
             };
+            if let Some(trade) = trade {
+                self.at_work(&id, trade, dt_s);
+            }
             let extra = self
                 .labour
                 .energy_kcal(&body, met, dt_s)

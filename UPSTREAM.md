@@ -513,3 +513,13 @@ Human behaviour.
 1. `mk_engine::humans::bonds` — new module: how close two people are after the hours they have spent talking (`fixtures/reference/humans/relationships.json`).
 2. `mk_engine::humans::HumanBeing` — new `time_together`, absent from older saves. It grows only where the owner of the system calls `HumanSystem::spend_time_together`, as the island does; in the planetary world everybody stays a stranger.
 3. `mk_engine::humans` — `step_toward_nearest` is now `step_toward_company` and goes to the closest friend in sight first; `step_dialogue` ranks neighbours with a draw that favours friends, and always considers friends within reach; `propagate_grief` includes close friends. With nobody close, people still go to the nearest person.
+
+## Accidents, and lying up hurt (2026-12-29)
+
+Human behaviour and biology.
+
+1. `mk_engine::humans::body` — new `injure`, which adds injury directly; `wound` now goes through it and does what it did.
+2. `mk_engine::humans::dying` — `Dying::weigh` takes the person's needs. Someone badly hurt used to want only rest, so they lay still with their fuel at its floor, and since a body heals only as fast as it is fed they hardly healed. Food and drink now count too, by how much they lack them.
+3. `mk_engine::humans::feelings` — new `HAD_AN_ACCIDENT`.
+
+The accidents themselves are the island's (`regional::accidents`); the planetary world has none.

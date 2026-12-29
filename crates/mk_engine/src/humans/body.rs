@@ -75,7 +75,12 @@ pub const INJURY_HEALING_PER_YEAR: f64 = 25.0;
 impl BodySnapshot {
     /// Add tissue damage from harm of `severity` (`0..=1`).
     pub fn wound(&mut self, severity: f64) {
-        self.injury = (self.injury + severity.clamp(0.0, 1.0) * 0.4).clamp(0.0, 1.0);
+        self.injure(severity.clamp(0.0, 1.0) * 0.4);
+    }
+
+    /// Add `injury` of tissue damage on the scale of [`Self::injury`].
+    pub fn injure(&mut self, injury: f64) {
+        self.injury = (self.injury + injury.max(0.0)).clamp(0.0, 1.0);
         self.vital_energy = self.vital_energy.min(1.0 - self.injury);
     }
 

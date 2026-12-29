@@ -17,7 +17,7 @@ use crate::agents::ActionKind;
 
 /// Share of the way from well to dead at which a person feels in danger.
 /// A choice, not a measurement.
-const FELT_FROM: f64 = 1.0 / 3.0;
+pub const FELT_FROM: f64 = 1.0 / 3.0;
 /// Core temperature below which a person is hypothermic, by definition (°C).
 const HYPOTHERMIA_C: f64 = 35.0;
 /// Core temperature above which overheating is heat stroke (°C).
@@ -95,12 +95,18 @@ impl Dying {
 
     /// How much a want counts beside staying alive: whatever might save them
     /// gains as death nears, and everything else fades.
-    pub fn weigh(self, action: ActionKind, score: f64) -> f64 {
-        if action == self.remedy() {
-            score + self.nearness
-        } else {
-            score * (1.0 - self.nearness)
-        }
+    ///
+    /// A wound mends with rest, but only as fast as the body is fed and
+    /// watered (`BodySnapshot::step`), so the hurt want food and drink too,
+    /// by how much they lack.
+    pub fn weigh(self, action: ActionKind, score: f64, needs: &NeedsSnapshot) -> f64 {
+        let helps = match (self.cause, action) {
+            _ if action == self.remedy() => 1.0,
+            (Cause::Wounds, ActionKind::SeekFood) => 1.0 - needs.glucose,
+            (Cause::Wounds, ActionKind::SeekWater) => 1.0 - needs.hydration,
+            _ => return score * (1.0 - self.nearness),
+        };
+        score + self.nearness * helps.clamp(0.0, 1.0)
     }
 
     /// How it feels, in their own words.
@@ -183,6 +189,26 @@ mod tests {
             }
             assert!((last - 1.0).abs() < 1e-9, "{cause:?} at death: {last}");
         }
+    }
+
+    #[test]
+    fn the_hurt_still_want_food_and_drink_as_much_as_they_lack_them() {
+        let (mut body, mut needs) = well();
+        body.injury = 0.6;
+        needs.glucose = 0.2;
+        needs.hydration = 1.0;
+        let hurt = sense(&body, &needs).unwrap();
+        let score = |action| hurt.weigh(action, 0.5, &needs);
+        assert!((score(ActionKind::SeekFood) - 0.5 - 0.8 * hurt.nearness).abs() < 1e-12);
+        assert_eq!(score(ActionKind::SeekWater), 0.5);
+        assert_eq!(score(ActionKind::Rest), 0.5 + hurt.nearness);
+        assert!(score(ActionKind::Work) < 0.5);
+        // Nobody freezing stops for a meal.
+        let cold = Dying {
+            cause: Cause::Cold,
+            ..hurt
+        };
+        assert!(cold.weigh(ActionKind::SeekFood, 0.5, &needs) < 0.5);
     }
 
     #[test]

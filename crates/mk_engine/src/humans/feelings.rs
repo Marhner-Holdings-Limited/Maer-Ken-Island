@@ -35,6 +35,13 @@ pub const ATTACKED: Stirs = &[
     (Feeling::Sadness, 0.3),
     (Feeling::Disgust, 0.2),
 ];
+/// Their work hurt them.
+pub const HAD_AN_ACCIDENT: Stirs = &[
+    (Feeling::Fear, 0.5),
+    (Feeling::Surprise, 0.6),
+    (Feeling::Disappointment, 0.4),
+    (Feeling::Sadness, 0.2),
+];
 /// They hit someone. Those without remorse feel little of the first two.
 pub const HURT_SOMEONE: Stirs = &[
     (Feeling::Guilt, 0.5),
