@@ -557,3 +557,10 @@ Human behaviour and biology.
 ## The fever of chickenpox (2026-12-29)
 
 1. `mk_engine::humans::body` — new `inflammation_for`, the inflammation whose fever brings the body to a given temperature. It changes nothing by itself; `regional::chickenpox` uses it.
+
+## Who is near enough (2026-12-29)
+
+Human behaviour.
+
+1. `mk_engine::humans` — new `Whereabouts` and `HumanBeing::whereabouts`: people are together in the same cell, or both at home in one house (`house_ground`, set by the island each step and never saved). Talking, giving, making love, hitting, seeing somebody hit, and finding company all use it. They used to reach the next cell, and the founders talked at any distance.
+2. `mk_engine::humans` — somebody looking for company who is already with somebody no longer wanders off to the next cell.

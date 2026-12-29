@@ -103,4 +103,46 @@ mod tests {
         life.see_from("Gem-D", at);
         assert_eq!(life.known_places.0["Gem-D"].food.len(), by_day.food.len());
     }
+
+    #[test]
+    fn no_voice_carries_from_one_cell_to_the_next() {
+        let library = ReferenceLibrary::load(&repo("fixtures/reference")).unwrap();
+        let heard = library
+            .item(ReferenceDomain::Humans, "words_understood_at_a_distance")
+            .and_then(|i| i.table())
+            .unwrap();
+        let share = |metres: &str| heard.get(metres, "percent_understood").unwrap();
+        assert!(share("30") > share("60") && share("60") > share("90"));
+
+        let mut scenario =
+            IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
+        scenario.estate_patch.tree_cap = 200;
+        let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
+        let mut life = IslandLife::bootstrap(scenario, canon).unwrap();
+        assert!(life.domain.cell_size_m(DomainLevel::Medium) > 20.0 * 90.0);
+
+        // The founders are together in any room of the house, wherever the
+        // corner of the four cells falls, and apart once one has gone out.
+        life.tell_the_household_where_home_is();
+        let (row, col) = life.placed.location;
+        let at = |life: &mut IslandLife, id: &str, cell: (usize, usize)| {
+            let human = life.humans.registry.get_human_mut(id).unwrap();
+            human.set_runtime_position(crate::humans::GridPosition::new(
+                cell.0 as i32,
+                cell.1 as i32,
+            ));
+            human.whereabouts()
+        };
+        let d = at(&mut life, "Gem-D", (row, col));
+        let k = at(&mut life, "Gem-K", (row + 1, col + 1));
+        assert!(d.with(k));
+        let out = at(&mut life, "Gem-K", (row + 2, col));
+        assert!(!d.with(out));
+
+        // Somebody from the town on their land is not in their house.
+        life.townsfolk.insert("Gem-K".to_string());
+        life.tell_the_household_where_home_is();
+        let visiting = at(&mut life, "Gem-K", (row + 1, col + 1));
+        assert!(!d.with(visiting));
+    }
 }
