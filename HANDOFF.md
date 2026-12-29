@@ -44,7 +44,7 @@
   `slow_a_year_…` now fails if anybody dies.
 - The state digest now covers accidents, illness and milk.
 - `WEEK_DIGEST` moved to
-  `f2c513b30e1a311c8d155728dd552ee34a69ce242588da474b4e2e867a324d10`:
+  `c02bdd4672a4f4ad82f644b16aa2c01258b88a66ade328ea21db40ac6c336e8d`:
   parents in the town see to their children, which reaches the founders through
   the food they share. Every other check of the week passed first.
 
@@ -834,7 +834,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`f2c513b30e1a311c8d155728dd552ee34a69ce242588da474b4e2e867a324d10`) pins one simulated week. Any change to what the founders or their world do
+  (`c02bdd4672a4f4ad82f644b16aa2c01258b88a66ade328ea21db40ac6c336e8d`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move
