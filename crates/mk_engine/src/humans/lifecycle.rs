@@ -344,13 +344,17 @@ pub fn step_lifecycle(
     // meals and drinks inside it.
     let dt_hours = dt_years.max(0.0) / super::rates::HOUR_YEARS;
     // Small children are fed by whoever looks after them.
-    let meals = if observation.meals_are_counted && human.development.age_years >= FED_BY_HAND_YEARS
-    {
+    let counted = observation.meals_are_counted && human.development.age_years >= FED_BY_HAND_YEARS;
+    let meals = if counted {
         super::needs::Meals::NotEating
     } else {
         meals_for(human.economy_action.kind, dt_hours)
     };
-    let drinks = drinks_for(human.economy_action.kind, dt_hours);
+    // Where every drink is water really drawn, the body gets that and no more.
+    let drinks = match drinks_for(human.economy_action.kind, dt_hours) {
+        super::needs::Drinks::Drinking if counted => super::needs::Drinks::NotDrinking,
+        drinks => drinks,
+    };
     let effort = match human.economy_action.kind {
         super::ActionKind::SeekFood | super::ActionKind::Gather => super::needs::EffortFocus {
             food: 1.5,
@@ -491,6 +495,7 @@ pub fn step_lifecycle(
     let nearness = human.dying().map_or(0.0, |d| d.nearness);
     human.emotion.fear_for_their_life(nearness, dt_years);
     human.emotion.let_feelings_fade(dt_years);
+    human.forgive_with_time(dt_years);
     human.advanced_memory = human.advanced_memory.step(
         &human.memory,
         &human.attention,
@@ -519,12 +524,7 @@ pub fn step_lifecycle(
         dt_years,
     );
     human.neurochemistry.apply_circadian(&human.circadian);
-    human.comprehensive_emotion = human.comprehensive_emotion.step(
-        &human.emotion.current,
-        &human.neurochemistry,
-        &human.reproduction,
-        dt_years,
-    );
+    human.feel_deeply(dt_years);
     human.core_systems = human.core_systems.step(
         human.profile.human_id,
         tick,
@@ -576,16 +576,7 @@ pub fn step_lifecycle(
         &human.neurochemistry,
     );
 
-    // Reverence Veto: creator-designated founder entities cannot be killed
-    // by ordinary lifecycle mechanics either — see `crate::governance`. This
-    // module previously bypassed the veto entirely because it never called
-    // it; the veto's only prior caller, `HumanRegistry::remove_human`, has
-    // no callers anywhere in the engine, so natural death was the actual
-    // (unguarded) removal path for a protected entity.
-    if crate::governance::check(human.agent_id()).is_err() {
-        return;
-    }
-
+    // Everybody can die, the founders included (owner, 2026-12-28).
     let age = human.age();
     let age_years = human.development.age_years;
     let reason = if age_years > MAX_HUMAN_AGE_YEARS {
@@ -920,6 +911,11 @@ pub fn conceive_embryo(
                 RngKey::new(SubsystemId::Humans, pair_chunk, TRAIT_MUTATION_EPOCH, tick);
             let mut mutation_rng = rng_registry.stream(mutation_rng_key);
             inherit_parent_traits(&mut child, parent_a, parent_b, &mut mutation_rng);
+            child.dark_triad = super::dark_triad::DarkTriadSnapshot::inherited(
+                &child_id,
+                sex,
+                [parent_a, parent_b].map(|p| (&p.dark_triad, *p.biological_sex())),
+            );
 
             // Write real lineage history into the child's own canonical
             // schema (previously always empty regardless of how many
@@ -1658,16 +1654,10 @@ mod tests {
     }
 
     #[test]
-    fn step_lifecycle_reverence_veto_prevents_natural_death_of_protected_entities() {
-        // Regression test for the hostile-blind-spot-auditor finding
-        // (2026-09-03): natural death (old age, starvation) previously
-        // bypassed `crate::governance` entirely, so a protected
-        // creator-designated entity could die from ordinary lifecycle
-        // mechanics even though `remove_human` refuses to remove them.
-        for name in ["Gem-D", "gem-d", "Gem-K"] {
+    fn the_founders_die_of_old_age_and_hunger_like_anyone_else() {
+        for name in ["Gem-D", "Gem-K"] {
             let mut human = HumanBeing::new(name.to_string(), BiologicalSex::Female);
 
-            // Past the max age cap — would normally kill from old age.
             step_lifecycle(
                 &mut human,
                 MAX_HUMAN_AGE_YEARS,
@@ -1677,16 +1667,22 @@ mod tests {
                 (0, 0),
             );
             assert!(
-                matches!(human.profile.status, HumanStatus::Alive),
-                "{name} must not die of old age under the Reverence Veto"
+                matches!(human.profile.status, HumanStatus::Dead),
+                "{name} died of old age"
             );
 
-            // Lethal starvation — would normally kill from unmet needs.
-            human.needs.glucose = 0.0;
-            step_lifecycle(&mut human, 0.0, 43, &benign_observation(), &rng(), (0, 0));
-            assert!(
-                matches!(human.profile.status, HumanStatus::Alive),
-                "{name} must not die of starvation under the Reverence Veto"
+            let mut human = HumanBeing::new(name.to_string(), BiologicalSex::Female);
+            let nothing_to_eat = super::super::AgentWorldObservation {
+                caloric_access: 0.0,
+                ..benign_observation()
+            };
+            for tick in 0..2000 {
+                step_lifecycle(&mut human, 0.05, tick, &nothing_to_eat, &rng(), (0, 0));
+            }
+            assert_eq!(
+                human.death_reason.as_deref(),
+                Some("starvation"),
+                "{name} died of hunger"
             );
         }
     }

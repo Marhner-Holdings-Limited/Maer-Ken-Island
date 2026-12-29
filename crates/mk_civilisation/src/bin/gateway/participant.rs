@@ -104,6 +104,10 @@ fn translate(
                     "build_vessel" => "BuildVessel",
                     "travel_sea" => "TravelSea",
                     "fish" => "Fish",
+                    "drop_anchor" => "DropAnchor",
+                    "raise_anchor" => "RaiseAnchor",
+                    "swim" => "Swim",
+                    "swim_to_vessel" => "SwimToVessel",
                     "harvest_forest" => "HarvestForest",
                     "mine_placer" => "MinePlacer",
                     "process_charcoal" => "ProcessCharcoal",
@@ -112,6 +116,10 @@ fn translate(
                     "consume_water" => "ConsumeWater",
                     "work_enterprise_shift" => "WorkEnterpriseShift",
                     "process_payroll" => "ProcessPayroll",
+                    "evict_tenant" => "EvictTenant",
+                    "see_doctor" => "SeeDoctor",
+                    "buy_gas" => "BuyGas",
+                    "buy_home" => "BuyHome",
                     _ => return None,
                 }
             };
@@ -126,6 +134,11 @@ fn translate(
             if matches!(kind, Kind::Society) {
                 command["action"] = json!({(variant):fields});
                 return Some(("society", command));
+            }
+            // An action without details is written as nothing, not as an empty
+            // record.
+            if matches!(variant, "SeeDoctor" | "BuyGas" | "BuyHome") {
+                fields = Value::Null;
             }
             command["request"] = json!({(variant):fields});
             Some(("timed-actions", command))

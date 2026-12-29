@@ -520,17 +520,27 @@ async fn the_world_has_its_own_roster_and_its_own_person_pages() {
     // stored roster has no way to know.
     assert_eq!(person["summary"]["agent_id"], id.as_str());
     let sections = person["sections"].as_array().expect("sections");
-    assert_eq!(
-        sections.len(),
-        13,
-        "the thirteen per-person sections are not there"
-    );
-    // What they are doing and thinking, and their family: the two the
-    // person inspector added (Phase 5 Task 4).
     let ids: Vec<&str> = sections.iter().filter_map(|s| s["id"].as_str()).collect();
-    assert!(
-        ids.contains(&"choosing") && ids.contains(&"family") && ids.contains(&"physique"),
-        "{ids:?}"
+    assert_eq!(
+        ids,
+        [
+            "identity",
+            "body",
+            "vitals",
+            "needs",
+            "temperament",
+            "feeling",
+            "beneath",
+            "grudges",
+            "dark",
+            "mind",
+            "choosing",
+            "social",
+            "development",
+            "record",
+            "family",
+            "physique",
+        ]
     );
     assert!(person["where"]["space"].is_string(), "{person}");
     assert!(person["where"]["body_carbon_kg"].is_number(), "{person}");
@@ -1636,6 +1646,11 @@ async fn properties_economy_and_timeline_serve_what_the_island_really_holds() {
             businesses.iter().all(|e| e["unpaid_hours"].is_number()),
             "{body}"
         );
+        let homes = town["homes"].as_array().expect("the town's homes");
+        assert!(!homes.is_empty(), "{body}");
+        let housed: u64 = homes.iter().map(|h| h["people"].as_u64().unwrap()).sum();
+        assert_eq!(housed, town["residents"].as_u64().unwrap(), "{body}");
+        assert!(town["power"]["generated_kwh"].is_number(), "{body}");
         for employer in businesses {
             let workers = employer["workers"]
                 .as_array()

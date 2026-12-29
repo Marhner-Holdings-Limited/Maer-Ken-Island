@@ -260,7 +260,23 @@ const DAY: u64 = 86_400;
 /// water shortfalls, Gem-D body carbon 12.9/13.0 kg, 89 minutes a day eating,
 /// asleep at home 52/52 h; Gem-K 10.4/10.4 kg, 74 minutes, 53/54 h; glycogen
 /// never below 0.30 for either; NPP 471 g C/m2/yr.
-const WEEK_DIGEST: &str = "108483260fe82b85c005d10b8baf7d3403ad8c1a9e17f2ad96a346652f700ac0";
+///
+/// Re-pinned on 2026-12-28 when people came to feel what happens to them and
+/// to drink with their meals (D78 to D82). The rest of the test passed first,
+/// in CI: 62,390 ledger audits (167 hourly water audits), 0 food and water
+/// shortfalls, Gem-D body carbon 13.0/13.0 kg, 75 minutes a day eating, asleep
+/// at home 51/51 h; Gem-K 10.4/10.4 kg, 76 minutes, 52/53 h; glycogen never
+/// below 0.33 for either; NPP 471 g C/m2/yr.
+///
+/// Re-pinned on 2026-12-29 when wherever somebody had walked to stopped
+/// becoming their home. With that change alone taken out, the week still
+/// gives 716c4a01..., so boats, tides and swimming do not touch it. The rest
+/// of the test passed first, in CI and locally with this same digest: 62,382
+/// ledger audits (167 hourly water audits), 0 food and water shortfalls,
+/// Gem-D body carbon 12.9/13.0 kg, 72 minutes a day eating, asleep at home
+/// 54/54 h; Gem-K 10.4/10.4 kg, 74 minutes, 53/53 h; glycogen never below
+/// 0.33 for either.
+const WEEK_DIGEST: &str = "d7dcc501777a80bfb4b7f76724a8f12dd3edbb684c6c38ff4be70381b7887aba";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -421,12 +437,13 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
     println!("digest {}", hex(w.state_digest()));
     let deferred_digest = hex(w.state_digest());
     println!(
-        "audits {} (water hourly {}), shortfalls food {} water {}, economy events {}, \
+        "audits {} (water hourly {}), shortfalls food {} water {} (stall sold out {}), economy events {}, \
          patch trees {}",
         w.audits_closed,
         w.water_audits_closed,
         w.shortfalls.food,
         w.shortfalls.water,
+        w.shortfalls.sold_out,
         w.economy.events.len(),
         w.vegetation.trees.len()
     );

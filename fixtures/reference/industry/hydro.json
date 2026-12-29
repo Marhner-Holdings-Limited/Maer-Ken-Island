@@ -49,6 +49,11 @@
       "key": "iec60038",
       "citation": "IEC 60038:2009 IEC standard voltages. Table 1 (230/400 V three-phase) and Table 3 (Series I nominal 11 kV, highest voltage for equipment 12 kV).",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "jica_laxapana",
+      "citation": "Japan International Cooperation Agency. Report on the Laxapana and Canyon hydropower stations, Sri Lanka, Section 1.2 Overhaul, openjicareport.jica.go.jp/pdf/11797750_04.pdf, retrieved 2026-12-28.",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -458,6 +463,20 @@
         }
       },
       "note": "230/400 V four-wire; 11 kV Series I (highest voltage for equipment 12 kV)."
+    },
+    {
+      "key": "small_hydro_overhaul_interval_years",
+      "description": "Years between overhauls of Francis and Pelton turbines under 20 MW",
+      "unit": "years",
+      "source": "jica_laxapana",
+      "confidence": "medium",
+      "value": {
+        "range": {
+          "min": 16,
+          "max": 19
+        }
+      },
+      "note": "Section 1.2, printed page 4, written for the Laxapana and Canyon stations in Sri Lanka."
     }
   ]
 }

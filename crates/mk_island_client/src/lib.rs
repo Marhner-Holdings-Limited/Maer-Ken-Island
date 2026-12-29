@@ -236,6 +236,21 @@ impl IslandClient {
         self.json("/api/economy")
     }
 
+    /// Where the town is and who lives in its homes.
+    pub fn town(&self) -> Result<mk_island_api::Town, ClientError> {
+        self.field("/api/town", "town")
+    }
+
+    /// The island's oil and gas fields.
+    pub fn oil_fields(&self) -> Result<Vec<mk_island_api::OilField>, ClientError> {
+        #[derive(serde::Deserialize)]
+        struct Industry {
+            fields: Vec<mk_island_api::OilField>,
+        }
+        self.field::<Industry>("/api/industry", "industry")
+            .map(|industry| industry.fields)
+    }
+
     /// The latest of what has reached the island from outside, in order. A
     /// long history is cut to its newest entries; the reply's `total` counts all.
     pub fn timeline(&self) -> Result<Vec<TimelineEntry>, ClientError> {

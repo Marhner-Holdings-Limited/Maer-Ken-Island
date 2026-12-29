@@ -670,6 +670,20 @@ fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
         Err(CommandError::TimedAction(TimedActionError::NoFisheryStock))
     ));
 
+    // The sea floor falls away too steeply here for an anchor to reach it.
+    assert!(matches!(
+        life.apply_command(IslandCommand::ExternalTimedAction(
+            ExternalTimedActionCommand {
+                account_id: "acct-fisher".to_string(),
+                command_id: "cmd-anchor".to_string(),
+                request: TimedActionRequest::DropAnchor { vessel_id },
+            },
+        )),
+        Err(CommandError::TimedAction(
+            TimedActionError::WaterTooDeep { .. }
+        ))
+    ));
+
     // Enable coastal fishery & fish 100 kg.
     life.apply_command(IslandCommand::EnableCoastalFishery {
         resilience: Resilience::High,
@@ -692,14 +706,26 @@ fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
 
     let stock_after_fish = life.actions.fishery.as_ref().unwrap().stock.biomass_t;
     assert!(stock_after_fish < 1.0);
-    assert!((life.actions.fishery.as_ref().unwrap().stock.landed_t - 0.1).abs() < 1e-9);
-    assert!((life.materials.stock_kg(Material::Meat) - (meat_before + 100.0)).abs() < 1e-6);
+    // Hunger takes them home before they have the 100 kg they wanted, with
+    // what they had caught by then (owner, 2026-12-29).
+    let caught_kg = life.actions.fishery.as_ref().unwrap().stock.landed_t * 1_000.0;
+    println!("caught {caught_kg} kg");
+    assert!(caught_kg > 1.0 && caught_kg <= 100.0 + 1e-6, "{caught_kg}");
+    assert!((life.materials.stock_kg(Material::Meat) - (meat_before + caught_kg)).abs() < 1e-6);
 
-    // Advance across 6-hourly ecology cadence -> FishStock regenerates.
+    // Advance across 6-hourly ecology cadences -> FishStock regenerates. So
+    // near capacity, growth too small to record exactly waits for more.
     let six_hours_steps =
         (life.scenario.cadences.hydrology_ecology_resource_seconds / STEP) as usize + 1;
-    for _ in 0..six_hours_steps {
-        life.advance(STEP).expect("advance 6h");
+    for _ in 0..8 {
+        for _ in 0..six_hours_steps {
+            life.advance(STEP).expect("advance 6h");
+        }
+        let fishery = life.actions.fishery.as_ref().unwrap();
+        if fishery.stock.biomass_t > stock_after_fish {
+            break;
+        }
+        assert!(fishery.pending_regen_dt_s > 0.0);
     }
     let stock_after_regen = life.actions.fishery.as_ref().unwrap().stock.biomass_t;
     assert!(stock_after_regen > stock_after_fish);
@@ -732,7 +758,7 @@ fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
     ))
     .expect("eat fish");
     advance_until_idle(&mut life, &fisher_id, 12_000);
-    assert!(life.materials.stock_kg(Material::Meat) < meat_before + 100.0);
+    assert!(life.materials.stock_kg(Material::Meat) < meat_before + caught_kg);
 
     // Ensure current cell has drinkable soil moisture or surface water for water test.
     if life

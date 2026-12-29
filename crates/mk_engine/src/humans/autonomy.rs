@@ -290,7 +290,8 @@ impl AutonomousMind {
         };
         let mut selected = ActionKind::Idle;
         let mut best_score = f64::NEG_INFINITY;
-        for action in ACTIONS {
+        let in_context = self.context_preferences(observation);
+        for (action, in_context) in ACTIONS.into_iter().zip(in_context) {
             // Hard gate, not just a zeroed drive score: without it, a large
             // enough learned preference or exploration-noise draw could
             // still pick `Code`/`WebSearch`/`SendEmail` for a human who
@@ -312,8 +313,8 @@ impl AutonomousMind {
             // [`incentive`]): without it a learned taste for eating outbids
             // everything else even on a full stomach, and a learned taste for
             // intimacy outbids its own satiety.
-            let learned = (self.preference(action) + self.context_preference(action, observation))
-                * incentive(action, needs, reproduction);
+            let learned =
+                (self.preference(action) + in_context) * incentive(action, needs, reproduction);
             let score = learned
                 + drive_for(
                     action,
@@ -388,7 +389,13 @@ impl AutonomousMind {
             .iter_mut()
             .find(|preference| preference.action == self.last_action.kind)
         {
-            preference.value = (preference.value + self.learning_rate * surprise).clamp(-1.0, 1.0);
+            // The error is measured from what this action was already thought
+            // to be worth, as in Rescorla & Wagner's rule, so its worth
+            // settles. Adding up every surprise instead, each meal's gain
+            // came off whatever was done after it, for good.
+            preference.value = (preference.value
+                + self.learning_rate * (surprise - preference.value))
+                .clamp(-1.0, 1.0);
         }
         self.experiences.push_back(AutonomousExperience {
             tick,
@@ -528,28 +535,42 @@ impl AutonomousMind {
             .map_or(0.0, |preference| preference.value)
     }
 
-    // Kernel-weighted recall: every remembered experience of this action
-    // votes with weight 1 / (1 + distance) between its context and now. The
-    // experience memory is bounded at 2,000 entries, so a linear scan is
-    // O(2,000) per decision and needs no spatial index.
-    fn context_preference(&self, action: ActionKind, observation: &AgentWorldObservation) -> f64 {
-        let mut weighted_reward = 0.0;
-        let mut weight_total = 0.0;
-        for experience in self.experiences.iter().filter(|e| e.action == action) {
+    /// Kernel-weighted recall, for each of [`ACTIONS`]: every remembered
+    /// experience of an action votes with weight 1 / (1 + distance) between
+    /// its context and now. Memory is bounded at [`MAX_EXPERIENCES`] and is
+    /// gone through once per decision, oldest first.
+    fn context_preferences(&self, observation: &AgentWorldObservation) -> [f64; ACTIONS.len()] {
+        // Summed reward and weight.
+        let mut votes = [(0.0, 0.0); ACTIONS.len()];
+        // People do the same thing for minutes on end.
+        let mut last: Option<(ActionKind, usize)> = None;
+        for experience in &self.experiences {
+            let slot = match last {
+                Some((action, slot)) if action == experience.action => slot,
+                _ => {
+                    let Some(slot) = ACTIONS.iter().position(|a| *a == experience.action) else {
+                        continue;
+                    };
+                    last = Some((experience.action, slot));
+                    slot
+                }
+            };
             let distance = (experience.caloric_access - observation.caloric_access).abs()
                 + (experience.hydration_access - observation.hydration_access).abs()
                 + (experience.shelter_quality - observation.shelter_quality).abs()
                 + (experience.hazard_index - observation.hazard_index).abs()
                 + (experience.resource_abundance - observation.resource_abundance).abs();
             let weight = 1.0 / (1.0 + distance);
-            weighted_reward += experience.reward * weight;
-            weight_total += weight;
+            votes[slot].0 += experience.reward * weight;
+            votes[slot].1 += weight;
         }
-        if weight_total == 0.0 {
-            0.0
-        } else {
-            (weighted_reward / weight_total).clamp(-1.0, 1.0)
-        }
+        votes.map(|(reward, weight)| {
+            if weight == 0.0 {
+                0.0
+            } else {
+                (reward / weight).clamp(-1.0, 1.0)
+            }
+        })
     }
 }
 
@@ -564,7 +585,8 @@ fn default_action_success() -> bool {
 /// is indifferent or unpleasant to a sated one (alliesthesia; Cabanac 1971,
 /// *Science* 173:1103-1107). Desire is the same after an act: its learned
 /// value counts as much as the satiety the drive already respects has worn
-/// off (`ReproductiveSystemSnapshot::satisfaction`). Every other action keeps
+/// off (`ReproductiveSystemSnapshot::satisfaction`), and so is company's
+/// ([`NeedsSnapshot::company`]). Every other action keeps
 /// its learned value whole.
 fn incentive(
     action: ActionKind,
@@ -575,6 +597,7 @@ fn incentive(
         ActionKind::SeekFood => needs.hunger,
         ActionKind::SeekWater => needs.thirst,
         ActionKind::Intimacy => 1.0 - reproduction.satisfaction,
+        ActionKind::SocialApproach => 1.0 - needs.company,
         _ => 1.0,
     }
     .clamp(0.0, 1.0)
@@ -616,9 +639,12 @@ fn drive_for(
         }
         ActionKind::Rest => needs.fatigue * 0.9,
         ActionKind::SocialApproach => {
-            observation.social_density * 0.6
+            // Company satisfies, as food does: without that people sought it
+            // most of every waking hour, however much they had just had.
+            (observation.social_density * 0.6
                 + genetics.extraversion * 0.35
-                + willed_urge(core_systems.chaotic_urges.social) * 0.3
+                + willed_urge(core_systems.chaotic_urges.social) * 0.3)
+                * (1.0 - needs.company)
         }
         ActionKind::Explore => {
             observation.hazard_index.mul_add(-0.3, 0.4)
@@ -636,16 +662,12 @@ fn drive_for(
         ActionKind::Idle => 0.05,
         // Driven by this human's own real-time malice/vengeance (dark_triad.rs
         // couples both to hate/anger/resentment/humiliation, gated by
-        // remorse deficit), and requires someone nearby to act on. Currently
-        // rare in practice because most of the emotions that feed
-        // active_malice/vengeance_drive have no real driver of their own
-        // yet — see `docs/plans` human-consciousness audit's "23 undriven
-        // emotions" finding. This is intentional: Harm should stay rare
-        // until that gap closes, not be artificially boosted here to
-        // compensate.
+        // remorse deficit), and requires someone nearby to act on. Nothing
+        // bars it and nothing pushes it: it comes of what people have been
+        // through (`super::feelings`) and who they are.
         ActionKind::Harm => {
             observation.social_density
-                * (dark_triad.active_malice * 0.6 + dark_triad.vengeance_drive * 0.4)
+                * (dark_triad.active_malice * 0.6 + dark_triad.revenge_in_reach() * 0.4)
         }
         // Requires a real Computer Room at this human's position
         // (`observation.computer_access`), driven by the same willed
@@ -672,6 +694,7 @@ fn drive_for(
         // the last act still satisfies, which wears off over days. Without
         // it a willing couple chose intimacy more than half of every waking
         // minute, where real couples manage about once a week.
+        ActionKind::Intimacy if reproduction.nobody_wanted_about => 0.0,
         ActionKind::Intimacy => {
             (reproduction.libido * 0.5
                 + reproduction.arousal * 0.3
@@ -732,7 +755,7 @@ fn intensity_for(
         ActionKind::SeekFood | ActionKind::Gather => needs.hunger,
         ActionKind::SeekWater => needs.thirst,
         ActionKind::Rest | ActionKind::SeekShelter => needs.fatigue,
-        ActionKind::Harm => dark_triad.active_malice,
+        ActionKind::Harm => dark_triad.active_malice.max(dark_triad.revenge_in_reach()),
         ActionKind::Intimacy => reproduction.libido,
         _ => 0.5,
     };
@@ -960,6 +983,100 @@ mod tests {
         let (saved, broke) = (worked(0.05, 0.25), worked(1.0, 0.25));
         assert!(saved > 0 && saved < broke, "{saved} then {broke}");
         assert_eq!(worked(1.0, 0.8), 0, "nobody is made to work tired");
+    }
+
+    /// However well somebody has learned to like it, they go for less company
+    /// when they have just had their fill of it.
+    #[test]
+    fn someone_who_has_just_had_company_wants_less_of_it() {
+        let profile = HumanProfile::from_canonical_schema(
+            HumanId::new(1),
+            HumanSchema::canonical_minimal("company_test"),
+        );
+        let observation = AgentWorldObservation {
+            social_density: 1.0,
+            ..Default::default()
+        };
+        let sought = |company: f64| {
+            let mut needs = NeedsSnapshot::from_profile(&profile);
+            needs.company = company;
+            let mut mind = AutonomousMind::default();
+            mind.preferences
+                .iter_mut()
+                .find(|p| p.action == ActionKind::SocialApproach)
+                .unwrap()
+                .value = 0.5;
+            (0..200u64)
+                .filter(|tick| {
+                    mind.clone()
+                        .choose_action(
+                            &needs,
+                            &observation,
+                            &GeneticsSnapshot::from_profile(&profile),
+                            &CarryingState::new(),
+                            &DarkTriadSnapshot::from_profile(&profile),
+                            &CoreSystemsSnapshot::from_profile(&profile),
+                            &ReproductiveSystemSnapshot::from_profile(&profile),
+                            &NeurochemistrySnapshot::from_profile(&profile),
+                            None,
+                            None,
+                            1,
+                            *tick,
+                            &RngRegistry::new([7; 32]),
+                        )
+                        .kind
+                        == ActionKind::SocialApproach
+                })
+                .count()
+        };
+        assert_eq!(sought(0.0), 200, "alone too long, they seek company");
+        assert_eq!(sought(1.0), 0, "with their fill of it, they do not");
+    }
+
+    /// Nothing bars violence: someone full of hate, with no remorse and
+    /// somebody in reach, attacks. An ordinary person in a crowd does not.
+    #[test]
+    fn hate_without_remorse_turns_violent_and_ordinary_feeling_does_not() {
+        let profile = HumanProfile::from_canonical_schema(
+            HumanId::new(1),
+            HumanSchema::canonical_minimal("violence_test"),
+        );
+        let observation = AgentWorldObservation {
+            social_density: 1.0,
+            ..Default::default()
+        };
+        let mut needs = NeedsSnapshot::from_profile(&profile);
+        needs.company = 1.0;
+        let ordinary = DarkTriadSnapshot::from_profile(&profile);
+        let mut violent = ordinary.clone();
+        (violent.active_malice, violent.vengeance_drive) = (1.0, 1.0);
+        violent.offender_in_reach = true;
+        let attacks = |dark_triad: &DarkTriadSnapshot| {
+            (0..200u64)
+                .filter(|tick| {
+                    AutonomousMind::default()
+                        .choose_action(
+                            &needs,
+                            &observation,
+                            &GeneticsSnapshot::from_profile(&profile),
+                            &CarryingState::new(),
+                            dark_triad,
+                            &CoreSystemsSnapshot::from_profile(&profile),
+                            &ReproductiveSystemSnapshot::from_profile(&profile),
+                            &NeurochemistrySnapshot::from_profile(&profile),
+                            None,
+                            None,
+                            1,
+                            *tick,
+                            &RngRegistry::new([7; 32]),
+                        )
+                        .kind
+                        == ActionKind::Harm
+                })
+                .count()
+        };
+        assert!(attacks(&violent) > 100, "{}", attacks(&violent));
+        assert_eq!(attacks(&ordinary), 0);
     }
 
     #[test]
@@ -1422,6 +1539,43 @@ mod tests {
         assert_eq!(mind.experiences.len(), 1);
         assert!(mind.experiences[0].reward < 0.0);
         assert!(!mind.experiences[0].action_success);
+    }
+
+    /// Months of ordinary days: a body that drains a little every minute and
+    /// is fed three times a day. What each action is worth settles; it does
+    /// not add up for ever, or in the end everything ever tried is worth less
+    /// than the one thing nobody has tried, which on the island was hurting
+    /// somebody.
+    #[test]
+    fn what_an_action_is_worth_settles_however_long_a_life_is() {
+        let observation = AgentWorldObservation::default();
+        let profile = HumanProfile::from_canonical_schema(
+            HumanId::new(4),
+            HumanSchema::canonical_minimal("months_test"),
+        );
+        let mut needs = NeedsSnapshot::from_profile(&profile);
+        needs.glucose = 0.9;
+        let mut mind = AutonomousMind::default();
+        let mut after_a_week = 0.0;
+        for minute in 0..(150 * 24 * 60_u64) {
+            let meal = minute % 480 == 479;
+            mind.last_action.kind = if meal {
+                ActionKind::SeekFood
+            } else {
+                ActionKind::Rest
+            };
+            needs.glucose = if meal { 0.9 } else { needs.glucose - 0.0005 };
+            mind.learn_from_outcome(&needs, &observation, minute, true);
+            if minute == 7 * 24 * 60 {
+                after_a_week = mind.preference(ActionKind::Rest);
+            }
+        }
+        let rest = mind.preference(ActionKind::Rest);
+        assert!(
+            (rest - after_a_week).abs() < 0.02 && rest.abs() < 0.05,
+            "resting was worth {after_a_week} after a week and {rest} after months"
+        );
+        assert!(mind.preference(ActionKind::SeekFood) > rest, "meals please");
     }
 
     #[test]

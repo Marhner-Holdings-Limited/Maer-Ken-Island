@@ -127,9 +127,9 @@ pub struct Demography {
 const WORKING_FROM: f64 = 20.0;
 const WORKING_TO: f64 = 65.0;
 /// A New Zealand child may start school at this age.
-const SCHOOL_FROM: f64 = 5.0;
+pub(super) const SCHOOL_FROM: f64 = 5.0;
 /// A dependent child is under this age.
-const CHILD_UNDER: f64 = 18.0;
+pub(super) const CHILD_UNDER: f64 = 18.0;
 /// The oldest band's upper end when the table leaves it open (`90+`).
 const OPEN_BAND_YEARS: f64 = 10.0;
 
@@ -260,6 +260,10 @@ pub fn found_from_reference(
 /// other in the town (owner, 2026-10-13).
 pub const HEALTH: &str = "Gem Health";
 pub const SCHOOL: &str = "Gem School";
+pub const HOMES: &str = "Gem Homes";
+/// The businesses whose owners make up whatever their takings leave short on
+/// payday, while they have the money (owner, 2026-12-28).
+pub const OWNERS_COVER_PAY: [&str; 2] = [HEALTH, SCHOOL];
 pub const POWER: &str = "Gem Power";
 pub const GAS: &str = "Gem Gas";
 pub const BANK: &str = "Gem Bank";
@@ -274,6 +278,16 @@ pub fn household_of(id: &str) -> Option<&str> {
     id.starts_with("town-")
         .then(|| id.rsplit_once('-').map(|(household, _)| household))
         .flatten()
+}
+
+/// Bedrooms in the home of a household of `members`.
+pub fn bedrooms_for(members: usize) -> u8 {
+    match members {
+        0..=2 => 1,
+        3..=4 => 2,
+        5..=6 => 3,
+        _ => 4,
+    }
 }
 
 /// A town house assigned to one founding or growing household.
@@ -339,12 +353,7 @@ impl Town {
         self.households
             .iter()
             .map(|h| {
-                let bedrooms = match h.members.len() {
-                    0..=2 => 1,
-                    3..=4 => 2,
-                    5..=6 => 3,
-                    _ => 4,
-                };
+                let bedrooms = bedrooms_for(h.members.len());
                 TownHouse {
                     household: h.id,
                     label: format!("Town House {}", h.id),

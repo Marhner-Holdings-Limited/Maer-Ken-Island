@@ -1,5 +1,171 @@
 # Handoff
 
+## Boats drift and people swim — 2026-12-29
+
+Owner: "if they hop out they are in the water swimming not forced inside the
+boat", "the boat shouldnt stay where they left it unless anchored? otherwise
+it would drift with the wind and tide", "everything needs to work off
+physics".
+
+- `regional/at_sea.rs` holds it all; the figures are cited in
+  `fixtures/reference/humans/water.json`, and D83 lists what is left out.
+- A boat has a position in metres. It stays put only tied up, aground or at
+  anchor. Otherwise the current, the tidal stream and the wind carry it, with
+  or without anyone in it, while they fish or sleep too.
+- Rowing adds to the drift. A rower steers to hold their line, arrives when
+  they arrive, and is refused (`CannotMakeHeadway`) when wind and water are
+  too strong. The old speed limits of 0.5 and 6 m/s are gone.
+- Leaving a boat away from the shore puts a person in the water. They swim,
+  drift, cool and tire, and reach land or a boat, or drown. Nobody walks on the
+  sea any more: before this, someone idle in a boat could stroll off it.
+- New actions, for native and external people: `DropAnchor`, `RaiseAnchor`,
+  `Swim`, `SwimToVessel` (gateway and Python SDK: `drop_anchor`,
+  `raise_anchor`, `swim`, `swim_to_vessel`). A boat can be stepped into only
+  from the shore it lies against; otherwise it has to be swum to.
+- Old saves load. Whoever stood where a boat was is in it, and the boat is
+  taken to be tied until somebody moves it.
+- A hungry fisher rows home with what they have caught so far. Before, a
+  fishing trip cut short lost the whole catch.
+- The wind raises waves, and a big enough one turns a loose or anchored boat
+  over. It floats full of water until it washes ashore, where it is tipped
+  out. Whoever was in it holds on, or swims if the shore is close.
+- Somebody out in a boat also rows home when the sea gets up enough to
+  capsize it.
+- About one person in four cannot swim. They refuse to get in the water
+  (`CannotSwim`) and drown in about a minute if they end up in it with nothing
+  to hold. The founders can swim. Nobody can learn to yet.
+- Tests: `crates/mk_engine/tests/at_sea.rs`.
+
+**Home is where the house is.** Somebody who walked off the estate counted, for
+one step, as still in the room they had left, so wherever they had walked to
+was remembered as home. They then went "home" to open ground, looked for
+shelter there and got hungry, and work such as the pay went undone. A room now
+shelters only somebody who is on its cell (`regional/humans.rs`). In saves from
+before this, a wrong home puts itself right the next time that person is under
+their own roof. `WEEK_DIGEST` moved to
+`d7dcc501777a80bfb4b7f76724a8f12dd3edbb684c6c38ff4be70381b7887aba`;
+with this change alone taken out the week still gives the old value. Test:
+`where_somebody_has_walked_to_does_not_become_their_home` in
+`crates/mk_engine/tests/hybrid_society.rs`.
+
+## Time in the world runs faster — 2026-12-29
+
+At `max`, the live server went from 2,157x to 10,184x real time, measured one after the other on
+the same busy four-core machine (default scenario, 17 people, 60 seconds each). `island_bench`
+steps went from 15.9 to 6.8 ms and a save from 36 to 12 seconds. Nothing that happens changed:
+3,000 steps give the same state digest before and after (`56d29211…4e18`), and each rewrite below
+gives the old answer to the last bit.
+
+- **Trees.** Every six hours each stem's width was found by sixty halvings. Newton's method now
+  finds it first and only the last few are weighed, on every core.
+- **Memory.** Each person's recent experiences were turned into JSON trees every minute. They are
+  kept as themselves; the saved form is the same.
+- **Choosing.** Someone deciding went through all they remember once per option, now once.
+- **Folders** are written side by side, **saves** go to the compressor through a buffer, and
+  digests hash in blocks.
+- **The dashboard** adds up every tree and cell once a simulated hour, not every step, and at high
+  speed leaves ten times as long as a digest took before taking the next. So at `max` the digest
+  shown can be some hours old; the page says which tick it is from.
+
+**The default speed is now one of the island's days every two minutes** (owner, 2026-12-29), for `island serve`
+and an island run inside the desktop app. The island's day is 36 hours, so that is 1080x. It was real
+time. `--speed real` gives that back. An external agent that takes ten seconds to answer has let three
+island hours pass, so run those slower.
+
+`island_bench` now prints the state digest, so a change meant only to be faster can be checked.
+
+## People feel what happens to them — 2026-12-28
+
+Everyone has the canon's 131 emotions and traits, each moved by something real in their life or
+body (D78): 31 everyday emotions, 85 named ones and 15 dark facets.
+
+- **What happens matters** (`humans/feelings.rs`): pay and going unpaid, eviction, power cut and
+  restored, gifts, love, refusal, food found or gone, births, deaths and violence stir feelings.
+  Each fades at its cited rate, from half an hour to five days.
+- **Who did it matters**: a wrong is held against the person who did it, eases over months and is
+  made up for by gifts. Somebody who attacks goes for whoever they hold most against.
+- **Violence is neither barred nor pushed.** It comes from anger, malice and grudges, and guilt
+  holds back those who can feel it. Nobody is exempt, the founders included.
+- **Couples stay couples** (D79): partner first, then whoever they are closest to.
+- **Seeing it**: a person's page lists what they feel most, what lies beneath, their grudges and
+  their dark side.
+
+**Bugs found on the way.** Partners were picked by who stood nearest, so couples broke up at random.
+Ordinary tiredness counted as illness, so everyone was permanently sick (D80). Townspeople took one
+minute's drink and wandered off, so they went about badly dehydrated and in fear for their lives;
+they now drink with their meals (D80).
+
+## Wages, rent and the founders — 2026-12-28
+
+A year's run showed a town with no money: each home owed about $37,000 in rent and had no power,
+while the founders held $527,000 each. The owner decided three things:
+
+- **The founders make up unpaid clinic and school wages** while they have the money
+  (`town::OWNERS_COVER_PAY`, `IslandEconomy::owners_cover_pay`, D82). `FundEnterprise` is still how
+  money goes into any other business.
+- **Rent is a quarter of a household's pay**, at most the national median (D82). Debts already run
+  up in older saves still stand.
+- **Gem-D and Gem-K can die.** Their businesses, homes and money pass to their heirs, and a
+  business with no grown owner has its pay processed by its own staff (D81). Use
+  `IslandEconomy::owners`, not `FOUNDERS`, for whoever pays or is paid as owner.
+
+`WEEK_DIGEST` moved to `716c4a01a234b684f24a5ff4695efa0c4b1c7d309ccc3c3aa60514e70d06dec7` with the emotions, drinking with meals and these three
+changes. The release week passed every other check first: 62,390 audits, no food or water
+shortfalls, the founders asleep at home 103 of 104 sleeping hours.
+
+## The town has homes, bills and things to buy — 2026-12-28
+
+- **Homes and power** (`regional/housing.rs`, D70): each founding household rents a home on
+  the town cell from the founders' Gem Homes and buys power from a hydro plant on the estate's
+  river. People keep back a month's food, then pay rent, then power. Power is cut after a month
+  with nothing paid. Arrears are written up by whoever keeps the books; nobody is put out
+  unless a person chooses it.
+- **Buying a home** (D76): a grown tenant can buy at the national median price if the bank
+  would lend to them. On town wages almost nobody will.
+- **Clinic and school** (`regional/services.rs`, D71): with no government, the school charges
+  tuition and the clinic charges for consultations.
+- **Bottled gas and petrol** (`regional/bottled_gas.rs`, D73, D74): homes buy gas only by
+  choosing to. The refinery makes petrol, refills the estate's, and stops when a tank is full.
+- **Sheep** (D75): the estate farm keeps the smallest flock safe from inbreeding and sells lamb.
+- **Wear** (D31, D72): growth falls where a soil is worn below where it began; hydro plants count
+  their hours towards an overhaul.
+- **Hauling** (D40): hauls go round buildings and the sea, and vehicles stay where they were left.
+- **Seeing it**: homes and power on the Town page; the town and the oil fields in the 3D view.
+
+**Bugs found on the way.** The new tank limit gave the refinery-gas tank no room, so the refinery
+never ran. Logs on a dead person's vehicle could never be moved again. Both have tests.
+
+`WEEK_DIGEST` moved to `50cf75b6fb9dd80aef5937756e1fbfb941d96749aa97711954e4a6abf81ba770`. A walk to
+a stall that has sold out now has its own count (`Shortfalls::sold_out`), shown on the Food page, and no
+longer counts as finding no food.
+
+**The town was murdering itself.** The first year test balanced its books and left 13 of 15
+townspeople dead. They were not hungry. What people learned about each action added up for ever
+instead of settling, so after about 137 days everything they had ever done felt worthless and the one
+thing nobody had tried, attacking somebody, won. Attackers also always hit the first person on the
+register. Both are fixed at the cause (D77); violence is not barred, only no longer the default. The
+same change showed people talking for most of every waking hour, so company now satisfies them, as food
+does, and they work more. No save needs converting.
+
+**What to know**
+
+- What makes people angry came afterwards: see the section above (D78).
+- Fees cannot pay for a doctor and two nurses in a town this small, so its owners make up what is
+  short on payday while they have the money (the owner's decision, 2026-12-28).
+- Nobody buys the refinery's residue, so in the end it stops the refinery.
+- The year test (`island_industry_acceptance`, slow) now also checks that power sold matches power
+  metered and that every rent bill is paid or owed. Its result is recorded on the pull request.
+- The year on `9519bb8` (2026-12-29, 76 minutes in release) passed: 3,204,422 carbon and 10,373
+  water audits closed and the save resumed exactly. All 15 townspeople and both founders lived and
+  one baby was born. At the year's end no home owed rent, power or school fees and all had power. The founders held
+  $490,858 and $491,030 of the $529,000 each started with. The clinic, school and farm ended it
+  nearly empty ($175, $344 and $204). Gem Petroleum refined
+  2,385 m3, thirty days at its full rate, so it stopped after about a month with a full tank; nobody
+  is employed there (D58, D73). The wave code came after this run and only acts on boats.
+
+Evidence: `island_housing` (11), `island_services` (4), `island_bottled_gas` (4),
+`island_industry_chain` (8), `island_stall` (7), `island_fuel_depot` (2), the release week (5 of 5).
+
 ## People make friends and tell each other where food is — 2026-12-26
 
 Everyone now keeps the hours they have spent talking with each person they know
@@ -192,8 +358,7 @@ choices (what might save them gains, everything else fades, and a job is put
 down), their thoughts and speech, and how fast they walk and gather. The
 inspector shows it. Where it is first felt (a third of the way to death), the
 half of their strength lost at death and the day it takes to calm down are
-choices, not measurements. Gem-D and Gem-K feel it but still cannot die: the
-Reverence Veto (`governance`) protects them.
+choices, not measurements.
 
 **Tasks.** Someone in the middle of a timed task goes out for food and water
 and comes back to it, and the task stops while they are out.
@@ -607,7 +772,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`108483260fe82b85c005d10b8baf7d3403ad8c1a9e17f2ad96a346652f700ac0`) pins one simulated week. Any change to what the founders or their world do
+  (`d7dcc501777a80bfb4b7f76724a8f12dd3edbb684c6c38ff4be70381b7887aba`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

@@ -127,6 +127,15 @@ pub struct Employee {
 }
 
 impl Employee {
+    /// What this period has earned them, leave included, and the employer's
+    /// KiwiSaver on it.
+    fn period_pay(&self, pay: &PayReference) -> (Cents, Cents) {
+        let hours = self.hours_unpaid + self.leave_hours_unpaid;
+        let gross = (hours * self.hourly_cents as f64).round() as Cents;
+        let kiwisaver = (gross as f64 * pay.kiwisaver_employer_rate).round() as Cents;
+        (gross, kiwisaver)
+    }
+
     /// Whether they have worked or taken leave, or carry arrears, unpaid.
     pub fn is_owed(&self) -> bool {
         self.hours_unpaid > 0.0
@@ -366,6 +375,18 @@ impl Enterprise {
         Ok(())
     }
 
+    /// What the next pay run would take to pay everyone in full: arrears,
+    /// this period's pay and the employer's KiwiSaver.
+    pub fn pay_due(&self, pay: &PayReference) -> Cents {
+        self.staff
+            .iter()
+            .map(|e| {
+                let (gross, kiwisaver) = e.period_pay(pay);
+                e.wages_owed + gross + e.kiwisaver_owed + kiwisaver
+            })
+            .sum()
+    }
+
     /// Pay every member of staff for the period ending at `at_s`: arrears
     /// first, then this period's gross and the employer's KiwiSaver, as far
     /// as the business's account covers them. Returns the payslips, which
@@ -379,9 +400,7 @@ impl Enterprise {
         let business = self.holder();
         let mut slips = Vec::new();
         for employee in &mut self.staff {
-            let paid_hours = employee.hours_unpaid + employee.leave_hours_unpaid;
-            let gross = (paid_hours * employee.hourly_cents as f64).round() as Cents;
-            let kiwisaver = (gross as f64 * pay.kiwisaver_employer_rate).round() as Cents;
+            let (gross, kiwisaver) = employee.period_pay(pay);
             let wages_due = employee.wages_owed + gross;
             let kiwisaver_due = employee.kiwisaver_owed + kiwisaver;
 

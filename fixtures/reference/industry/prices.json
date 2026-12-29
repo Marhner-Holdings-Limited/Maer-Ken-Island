@@ -21,6 +21,16 @@
       "licence": "Facts cited with attribution"
     },
     {
+      "key": "selectra_lpg_2026_12",
+      "citation": "Selectra New Zealand (2026). 45kg Gas Bottle Price NZ: LPG Prices by Supplier, updated 7 December 2026, selectra.nz/energy/gas/lpg-bottle-prices, retrieved 2026-12-28.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "statsnz_lamb_2026_06",
+      "citation": "Stats NZ (2026). Food Price Index: Selected Monthly Weighted Average Prices for New Zealand, June 2026, via Figure.NZ, Retail price of roasting lamb and hogget in New Zealand, figure.nz/chart/WNZOpEoBKRyz4hBh-VD9ATIKtQ6J6LAZ7, retrieved 2026-12-28.",
+      "licence": "Facts cited with attribution"
+    },
+    {
       "key": "statsnz_food_prices_2026_06",
       "citation": "Stats NZ (2026). Food Price Index: Selected Monthly Weighted Average Prices for New Zealand, June 2026, via Figure.NZ, Retail price of potatoes in New Zealand, figure.nz/chart/WNZOpEoBKRyz4hBh-ke17xHkve98VAlzi, retrieved 2026-12-25.",
       "licence": "Facts cited with attribution"
@@ -28,6 +38,31 @@
     {
       "key": "ers_atus_2005",
       "citation": "USDA Economic Research Service (2005). Data Feature, Amber Waves, November 2005 (American Time Use Survey 2003), ers.usda.gov/amber-waves/2005/november/data-feature, retrieved 2026-12-25.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "hud_irr_2026",
+      "citation": "Ministry of Housing and Urban Development (2026). Income-related rent subsidy, hud.govt.nz/funding-and-support/income-related-rent-subsidy, retrieved 2026-12-28.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "tenancy_bonds_2026_09",
+      "citation": "Ministry of Business, Innovation and Employment (2026). Rental Bond Data: by Territorial Authority (Monthly), September 2026, via Figure.NZ, Median weekly rent in New Zealand, all residential property types, figure.nz/chart/azFwYTVvUcrcxT3m-Cn6TyuSQBZ8Kacee, retrieved 2026-12-28.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "matipo_fees_2026",
+      "citation": "Matipo Primary School (2026). International Student Fees, Policy and Procedure (full-year tuition NZD 14,200, with administration and stationery), matipo.school.nz/international-studies/fees, retrieved 2026-12-28.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "papamoa_fees_2026",
+      "citation": "Papamoa Beach Family Practice (2026). Our list of fees effective from 1st July 2026 (all overseas visitors 175.00; 15-minute funded appointments), papamoabeachfamilypractice.co.nz/fees, retrieved 2026-12-28.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "baldwin2019",
+      "citation": "Baldwin, J. N., Garrett, N., Larmer, P. J., Murray, C., Evans, R., Buchan, R., & Neville, S. (2019). Primary care doctor and nurse utilisation rates for billed consultations across the Comprehensive Care Primary Health Organisation. New Zealand Medical Journal, 132(1498), 79, abstract.",
       "licence": "Facts cited with attribution"
     }
   ],
@@ -99,6 +134,50 @@
       "note": "Table row \"16 Oct 2026 | Diesel | 321.7\" (NZ cents per litre). Prices rose from 187 c/L in February with the 2026 Middle East conflict, peaked at 381 c/L in April and stood at 267-322 c/L from August to October; the latest week is used."
     },
     {
+      "key": "petrol_retail_nz_2026_10_16",
+      "description": "Adjusted retail price of regular petrol in New Zealand, week of 16 October 2026, including GST",
+      "unit": "NZD/L",
+      "source": "mbie_weekly_fuel_2026_10",
+      "confidence": "high",
+      "value": {
+        "point": 3.579
+      },
+      "note": "Table row \"16 Oct 2026 | Regular Petrol | 357.93\" (NZ cents per litre), read again 2026-12-28; the diesel row's week is used so the two agree."
+    },
+    {
+      "key": "lpg_45kg_bottle_nz_2026_12",
+      "description": "A delivered 45 kg bottle of LPG in New Zealand, December 2026, including GST",
+      "unit": "NZD/bottle",
+      "source": "selectra_lpg_2026_12",
+      "confidence": "medium",
+      "value": {
+        "point": 179.0
+      },
+      "note": "\"a 45 kg LPG bottle costs $179 incl. GST from Genesis Energy\"; Canterbury suppliers start at $155 and $158 before surcharges. The page names Genesis's price as the benchmark outside Canterbury."
+    },
+    {
+      "key": "lpg_45kg_bottle_rental_nz_2026_12",
+      "description": "Monthly rental of one 45 kg LPG bottle in New Zealand, December 2026, including GST",
+      "unit": "NZD/month",
+      "source": "selectra_lpg_2026_12",
+      "confidence": "medium",
+      "value": {
+        "point": 5.99
+      },
+      "note": "Genesis: \"$11.98 a month to rent two bottles\", halved."
+    },
+    {
+      "key": "lamb_retail_nz_2026_06",
+      "description": "Weighted average retail price of roasting lamb and hogget in New Zealand, June 2026, including GST",
+      "unit": "NZD/kg",
+      "source": "statsnz_lamb_2026_06",
+      "confidence": "high",
+      "value": {
+        "point": 26.4
+      },
+      "note": "Table row \"Jun 2026 | 26.4\" (weighted average per 1 kg); March to May 2026 were 23.86, 20.34 and 24.71."
+    },
+    {
       "key": "potatoes_retail_nz_2026_06",
       "description": "Weighted average retail price of potatoes in New Zealand, June 2026, including GST",
       "unit": "NZD/kg",
@@ -123,6 +202,72 @@
         }
       },
       "note": "\"About 18 percent of women grocery shop on a given day for an average of 45 minutes compared with 11 percent of men who averaged 39 minutes.\" United States, for a supermarket; the typical value is the midpoint. No New Zealand figure was found."
+    },
+    {
+      "key": "income_related_rent_share_nz_2026",
+      "description": "Share of net income most New Zealand social housing tenants pay as income-related rent, 2026",
+      "unit": "fraction",
+      "source": "hud_irr_2026",
+      "confidence": "high",
+      "value": {
+        "point": 0.25
+      },
+      "note": "\"Generally set at 25 percent of their net income\"; the subsidy covers the balance up to the market rent. Rises to 30 percent of assessable income from 1 April 2027 (Work and Income, Changes to housing support, 2026)."
+    },
+    {
+      "key": "median_weekly_rent_nz_2026_09",
+      "description": "Median weekly rent of private residential tenancies whose bonds were lodged in September 2026, all property types, New Zealand",
+      "unit": "NZD/week",
+      "source": "tenancy_bonds_2026_09",
+      "confidence": "high",
+      "value": {
+        "point": 599
+      },
+      "note": "Table row \"Sep 2026 | 599\"; June to August 2026 were 595, 590 and 595. New tenancies only, whatever their size."
+    },
+    {
+      "key": "unfunded_primary_tuition_2026",
+      "description": "A full year's tuition at a New Zealand state primary school for a child the state does not fund, 2026, including GST",
+      "unit": "NZD/year",
+      "source": "matipo_fees_2026",
+      "confidence": "low",
+      "value": {
+        "point": 14200
+      },
+      "note": "One school's price for international pupils; it includes administration and stationery. No national figure was found."
+    },
+    {
+      "key": "unfunded_gp_consultation_fee_2026",
+      "description": "A consultation with a New Zealand general practitioner for a patient the state does not fund, from July 2026",
+      "unit": "NZD",
+      "source": "papamoa_fees_2026",
+      "confidence": "low",
+      "value": {
+        "point": 175
+      },
+      "note": "One practice's price for overseas visitors. No national figure was found."
+    },
+    {
+      "key": "gp_appointment_minutes_2026",
+      "description": "Length of a general practitioner's appointment",
+      "unit": "minutes",
+      "source": "papamoa_fees_2026",
+      "confidence": "low",
+      "value": {
+        "point": 15
+      },
+      "note": "The practice's standard funded appointment; double appointments cost extra."
+    },
+    {
+      "key": "gp_visits_per_patient_year",
+      "description": "Consultations with a doctor per enrolled patient per year, 66 New Zealand general practices, 2013 to 2016",
+      "unit": "1/year",
+      "source": "baldwin2019",
+      "confidence": "high",
+      "value": {
+        "point": 3.1
+      },
+      "note": "All ages together; 39% of patients saw no doctor in a given year."
     }
   ]
 }

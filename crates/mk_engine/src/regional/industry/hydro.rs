@@ -23,6 +23,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::validation::{ReferenceDomain, ReferenceLibrary};
+
 /// Density of fresh water (kg/m^3), as RETScreen takes it.
 pub const WATER_DENSITY_KG_M3: f64 = 1_000.0;
 /// Standard gravity (m/s^2).
@@ -445,6 +447,21 @@ impl HydroPlantState {
             available: true,
             intake_closed: false,
         }
+    }
+
+    /// A new plant overhauled as often as small ones are
+    /// (`small_hydro_overhaul_interval_years`). No source was found for what
+    /// wear costs a turbine between overhauls, nor for the flood at which an
+    /// intake is shut, so it loses nothing to either (D72).
+    pub fn from_reference(library: &ReferenceLibrary) -> Result<Self, String> {
+        let years = library
+            .item(
+                ReferenceDomain::Industry,
+                "small_hydro_overhaul_interval_years",
+            )
+            .and_then(|i| i.central())
+            .ok_or("industry/small_hydro_overhaul_interval_years is missing")?;
+        Ok(Self::new(years * 365.25 * 24.0, f64::MAX, 0.0))
     }
 
     /// Returns `true` when `river_m3_s` exceeds `max_safe_flow_m3_s` (or is non-finite).

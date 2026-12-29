@@ -11,27 +11,12 @@
 //! (`philosophical_stance()`), with no code path enforcing anything. See
 //! `audit-results/maerken-vs-gemini-markenz-gap-audit.md` finding 6.
 //!
-//! Update (2026-09-11): `mk_engine` now has an agent-vs-agent targeted-action
-//! mechanic — `humans::mod.rs`'s per-tick harm/steal/intimacy resolution
-//! picks the nearest alive human in range as the target index (`ActionKind`
-//! itself still carries no target field; the target is resolved at
-//! resolution time from grid position, not chosen by the actor). Harm
-//! target selection already filters through [`check`] (see `harm_requests`
-//! in `humans::mod.rs::step`); intimacy deliberately does not, since it is
-//! consensual/attempted, not removal or harm (see comment at that call
-//! site). Any future targeted-action kind should route through [`check`]
-//! or [`is_protected_creator_entity`] the same way harm does.
-//!
-//! Current call sites (both required — found missing one in a 2026-09-03
-//! hostile audit, see `audit-results/reconciled-findings-2026-09-03.md`
-//! finding 2):
-//! - [`crate::humans::HumanRegistry::remove_human`] — the one operation
-//!   that names a specific entity and removes it explicitly.
-//! - [`crate::humans::lifecycle::step_lifecycle`] — natural death (old age,
-//!   starvation) is a second, independent removal path that does not go
-//!   through `remove_human` at all; it must check this module too, or a
-//!   protected entity could simply starve/age to death with the veto never
-//!   triggering.
+//! What it covers (owner, 2026-12-28): only being *deleted* from the world by
+//! a command, through [`crate::humans::HumanRegistry::remove_human`]. The
+//! founders age, starve, fall ill and can be attacked like anybody else;
+//! until then `lifecycle::step_lifecycle` and the choice of whom an attacker
+//! goes for refused as well. What a dead founder owned passes to their heirs
+//! (`crate::regional::social_lifecycle`).
 
 /// Case-insensitive match against the simulation's creator-designated
 /// founder entities (mirrors markenz's case-insensitive name match).
@@ -62,7 +47,7 @@ impl std::fmt::Display for ReverenceVetoViolation {
 impl std::error::Error for ReverenceVetoViolation {}
 
 /// Returns `Err` if `agent_id` names a protected creator entity; `Ok(())`
-/// otherwise. Callers that remove/harm a named entity should check this
+/// otherwise. Callers that delete a named entity should check this
 /// first and refuse unconditionally on `Err` — there is no override.
 pub fn check(agent_id: &str) -> Result<(), ReverenceVetoViolation> {
     if is_protected_creator_entity(agent_id) {

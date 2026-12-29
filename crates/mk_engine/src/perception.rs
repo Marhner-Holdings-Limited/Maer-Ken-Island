@@ -99,12 +99,29 @@ pub fn hydration_access(
 
 /// Fraction of the current peak insolation reaching cell `(row, col)`.
 pub fn daylight_fraction(insolation: &InsolationField, row: usize, col: usize) -> f64 {
+    daylight_fraction_of_peak(insolation, peak_insolation(insolation), row, col)
+}
+
+/// The strongest insolation anywhere now (W/m²).
+pub fn peak_insolation(insolation: &InsolationField) -> f64 {
+    insolation
+        .toa_w_m2
+        .data()
+        .iter()
+        .copied()
+        .fold(0.0_f64, f64::max)
+}
+
+/// [`daylight_fraction`] for a caller that asks about many cells at once and
+/// already has the [`peak_insolation`].
+pub fn daylight_fraction_of_peak(
+    insolation: &InsolationField,
+    peak: f64,
+    row: usize,
+    col: usize,
+) -> f64 {
     let field = &insolation.toa_w_m2;
-    if row >= field.nlat() || col >= field.nlon() {
-        return 0.0;
-    }
-    let peak = field.data().iter().copied().fold(0.0_f64, f64::max);
-    if peak <= 0.0 {
+    if row >= field.nlat() || col >= field.nlon() || peak <= 0.0 {
         return 0.0;
     }
     (*field.get(row, col) / peak).clamp(0.0, 1.0)

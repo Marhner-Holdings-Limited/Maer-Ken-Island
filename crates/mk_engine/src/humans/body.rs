@@ -101,7 +101,7 @@ pub struct BodyEnvironment {
 }
 
 /// Healthy core-temperature set-point (°C).
-const CORE_SET_POINT_C: f64 = 37.0;
+pub const CORE_SET_POINT_C: f64 = 37.0;
 /// Peak fever at full systemic inflammation (°C above the set-point).
 const MAX_FEVER_C: f64 = 2.5;
 /// Effective ambient range thermoregulation fully compensates for (°C).

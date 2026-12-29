@@ -105,6 +105,26 @@ impl Rect {
     pub fn intersects(&self, o: &Rect) -> bool {
         self.x0 < o.x1 && o.x0 < self.x1 && self.y0 < o.y1 && o.y0 < self.y1
     }
+    /// Whether the straight line from `a` to `b` passes through the inside
+    /// of the rectangle. Touching a wall or a corner is not passing through.
+    pub fn crossed_by(&self, a: (f64, f64), b: (f64, f64)) -> bool {
+        let (mut enter, mut leave) = (0.0_f64, 1.0_f64);
+        for (from, step, low, high) in [
+            (a.0, b.0 - a.0, self.x0, self.x1),
+            (a.1, b.1 - a.1, self.y0, self.y1),
+        ] {
+            if step == 0.0 {
+                if from <= low || from >= high {
+                    return false;
+                }
+            } else {
+                let (t0, t1) = ((low - from) / step, (high - from) / step);
+                enter = enter.max(t0.min(t1));
+                leave = leave.min(t0.max(t1));
+            }
+        }
+        (leave - enter) * (b.0 - a.0).hypot(b.1 - a.1) > 1e-6
+    }
     pub fn contains_rect(&self, o: &Rect) -> bool {
         self.x0 <= o.x0 && self.y0 <= o.y0 && o.x1 <= self.x1 && o.y1 <= self.y1
     }
@@ -1056,4 +1076,21 @@ pub fn place_staff_cottages(
     }
 
     Ok(cottages)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_crosses_a_building_only_through_its_inside() {
+        let r = Rect::new(0.0, 0.0, 10.0, 10.0);
+        assert!(r.crossed_by((-5.0, 5.0), (15.0, 5.0)));
+        assert!(r.crossed_by((5.0, 5.0), (15.0, 5.0)), "from inside");
+        assert!(!r.crossed_by((-5.0, 12.0), (15.0, 12.0)), "past it");
+        assert!(!r.crossed_by((-5.0, 5.0), (-1.0, 5.0)), "short of it");
+        assert!(!r.crossed_by((10.0, 5.0), (20.0, 5.0)), "out from its wall");
+        assert!(!r.crossed_by((0.0, -5.0), (0.0, 15.0)), "along its wall");
+        assert!(!r.crossed_by((-5.0, 5.0), (5.0, 15.0)), "by its corner");
+    }
 }

@@ -141,6 +141,10 @@ pub struct ReproductiveSystemSnapshot {
     /// Remaining postpartum anovulatory time after the last birth.
     #[serde(default)]
     pub postpartum_years_remaining: f64,
+    /// They have a partner who is not about, and want nobody else. Seen
+    /// afresh each step before it is used, so never saved.
+    #[serde(skip)]
+    pub nobody_wanted_about: bool,
 }
 
 /// A real 28-day hormone-curve menstrual cycle: `cycle_day` genuinely
@@ -327,6 +331,7 @@ impl ReproductiveSystemSnapshot {
         let arousal = nonzero_or(sexual.arousal as f64, DEFAULT_AROUSAL);
 
         Self {
+            nobody_wanted_about: false,
             libido,
             arousal,
             satisfaction: sexual.satisfaction as f64,
@@ -560,6 +565,7 @@ impl ReproductiveSystemSnapshot {
 
     fn defaults() -> Self {
         Self {
+            nobody_wanted_about: false,
             libido: DEFAULT_LIBIDO,
             arousal: DEFAULT_AROUSAL,
             satisfaction: 0.0,

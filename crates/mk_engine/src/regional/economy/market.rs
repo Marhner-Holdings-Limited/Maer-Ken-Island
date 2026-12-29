@@ -7,7 +7,7 @@
 //! - water at Watercare's 2026-27 volumetric charge, and wastewater on
 //!   78.5% of the water metered plus a twelfth of its fixed yearly charge.
 //!
-//! Diesel sells at MBIE's weekly adjusted retail price (16 October 2026).
+//! Diesel and petrol sell at MBIE's weekly adjusted retail price (16 October 2026).
 //!
 //! All prices include GST, which on the island goes to the supplier: there
 //! is no government to collect it (D62).
@@ -28,6 +28,9 @@ pub struct Tariffs {
     pub wastewater_fixed_cents_per_year: f64,
     /// Diesel at the pump (MBIE's weekly monitoring, 16 October 2026).
     pub diesel_cents_per_litre: f64,
+    /// Regular petrol, from the same week's table.
+    #[serde(default)]
+    pub petrol_cents_per_litre: f64,
 }
 
 impl Tariffs {
@@ -46,6 +49,7 @@ impl Tariffs {
             wastewater_share: point("wastewater_share_of_water_2026_27")?,
             wastewater_fixed_cents_per_year: point("wastewater_fixed_2026_27")? * cents,
             diesel_cents_per_litre: point("diesel_retail_nz_2026_10_16")? * cents,
+            petrol_cents_per_litre: point("petrol_retail_nz_2026_10_16")? * cents,
         })
     }
 

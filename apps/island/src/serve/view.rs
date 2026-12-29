@@ -143,27 +143,16 @@ pub fn age_in_words(age_years: f64) -> String {
 /// The emotions furthest above this person's own dispositional baseline —
 /// what stands out about how they feel right now, rather than whichever
 /// emotion happens to have the largest absolute number.
-fn standout_emotions(human: &HumanBeing, wanted: usize) -> Vec<(&'static str, f64, f64)> {
-    let current = &human.emotion.current;
-    let baseline = &human.emotion.baseline;
-    let mut named: Vec<(&'static str, f64, f64)> = vec![
-        ("Joy", current.joy, baseline.joy),
-        ("Sadness", current.sadness, baseline.sadness),
-        ("Anger", current.anger, baseline.anger),
-        ("Fear", current.fear, baseline.fear),
-        ("Love", current.love, baseline.love),
-        ("Pride", current.pride, baseline.pride),
-        ("Shame", current.shame, baseline.shame),
-        ("Guilt", current.guilt, baseline.guilt),
-        ("Hope", current.hope, baseline.hope),
-        ("Despair", current.despair, baseline.despair),
-        ("Curiosity", current.curiosity, baseline.curiosity),
-        ("Boredom", current.boredom, baseline.boredom),
-        ("Gratitude", current.gratitude, baseline.gratitude),
-        ("Contentment", current.contentment, baseline.contentment),
-        ("Awe", current.awe, baseline.awe),
-        ("Relief", current.relief, baseline.relief),
-    ];
+fn standout_emotions(human: &HumanBeing, wanted: usize) -> Vec<(String, f64, f64)> {
+    let baseline = human.emotion.baseline.all_pairs();
+    let mut named: Vec<(String, f64, f64)> = human
+        .emotion
+        .current
+        .all_pairs()
+        .into_iter()
+        .zip(baseline)
+        .map(|((name, level), (_, usual))| (title(name), level, usual))
+        .collect();
     // Sort by distance from baseline, then by level, then by name, so the
     // same human always produces the same list.
     named.sort_by(|a, b| {
@@ -172,10 +161,16 @@ fn standout_emotions(human: &HumanBeing, wanted: usize) -> Vec<(&'static str, f6
         b_key
             .partial_cmp(&a_key)
             .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.0.cmp(b.0))
+            .then_with(|| a.0.cmp(&b.0))
     });
     named.truncate(wanted);
     named
+}
+
+/// `lack_of_remorse` as "Lack of remorse".
+fn title(name: &str) -> String {
+    let words = name.replace('_', " ");
+    words[..1].to_uppercase() + &words[1..]
 }
 
 /// Whether every emotion is sitting exactly where this person's disposition
@@ -527,10 +522,70 @@ pub fn sections(human: &HumanBeing, summary: &HumanSummary, folder: Option<&str>
                 } else {
                     format!("{:.0} points below their usual {:.0}%.", -drift * 100.0, baseline * 100.0)
                 };
-                scale(name, level, &detail)
+                scale(&name, level, &detail)
             })
             .collect()
         },
+    ));
+
+    let feelings = &human.comprehensive_emotion;
+    let mut beneath = vec![noted(
+        "Taken together",
+        match feelings.pleasantness() {
+            p if p > 0.1 => "Pleasant",
+            p if p < -0.1 => "Unpleasant",
+            _ => "Mixed",
+        },
+        "Everything they feel, weighed by how strongly and by how pleasant people rate it.",
+    )];
+    beneath.extend(
+        feelings
+            .strongest(12)
+            .into_iter()
+            .map(|(emotion, level)| scale(&emotion.title(), level, &title(emotion.category))),
+    );
+    sections.push(section(
+        "beneath",
+        "What lies beneath",
+        "The strongest of the 85 finer emotions everyone has.",
+        beneath,
+    ));
+
+    let mut against: Vec<(&str, f64)> = human
+        .grudges
+        .keys()
+        .map(|id| (id.as_str(), human.grudge_against(id)))
+        .collect();
+    against.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
+    sections.push(section(
+        "grudges",
+        "Who they hold things against",
+        "What people have done to them is remembered, and fades with time and kindness.",
+        if against.is_empty() {
+            vec![noted(
+                "Nobody",
+                "No grudges",
+                "Nobody has wronged them lately.",
+            )]
+        } else {
+            against
+                .into_iter()
+                .take(6)
+                .map(|(id, held)| scale(id, held, "How strongly it is still felt."))
+                .collect()
+        },
+    ));
+
+    sections.push(section(
+        "dark",
+        "The darker side",
+        "Narcissism, Machiavellianism and psychopathy: everyone has some of each.",
+        human
+            .dark_triad
+            .facets()
+            .into_iter()
+            .map(|(name, level)| scale(&title(name), level, ""))
+            .collect(),
     ));
 
     sections.push(section(

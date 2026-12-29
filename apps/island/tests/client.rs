@@ -83,6 +83,13 @@ async fn a_client_reads_the_whole_island_through_the_shared_schema() {
             "the computer room's machines are property items"
         );
 
+        let town = island.town().expect("town reads");
+        assert!(town.cell.is_some(), "the town is founded");
+        assert!(!town.homes.is_empty() && town.homes.iter().all(|h| h.people > 0));
+        for field in island.oil_fields().expect("oil fields read") {
+            assert!(field.remaining_oil_m3 >= 0.0 && field.remaining_gas_gj >= 0.0);
+        }
+
         let economy = island.economy().expect("economy reads");
         assert_eq!(
             economy.resource_nodes, 0,

@@ -627,11 +627,7 @@ impl RegionalPhysicalState {
     /// bits), for determinism checks and replay.
     pub fn state_hash(&self) -> [u8; 32] {
         let mut h = blake3::Hasher::new();
-        let mut feed = |xs: &[f64]| {
-            for x in xs {
-                h.update(&x.to_le_bytes());
-            }
-        };
+        let mut feed = |xs: &[f64]| super::par::hash_f64s(&mut h, xs);
         feed(self.climate.surface_temperature.data());
         feed(self.climate.atmos_temperature.data());
         feed(self.climate.subsurface_temperature.data());

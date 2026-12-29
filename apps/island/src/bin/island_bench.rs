@@ -7,7 +7,7 @@
 //!
 //! Everything is measured, nothing estimated: bootstrap, stepping, the
 //! per-subsystem split, a snapshot save and load (verified to give the same
-//! state hash), a full human-folder sync, and peak resident memory
+//! state hash), the state hash itself, a full human-folder sync, and peak resident memory
 //! (`VmHWM`, Linux only). `--tmp` must be on disk, not a RAM-backed `/tmp`.
 
 use std::path::{Path, PathBuf};
@@ -168,7 +168,10 @@ fn bench(args: &[String]) -> Result<Value, String> {
     let t = Instant::now();
     let restored = load_island_snapshot(canon, &snapshot).map_err(|e| e.to_string())?;
     let load = t.elapsed();
-    let same = restored.state_digest() == world.state_digest();
+    let t = Instant::now();
+    let digest = world.state_digest();
+    let digesting = t.elapsed();
+    let same = restored.state_digest() == digest;
     let _ = std::fs::remove_file(&snapshot);
     drop(restored);
 
@@ -187,6 +190,10 @@ fn bench(args: &[String]) -> Result<Value, String> {
         },
         "serialized_state_bytes": snapshot_bytes, "snapshot_bytes": snapshot_bytes,
         "save_ms": ms(save), "load_ms": ms(load), "snapshot_round_trip_hash_equal": same,
+        // The same for the same scenario, people and ticks on any build that
+        // has not changed what happens.
+        "state_digest": digest.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+        "state_digest_ms": ms(digesting),
         "human_store_sync_ms": ms(store_sync),
         "peak_rss_bytes": peak_rss_bytes(),
         "threads": rayon::current_num_threads(),

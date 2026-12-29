@@ -7,12 +7,13 @@
 //! mining, charcoal processing, slope-checked construction, and food/water
 //! consumption through this single authoritative, deterministic timed pipeline.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use mk_core::human::HumanStatus;
 use mk_island::{DomainLevel, IslandDomain};
 use serde::{Deserialize, Serialize};
 
+use super::at_sea::{Mooring, Swimmer, ANCHOR_S};
 use super::economy::enterprise::PayReference;
 use super::embodiment::{CognitionProvider, EmbodimentError, MINIMUM_ADULT_CONSENT_AGE_YEARS};
 use super::estate_layout::Space;
@@ -39,12 +40,8 @@ pub const VESSEL_EQUIV_FLOOR_M2: f64 = 4.0;
 pub const SIMPLE_FRAME_LABOUR_SHARE: f64 = 0.10;
 /// Cargo/catch capacity of a wooden coastal vessel (kg).
 pub const VESSEL_CAPACITY_KG: f64 = 300.0;
-/// Baseline vessel rowing/sailing speed in still water (m/s).
+/// Speed of a rowed boat through the water (m/s). A choice.
 pub const VESSEL_BASE_SPEED_M_S: f64 = 1.8;
-/// Minimum net vessel ground speed against adverse ocean currents (m/s).
-pub const MIN_VESSEL_SPEED_M_S: f64 = 0.5;
-/// Maximum net vessel ground speed with favourable ocean currents (m/s).
-pub const MAX_VESSEL_SPEED_M_S: f64 = 6.0;
 
 /// Coastal hand-line/net catch rate per hour of active fishing (kg/h).
 pub const FISH_CATCH_RATE_KG_PER_HOUR: f64 = 12.0;
@@ -87,6 +84,24 @@ pub enum TimedActionRequest {
         vessel_id: u64,
         wanted_kg: f64,
     },
+    /// Let down the anchor of the boat one is in.
+    DropAnchor {
+        vessel_id: u64,
+    },
+    /// Haul it in again.
+    RaiseAnchor {
+        vessel_id: u64,
+    },
+    /// Go into the water, or on through it, and swim to a cell of sea or
+    /// land.
+    Swim {
+        dest_row: usize,
+        dest_col: usize,
+    },
+    /// Swim to a boat and climb in.
+    SwimToVessel {
+        vessel_id: u64,
+    },
     HarvestForest {
         kg_wanted: f64,
     },
@@ -116,6 +131,19 @@ pub enum TimedActionRequest {
     /// Work out and pay a business's wages once payday has come.
     ProcessPayroll {
         enterprise: String,
+    },
+    /// See the town's doctor, for oneself or somebody at home, and pay.
+    SeeDoctor,
+    /// Fetch and pay for a bottle of the petroleum business's gas to cook on.
+    BuyGas,
+    /// Buy the home one's household rents from the founders, with a mortgage
+    /// for what one does not have.
+    BuyHome,
+    /// Go through Gem Homes' books and write up rent a month overdue.
+    DocumentArrears,
+    /// Put a household out of a home whose unpaid rent has been written up.
+    EvictTenant {
+        house_label: String,
     },
 }
 
@@ -144,6 +172,18 @@ pub struct Vessel {
     pub wood_kg: f64,
     pub capacity_kg: f64,
     pub operator: Option<String>,
+    /// Where it lies (m); the middle of its cell until it has been moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_m: Option<(f64, f64)>,
+    #[serde(default, skip_serializing_if = "Mooring::is_tied")]
+    pub mooring: Mooring,
+    /// Everyone in it.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub aboard: BTreeSet<String>,
+    /// Turned over or full of water. It floats, but carries nobody until it
+    /// comes ashore.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub swamped: bool,
 }
 
 /// Regenerating coastal fish stock integrated with `IslandLife`.
@@ -170,6 +210,12 @@ pub enum ActiveTimedActionKind {
         dest_row: usize,
         dest_col: usize,
         disembark_vessel_id: Option<u64>,
+        /// Seconds of it on foot after leaving a boat.
+        #[serde(default)]
+        walk_s: f64,
+        /// Whether they have left the boat.
+        #[serde(default)]
+        ashore: bool,
     },
     BuildVessel {
         dock_row: usize,
@@ -181,10 +227,30 @@ pub enum ActiveTimedActionKind {
         vessel_id: u64,
         dest_row: usize,
         dest_col: usize,
+        /// Seconds on foot to the boat before getting in.
+        #[serde(default)]
+        walk_s: f64,
+        #[serde(default)]
+        arrived: bool,
     },
     Fish {
         vessel_id: u64,
         wanted_kg: f64,
+    },
+    DropAnchor {
+        vessel_id: u64,
+    },
+    RaiseAnchor {
+        vessel_id: u64,
+    },
+    Swim {
+        dest_row: usize,
+        dest_col: usize,
+        arrived: bool,
+    },
+    SwimToVessel {
+        vessel_id: u64,
+        arrived: bool,
     },
     HarvestForest {
         kg_wanted: f64,
@@ -217,6 +283,19 @@ pub enum ActiveTimedActionKind {
     ProcessPayroll {
         enterprise: String,
     },
+    /// See the town's doctor, for oneself or somebody at home, and pay.
+    SeeDoctor,
+    /// Fetch and pay for a bottle of the petroleum business's gas to cook on.
+    BuyGas,
+    /// Buy the home one's household rents from the founders, with a mortgage
+    /// for what one does not have.
+    BuyHome,
+    /// Go through Gem Homes' books and write up rent a month overdue.
+    DocumentArrears,
+    /// Put a household out of a home whose unpaid rent has been written up.
+    EvictTenant {
+        house_label: String,
+    },
 }
 
 impl ActiveTimedActionKind {
@@ -226,6 +305,10 @@ impl ActiveTimedActionKind {
             Self::BuildVessel { .. } => "BuildVessel",
             Self::TravelSea { .. } => "TravelSea",
             Self::Fish { .. } => "Fish",
+            Self::DropAnchor { .. } => "DropAnchor",
+            Self::RaiseAnchor { .. } => "RaiseAnchor",
+            Self::Swim { .. } => "Swim",
+            Self::SwimToVessel { .. } => "SwimToVessel",
             Self::HarvestForest { .. } => "HarvestForest",
             Self::MinePlacer { .. } => "MinePlacer",
             Self::ProcessCharcoal { .. } => "ProcessCharcoal",
@@ -234,6 +317,11 @@ impl ActiveTimedActionKind {
             Self::ConsumeWater { .. } => "ConsumeWater",
             Self::WorkEnterpriseShift { .. } => "WorkEnterpriseShift",
             Self::ProcessPayroll { .. } => "ProcessPayroll",
+            Self::SeeDoctor => "SeeDoctor",
+            Self::BuyGas => "BuyGas",
+            Self::BuyHome => "BuyHome",
+            Self::DocumentArrears => "DocumentArrears",
+            Self::EvictTenant { .. } => "EvictTenant",
         }
     }
 }
@@ -281,6 +369,9 @@ pub struct TimedActionState {
     #[serde(default)]
     pub reserved_wood_by_actor: BTreeMap<String, f64>,
     pub completed: VecDeque<CompletedTimedAction>,
+    /// Everyone in the water.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub in_the_sea: BTreeMap<String, Swimmer>,
 }
 
 impl TimedActionState {
@@ -292,6 +383,20 @@ impl TimedActionState {
             && self.reserved_wood_kg == 0.0
             && self.reserved_wood_by_actor.is_empty()
             && self.completed.is_empty()
+            && self.in_the_sea.is_empty()
+    }
+
+    /// The boat `inhabitant_id` is in.
+    pub fn boat_of(&self, inhabitant_id: &str) -> Option<u64> {
+        self.vessels
+            .values()
+            .find(|v| v.aboard.contains(inhabitant_id))
+            .map(|v| v.id)
+    }
+
+    /// Whether `inhabitant_id` is in a boat or in the water.
+    pub fn afloat(&self, inhabitant_id: &str) -> bool {
+        self.in_the_sea.contains_key(inhabitant_id) || self.boat_of(inhabitant_id).is_some()
     }
 
     pub(crate) fn reserved_wood_for(&self, inhabitant_id: &str) -> f64 {
@@ -323,11 +428,17 @@ impl TimedActionState {
         self.active.contains_key(inhabitant_id)
     }
 
-    /// Whether `inhabitant_id` is processing a business's pay.
-    pub fn is_processing_pay(&self, inhabitant_id: &str) -> bool {
-        self.active
-            .get(inhabitant_id)
-            .is_some_and(|a| matches!(a.kind, ActiveTimedActionKind::ProcessPayroll { .. }))
+    /// Whether `inhabitant_id`'s time may count as ordinary hours at
+    /// `enterprise`: not while they are in the middle of something else.
+    /// Processing pay and a hired shift are booked when they are done.
+    pub fn free_to_work_at(&self, inhabitant_id: &str, enterprise: &str) -> bool {
+        match self.active.get(inhabitant_id).map(|a| &a.kind) {
+            None => true,
+            Some(
+                ActiveTimedActionKind::DocumentArrears | ActiveTimedActionKind::EvictTenant { .. },
+            ) => enterprise == super::town::HOMES,
+            Some(_) => false,
+        }
     }
 
     /// Whether somebody is already processing `name`'s pay.
@@ -337,12 +448,50 @@ impl TimedActionState {
         })
     }
 
+    /// Whether somebody is with the doctor.
+    pub fn visit_in_hand(&self) -> bool {
+        self.active
+            .values()
+            .any(|a| matches!(a.kind, ActiveTimedActionKind::SeeDoctor))
+    }
+
+    /// Whether `id` is out fetching a bottle of gas.
+    pub fn fetching_gas(&self, id: &str) -> bool {
+        self.active
+            .get(id)
+            .is_some_and(|a| matches!(a.kind, ActiveTimedActionKind::BuyGas))
+    }
+
+    /// Whether somebody is already writing up overdue rent.
+    pub fn arrears_in_hand(&self) -> bool {
+        self.active
+            .values()
+            .any(|a| matches!(a.kind, ActiveTimedActionKind::DocumentArrears))
+    }
+
     /// Override autonomous movement/seeking while a human has an active timed
     /// action so `apply_movement`/`directed_seek_step` cannot hijack them,
     /// while pausing for urgent hydration or food needs.
     pub fn decision_override(&self, human: &HumanBeing) -> Option<AgentAction> {
-        if self.active.contains_key(human.agent_id()) {
-            if let Some(dying) = human.dying() {
+        if let Some(action) = self.active.get(human.agent_id()) {
+            let crossing_water = matches!(
+                action.kind,
+                ActiveTimedActionKind::TravelSea { .. }
+                    | ActiveTimedActionKind::TravelLand {
+                        disembark_vessel_id: Some(_),
+                        ..
+                    }
+                    | ActiveTimedActionKind::Swim { .. }
+                    | ActiveTimedActionKind::SwimToVessel { .. }
+            );
+            if crossing_water && self.afloat(human.agent_id()) {
+                // There is nothing to eat or drink out there: getting to
+                // the shore comes first.
+                Some(AgentAction {
+                    kind: ActionKind::Work,
+                    intensity: 1.0,
+                })
+            } else if let Some(dying) = human.dying() {
                 // No job is worth dying for.
                 Some(AgentAction {
                     kind: dying.remedy(),
@@ -425,6 +574,27 @@ impl TimedActionState {
                     "vessel {id} has invalid mass/capacity"
                 )));
             }
+            let lies_in = |(x, y): (f64, f64)| {
+                domain.cell_containing_m(DomainLevel::Medium, x, y) == Some(vessel.position)
+            };
+            if vessel.at_m.is_some_and(|at| !lies_in(at)) {
+                return Err(TimedActionError::InvalidSnapshot(format!(
+                    "vessel {id} lies outside its cell"
+                )));
+            }
+        }
+        for (id, s) in &self.in_the_sea {
+            let at = domain.cell_containing_m(DomainLevel::Medium, s.x_m, s.y_m);
+            if at.is_none_or(|(r, c)| *geophysics.land_mask.get(r, c))
+                || !s.in_water_s.is_finite()
+                || s.in_water_s < 0.0
+                || !s.cooled_c.is_finite()
+                || s.cooled_c < 0.0
+            {
+                return Err(TimedActionError::InvalidSnapshot(format!(
+                    "'{id}' is not anywhere in the sea"
+                )));
+            }
         }
         for (id, action) in &self.active {
             if id != &action.inhabitant_id {
@@ -504,6 +674,24 @@ pub enum TimedActionError {
         vessel_id: u64,
         vessel_pos: (usize, usize),
     },
+    /// The boat is not against the shore, so nobody can step into it.
+    VesselOutOfReach(u64),
+    /// Nor has it room for them.
+    VesselFull(u64),
+    VesselSwamped(u64),
+    CannotSwim,
+    /// They are not in the boat.
+    NotAboard(u64),
+    /// Wind and water are too strong to row or swim against.
+    CannotMakeHeadway,
+    /// The anchor rope is too short for the water here.
+    WaterTooDeep {
+        depth_m: f64,
+        deepest_m: f64,
+    },
+    /// The boat is not at anchor, or not free to be anchored.
+    NotAtAnchor(u64),
+    AlreadyMoored(u64),
     NoFisheryStock,
     Fishery(FisheryError),
     NoBiomassToHarvest,
@@ -557,6 +745,15 @@ pub enum TimedActionError {
         enterprise: String,
         inhabitant_id: String,
     },
+    /// Nobody at home needs the doctor, who is not in, has somebody with them
+    /// or costs more than there is to spare.
+    DoctorUnavailable,
+    /// The home has gas, the depot has none, or there is no money to spare.
+    GasUnavailable,
+    /// The home is not for sale to them, or the bank would refuse the loan.
+    HomeUnavailable,
+    /// No overdue rent to write up, or none written up at this home.
+    NoArrears(String),
     Labour(LabourError),
     Audit(String),
     InvalidSnapshot(String),
@@ -611,6 +808,22 @@ impl std::fmt::Display for TimedActionError {
                 f,
                 "actor must be at or adjacent to vessel {vessel_id} at {vessel_pos:?}"
             ),
+            Self::VesselOutOfReach(id) => {
+                write!(f, "vessel {id} is not alongside the shore; swim to it")
+            }
+            Self::VesselFull(id) => write!(f, "vessel {id} cannot carry another person"),
+            Self::VesselSwamped(id) => write!(f, "vessel {id} is full of water"),
+            Self::CannotSwim => write!(f, "actor never learned to swim"),
+            Self::NotAboard(id) => write!(f, "actor is not aboard vessel {id}"),
+            Self::CannotMakeHeadway => {
+                write!(f, "wind and current are too strong to make headway")
+            }
+            Self::WaterTooDeep { depth_m, deepest_m } => write!(
+                f,
+                "the sea is {depth_m:.0} m deep here; the anchor holds down to {deepest_m:.0} m"
+            ),
+            Self::NotAtAnchor(id) => write!(f, "vessel {id} is not at anchor"),
+            Self::AlreadyMoored(id) => write!(f, "vessel {id} is already held where it is"),
             Self::NoFisheryStock => write!(f, "coastal fishery stock is not enabled"),
             Self::Fishery(e) => write!(f, "{e}"),
             Self::NoBiomassToHarvest => write!(f, "current cell has no harvestable biomass"),
@@ -657,12 +870,25 @@ impl std::fmt::Display for TimedActionError {
             Self::PayrollInHand(name) => {
                 write!(f, "somebody is already processing the pay at '{name}'")
             }
+            Self::DoctorUnavailable => write!(
+                f,
+                "no consultation: none is needed, the doctor is not free or it cannot be paid for"
+            ),
+            Self::GasUnavailable => write!(
+                f,
+                "no gas: the home has some, the depot has none or it cannot be paid for"
+            ),
+            Self::HomeUnavailable => write!(
+                f,
+                "no sale: the home is not theirs to buy, owes rent or the bank refuses the loan"
+            ),
+            Self::NoArrears(name) => write!(f, "there is no overdue rent to act on at '{name}'"),
             Self::NotPayrollProcessor {
                 enterprise,
                 inhabitant_id,
             } => write!(
                 f,
-                "'{inhabitant_id}' may not process the pay at '{enterprise}': its administration \
+                "'{inhabitant_id}' may not keep the books of '{enterprise}': its administration \
                  team does, or its owners until it has one"
             ),
             Self::Labour(e) => write!(f, "{e}"),
@@ -698,7 +924,7 @@ impl From<LabourError> for TimedActionError {
     }
 }
 
-fn is_adjacent(a: (usize, usize), b: (usize, usize)) -> bool {
+pub(super) fn is_adjacent(a: (usize, usize), b: (usize, usize)) -> bool {
     a != b && a.0.abs_diff(b.0) <= 1 && a.1.abs_diff(b.1) <= 1
 }
 
@@ -723,6 +949,29 @@ fn min_structure_wood_kg(id: RecipeId) -> f64 {
 }
 
 impl IslandLife {
+    /// `id` takes up to `wanted_kg` of fish from the sea. Returns what there
+    /// was to take.
+    pub(super) fn land_catch(&mut self, id: &str, wanted_kg: f64) -> Result<f64, IslandLifeError> {
+        let now_s = self.sim_time_s;
+        let Some(fishery) = self.actions.fishery.as_mut() else {
+            return Ok(0.0);
+        };
+        let caught_kg = fishery
+            .stock
+            .harvest_biomass(wanted_kg / 1_000.0)
+            .map_err(|e| IslandLifeError::Audit(e.to_string()))?
+            * 1_000.0;
+        if caught_kg > 0.0 {
+            self.audited(|life, ledger| {
+                let _ = life.materials.land_fish(caught_kg, ledger);
+            })?;
+            self.society.credit_holding(id, Material::Meat, caught_kg);
+            self.skills
+                .practise(&self.learning, id, Task::Foraging, 1.0, now_s as f64);
+        }
+        Ok(caught_kg)
+    }
+
     /// Enable the island's coastal fish stock for timed vessel fishing and
     /// 6-hourly Schaefer regeneration.
     pub fn enable_coastal_fishery(
@@ -771,7 +1020,7 @@ impl IslandLife {
         Ok(started)
     }
 
-    fn start_timed_action(
+    pub(super) fn start_timed_action(
         &mut self,
         inhabitant_id: &str,
         request: TimedActionRequest,
@@ -837,28 +1086,36 @@ impl IslandLife {
                         col: dest_col,
                     });
                 }
-                let disembark_vessel_id = if !on_land {
-                    let vid = self
-                        .actions
-                        .vessels
-                        .values()
-                        .find(|v| {
-                            v.position == cur_cell
-                                && (v.operator.is_none()
-                                    || v.operator.as_deref() == Some(inhabitant_id))
-                        })
-                        .map(|v| v.id)
-                        .ok_or(TimedActionError::VesselRequiredOnSea)?;
-                    Some(vid)
-                } else {
-                    None
-                };
-                let from_m = self
-                    .domain
-                    .cell_center_m(DomainLevel::Medium, cur_cell.0, cur_cell.1);
                 let to_m = self
                     .domain
                     .cell_center_m(DomainLevel::Medium, dest_row, dest_col);
+                // By boat to the shore, and on foot from there.
+                let (from_m, row_s, disembark_vessel_id) = if on_land {
+                    let from_m =
+                        self.domain
+                            .cell_center_m(DomainLevel::Medium, cur_cell.0, cur_cell.1);
+                    (from_m, 0.0, None)
+                } else {
+                    let vessel = self
+                        .actions
+                        .boat_of(inhabitant_id)
+                        .and_then(|vid| self.actions.vessels.get(&vid))
+                        .ok_or(TimedActionError::VesselRequiredOnSea)?;
+                    if vessel
+                        .operator
+                        .as_deref()
+                        .is_some_and(|op| op != inhabitant_id)
+                    {
+                        return Err(TimedActionError::VesselInUse(vessel.id));
+                    }
+                    let boat_m = self.boat_at_m(vessel);
+                    let shore_m = self.nearest_in_cell((dest_row, dest_col), boat_m);
+                    let speed_m_s = self
+                        .rowing_m_s(boat_m, shore_m)
+                        .ok_or(TimedActionError::CannotMakeHeadway)?;
+                    let away_m = (shore_m.0 - boat_m.0).hypot(shore_m.1 - boat_m.1);
+                    (shore_m, away_m / speed_m_s, Some(vessel.id))
+                };
                 let dist_m = (to_m.0 - from_m.0).hypot(to_m.1 - from_m.1);
                 let climb = self.climb_m(from_m, to_m);
                 let walk_s = self
@@ -877,8 +1134,10 @@ impl IslandLife {
                         dest_row,
                         dest_col,
                         disembark_vessel_id,
+                        walk_s,
+                        ashore: false,
                     },
-                    walk_s.max(60.0),
+                    (row_s + walk_s).max(60.0),
                     walk_met,
                     carried_kg,
                 )
@@ -975,11 +1234,21 @@ impl IslandLife {
                 {
                     return Err(TimedActionError::VesselInUse(vessel_id));
                 }
-                if cur_cell != vessel.position && !is_adjacent(cur_cell, vessel.position) {
+                let aboard = vessel.aboard.contains(inhabitant_id);
+                if !aboard && !on_land {
+                    return Err(TimedActionError::NotAboard(vessel_id));
+                }
+                if !aboard && !is_adjacent(cur_cell, vessel.position) {
                     return Err(TimedActionError::NotAtVessel {
                         vessel_id,
                         vessel_pos: vessel.position,
                     });
+                }
+                if !aboard && !vessel.mooring.alongside() {
+                    return Err(TimedActionError::VesselOutOfReach(vessel_id));
+                }
+                if !aboard && !self.room_aboard(&vessel, inhabitant_id) {
+                    return Err(TimedActionError::VesselFull(vessel_id));
                 }
                 if cur_cell == (dest_row, dest_col) {
                     return Err(TimedActionError::AlreadyAtDestination {
@@ -987,39 +1256,40 @@ impl IslandLife {
                         col: dest_col,
                     });
                 }
-                let boarding =
-                    cur_cell != vessel.position && (dest_row, dest_col) == vessel.position;
+                let boarding = !aboard && (dest_row, dest_col) == vessel.position;
                 if !boarding && !is_adjacent(vessel.position, (dest_row, dest_col)) {
                     return Err(TimedActionError::DestinationNotAdjacent {
                         from: vessel.position,
                         to: (dest_row, dest_col),
                     });
                 }
-                let start_cell = if boarding { cur_cell } else { vessel.position };
-                let from_m =
-                    self.domain
-                        .cell_center_m(DomainLevel::Medium, start_cell.0, start_cell.1);
-                let to_m = self
-                    .domain
-                    .cell_center_m(DomainLevel::Medium, dest_row, dest_col);
-                let dx = to_m.0 - from_m.0;
-                let dy = to_m.1 - from_m.1;
-                let dist_m = dx.hypot(dy).max(1.0);
-                let (ux, uy) = (dx / dist_m, dy / dist_m);
-
-                // Sample regional ocean current (cm/s -> m/s) at the vessel's coarse cell.
-                let med_size = self.domain.cell_size_m(DomainLevel::Medium);
-                let coarse_size = self.domain.cell_size_m(DomainLevel::Coarse);
-                let cr = (((vessel.position.0 as f64 + 0.5) * med_size / coarse_size) as usize)
-                    .min(self.domain.rows(DomainLevel::Coarse) - 1);
-                let cc = (((vessel.position.1 as f64 + 0.5) * med_size / coarse_size) as usize)
-                    .min(self.domain.cols(DomainLevel::Coarse) - 1);
-                let current = self.physical.ocean.currents.get(cr, cc);
-                let current_along_m_s =
-                    (current.u_east * 0.01) * ux + (current.v_north * 0.01) * uy;
-                let speed_m_s = (VESSEL_BASE_SPEED_M_S + current_along_m_s)
-                    .clamp(MIN_VESSEL_SPEED_M_S, MAX_VESSEL_SPEED_M_S);
-                let duration_s = (dist_m / speed_m_s).max(60.0);
+                let boat_m = self.boat_at_m(&vessel);
+                // On foot from where they are to the boat.
+                let walk_s = if aboard {
+                    0.0
+                } else {
+                    let here =
+                        self.domain
+                            .cell_center_m(DomainLevel::Medium, cur_cell.0, cur_cell.1);
+                    let shore = self.nearest_in_cell(cur_cell, boat_m);
+                    self.labour.walking_time_s(
+                        &body,
+                        (shore.0 - here.0).hypot(shore.1 - here.1),
+                        self.climb_m(here, shore),
+                        carried_kg,
+                    )?
+                };
+                let row_s = if boarding {
+                    0.0
+                } else {
+                    let to_m = self
+                        .domain
+                        .cell_center_m(DomainLevel::Medium, dest_row, dest_col);
+                    let speed_m_s = self
+                        .rowing_m_s(boat_m, to_m)
+                        .ok_or(TimedActionError::CannotMakeHeadway)?;
+                    (to_m.0 - boat_m.0).hypot(to_m.1 - boat_m.1) / speed_m_s
+                };
                 let met = self.labour.met("walking_4_8_kmh_level")?;
                 if let Some(v) = self.actions.vessels.get_mut(&vessel_id) {
                     v.operator = Some(inhabitant_id.to_string());
@@ -1029,11 +1299,141 @@ impl IslandLife {
                         vessel_id,
                         dest_row,
                         dest_col,
+                        walk_s,
+                        arrived: false,
                     },
-                    duration_s,
+                    (walk_s + row_s).max(60.0),
                     met,
                     0.0,
                 )
+            }
+            request @ (TimedActionRequest::DropAnchor { vessel_id }
+            | TimedActionRequest::RaiseAnchor { vessel_id }) => {
+                let vessel = self
+                    .actions
+                    .vessels
+                    .get(&vessel_id)
+                    .ok_or(TimedActionError::UnknownVessel(vessel_id))?;
+                if !vessel.aboard.contains(inhabitant_id) {
+                    return Err(TimedActionError::NotAboard(vessel_id));
+                }
+                if vessel
+                    .operator
+                    .as_deref()
+                    .is_some_and(|op| op != inhabitant_id)
+                {
+                    return Err(TimedActionError::VesselInUse(vessel_id));
+                }
+                let kind = if matches!(request, TimedActionRequest::DropAnchor { .. }) {
+                    if vessel.mooring == Mooring::Anchored {
+                        return Err(TimedActionError::AlreadyMoored(vessel_id));
+                    }
+                    let depth_m = self.sea_depth_m(vessel.position);
+                    let deepest_m = self.water.deepest_anchorage_m();
+                    if depth_m > deepest_m {
+                        return Err(TimedActionError::WaterTooDeep { depth_m, deepest_m });
+                    }
+                    ActiveTimedActionKind::DropAnchor { vessel_id }
+                } else {
+                    if vessel.mooring != Mooring::Anchored {
+                        return Err(TimedActionError::NotAtAnchor(vessel_id));
+                    }
+                    ActiveTimedActionKind::RaiseAnchor { vessel_id }
+                };
+                let met = self.labour.met("walking_4_8_kmh_level")?;
+                if let Some(v) = self.actions.vessels.get_mut(&vessel_id) {
+                    v.operator = Some(inhabitant_id.to_string());
+                }
+                (kind, ANCHOR_S, met, 0.0)
+            }
+            request @ (TimedActionRequest::Swim { .. }
+            | TimedActionRequest::SwimToVessel { .. }) => {
+                if !self.can_swim(inhabitant_id) {
+                    return Err(TimedActionError::CannotSwim);
+                }
+                let boat = self.actions.boat_of(inhabitant_id);
+                let afloat = !on_land;
+                let (dest, kind) = match request {
+                    TimedActionRequest::SwimToVessel { vessel_id } => {
+                        let vessel = self
+                            .actions
+                            .vessels
+                            .get(&vessel_id)
+                            .ok_or(TimedActionError::UnknownVessel(vessel_id))?;
+                        if boat == Some(vessel_id) {
+                            return Err(TimedActionError::AlreadyAtDestination {
+                                row: vessel.position.0,
+                                col: vessel.position.1,
+                            });
+                        }
+                        if vessel.swamped {
+                            return Err(TimedActionError::VesselSwamped(vessel_id));
+                        }
+                        if !self.room_aboard(vessel, inhabitant_id) {
+                            return Err(TimedActionError::VesselFull(vessel_id));
+                        }
+                        (
+                            vessel.position,
+                            ActiveTimedActionKind::SwimToVessel {
+                                vessel_id,
+                                arrived: false,
+                            },
+                        )
+                    }
+                    TimedActionRequest::Swim { dest_row, dest_col } => {
+                        if dest_row >= rows
+                            || dest_col >= cols
+                            || (on_land && *land_mask.get(dest_row, dest_col))
+                        {
+                            return Err(TimedActionError::InvalidCell {
+                                row: dest_row,
+                                col: dest_col,
+                            });
+                        }
+                        (
+                            (dest_row, dest_col),
+                            ActiveTimedActionKind::Swim {
+                                dest_row,
+                                dest_col,
+                                arrived: false,
+                            },
+                        )
+                    }
+                    _ => unreachable!("only the two swims get here"),
+                };
+                if !(is_adjacent(cur_cell, dest) || (afloat && cur_cell == dest)) {
+                    return Err(TimedActionError::DestinationNotAdjacent {
+                        from: cur_cell,
+                        to: dest,
+                    });
+                }
+                // In at the shore, or over the side.
+                let from = if let Some(s) = self.actions.in_the_sea.get(inhabitant_id) {
+                    (s.x_m, s.y_m)
+                } else if let Some(v) = boat.and_then(|vid| self.actions.vessels.get(&vid)) {
+                    self.boat_at_m(v)
+                } else {
+                    let here =
+                        self.domain
+                            .cell_center_m(DomainLevel::Medium, cur_cell.0, cur_cell.1);
+                    self.nearest_in_cell(dest, here)
+                };
+                let to = match &kind {
+                    ActiveTimedActionKind::SwimToVessel { vessel_id, .. } => {
+                        self.boat_at_m(&self.actions.vessels[vessel_id])
+                    }
+                    _ if *land_mask.get(dest.0, dest.1) => self.nearest_in_cell(dest, from),
+                    _ => self
+                        .domain
+                        .cell_center_m(DomainLevel::Medium, dest.0, dest.1),
+                };
+                let away_m = (to.0 - from.0).hypot(to.1 - from.1);
+                let duration_s = (away_m / (self.water.swim_m_s * human.strength())).max(60.0);
+                let met = self.labour.met("swimming_open_water")?;
+                if !self.actions.in_the_sea.contains_key(inhabitant_id) {
+                    self.puts_in_the_water(inhabitant_id, from);
+                }
+                (kind, duration_s, met, 0.0)
             }
             TimedActionRequest::Fish {
                 vessel_id,
@@ -1055,11 +1455,8 @@ impl IslandLife {
                 {
                     return Err(TimedActionError::VesselInUse(vessel_id));
                 }
-                if cur_cell != vessel.position || *land_mask.get(cur_cell.0, cur_cell.1) {
-                    return Err(TimedActionError::NotAtVessel {
-                        vessel_id,
-                        vessel_pos: vessel.position,
-                    });
+                if !vessel.aboard.contains(inhabitant_id) {
+                    return Err(TimedActionError::NotAboard(vessel_id));
                 }
                 if !wanted_kg.is_finite() || wanted_kg <= 0.0 || wanted_kg > vessel.capacity_kg {
                     return Err(TimedActionError::InvalidAmount(format!(
@@ -1455,6 +1852,72 @@ impl IslandLife {
                     0.0,
                 )
             }
+            TimedActionRequest::SeeDoctor => {
+                let audit =
+                    |e: super::life::IslandLifeError| TimedActionError::Audit(e.to_string());
+                if self.actions.visit_in_hand()
+                    || !self.can_see_doctor(inhabitant_id).map_err(audit)?
+                {
+                    return Err(TimedActionError::DoctorUnavailable);
+                }
+                let consultation_s = self.service_models().map_err(audit)?.consultation_s;
+                let met = self.labour.met(AWAKE_AT_HOME_ACTIVITY)?;
+                (ActiveTimedActionKind::SeeDoctor, consultation_s, met, 0.0)
+            }
+            TimedActionRequest::BuyGas => {
+                let audit =
+                    |e: super::life::IslandLifeError| TimedActionError::Audit(e.to_string());
+                if !self.can_buy_gas(inhabitant_id).map_err(audit)? {
+                    return Err(TimedActionError::GasUnavailable);
+                }
+                let errand_s = self.bottled_gas_models().map_err(audit)?.errand_s;
+                let met = self.labour.met(AWAKE_AT_HOME_ACTIVITY)?;
+                (ActiveTimedActionKind::BuyGas, errand_s, met, 0.0)
+            }
+            TimedActionRequest::BuyHome => {
+                let audit =
+                    |e: super::life::IslandLifeError| TimedActionError::Audit(e.to_string());
+                if self.home_loan_for(inhabitant_id).map_err(audit)?.is_none() {
+                    return Err(TimedActionError::HomeUnavailable);
+                }
+                let errand_s = self.bottled_gas_models().map_err(audit)?.errand_s;
+                let met = self.labour.met(AWAKE_AT_HOME_ACTIVITY)?;
+                (ActiveTimedActionKind::BuyHome, errand_s, met, 0.0)
+            }
+            request @ (TimedActionRequest::DocumentArrears
+            | TimedActionRequest::EvictTenant { .. }) => {
+                let homes = super::town::HOMES.to_string();
+                if !self
+                    .payroll_processors(&homes)
+                    .iter()
+                    .any(|id| id == inhabitant_id)
+                {
+                    return Err(TimedActionError::NotPayrollProcessor {
+                        enterprise: homes,
+                        inhabitant_id: inhabitant_id.to_string(),
+                    });
+                }
+                let kind = match request {
+                    TimedActionRequest::EvictTenant { house_label } => {
+                        if !self.may_be_evicted(&house_label) {
+                            return Err(TimedActionError::NoArrears(house_label));
+                        }
+                        ActiveTimedActionKind::EvictTenant { house_label }
+                    }
+                    _ => {
+                        if self.actions.arrears_in_hand() || self.arrears_to_document().is_empty() {
+                            return Err(TimedActionError::NoArrears(homes));
+                        }
+                        ActiveTimedActionKind::DocumentArrears
+                    }
+                };
+                // Nobody has timed this: it is taken to be as long as a small
+                // business's other round of bookkeeping, a pay run by hand.
+                let pay = PayReference::from_reference(self.labour.library())
+                    .map_err(|e| TimedActionError::Audit(e.to_string()))?;
+                let met = self.labour.met(AWAKE_AT_HOME_ACTIVITY)?;
+                (kind, pay.pay_run_hours * 3_600.0, met, 0.0)
+            }
         };
 
         let label = kind.label().to_string();
@@ -1501,25 +1964,43 @@ impl IslandLife {
                 self.actions.cancel_for(&id);
                 continue;
             }
+            // A swimmer's work is counted as they swim (`IslandLife::swim`).
+            if let Some(action) = self.actions.active.get_mut(&id) {
+                if let ActiveTimedActionKind::Swim { arrived, .. }
+                | ActiveTimedActionKind::SwimToVessel { arrived, .. } = action.kind
+                {
+                    action.worked_s = (action.worked_s + dt_s).min(action.duration_s);
+                    if arrived {
+                        finished.extend(self.actions.active.remove(&id));
+                    }
+                    continue;
+                }
+            }
             // Out for food or water, they are not at the task.
-            if human.circadian.asleep
-                || self.foraging.contains_key(&id)
-                || self.water_trips.contains_key(&id)
-                || matches!(
-                    human.economy_action.kind,
-                    ActionKind::Rest | ActionKind::SeekWater | ActionKind::SeekFood
-                )
-            {
+            if !self.is_at_task(&id) {
                 continue;
             }
             let body = LabourBody::from_human(human);
             let (met, carried_kg, done) = {
                 let action = self.actions.active.get_mut(&id).expect("listed");
                 action.worked_s += dt_s;
+                // A boat gets there when wind and water let it.
+                let there = match action.kind {
+                    ActiveTimedActionKind::TravelSea { arrived, .. } => Some(arrived),
+                    ActiveTimedActionKind::TravelLand {
+                        disembark_vessel_id: Some(_),
+                        ashore: false,
+                        ..
+                    } => Some(false),
+                    _ => None,
+                };
+                if there.is_some() {
+                    action.worked_s = action.worked_s.min(action.duration_s);
+                }
                 (
                     action.met,
                     action.carried_kg,
-                    action.worked_s + 1e-9 >= action.duration_s,
+                    there.unwrap_or(action.worked_s + 1e-9 >= action.duration_s),
                 )
             };
             let extra = self
@@ -1570,6 +2051,7 @@ impl IslandLife {
                     dest_row,
                     dest_col,
                     disembark_vessel_id,
+                    ..
                 } => {
                     if let Some(h) = self.humans.registry.get_human_mut(&id) {
                         h.set_runtime_position(GridPosition::new(dest_row as i32, dest_col as i32));
@@ -1606,6 +2088,13 @@ impl IslandLife {
                     wood_kg,
                 } => {
                     let vid = self.actions.next_vessel_id.saturating_add(1).max(1);
+                    // Made fast to the shore its builder stands on.
+                    let ashore = self.standing_cell(&id, rows, cols);
+                    let at_m = self.nearest_in_cell(
+                        (dock_row, dock_col),
+                        self.domain
+                            .cell_center_m(DomainLevel::Medium, ashore.0, ashore.1),
+                    );
                     self.actions.next_vessel_id = vid;
                     self.actions.vessels.insert(
                         vid,
@@ -1617,28 +2106,45 @@ impl IslandLife {
                             wood_kg,
                             capacity_kg: VESSEL_CAPACITY_KG,
                             operator: None,
+                            at_m: Some(at_m),
+                            mooring: Mooring::Tied,
+                            aboard: BTreeSet::new(),
+                            swamped: false,
                         },
                     );
                     self.skills
                         .practise(&self.learning, &id, Task::Building, 1.0, now_s);
                     amount = wood_kg;
                 }
-                ActiveTimedActionKind::TravelSea {
-                    vessel_id,
-                    dest_row,
-                    dest_col,
-                } => {
+                // The boat and its people are where they got to already.
+                ActiveTimedActionKind::TravelSea { vessel_id, .. } => {
                     if let Some(v) = self.actions.vessels.get_mut(&vessel_id) {
-                        v.position = (dest_row, dest_col);
                         if v.operator.as_deref() == Some(&id) {
                             v.operator = None;
                         }
                     }
-                    if let Some(h) = self.humans.registry.get_human_mut(&id) {
-                        h.set_runtime_position(GridPosition::new(dest_row as i32, dest_col as i32));
-                    }
-                    self.positions.0.remove(&id);
                     amount = 1.0;
+                }
+                ActiveTimedActionKind::Swim { .. } | ActiveTimedActionKind::SwimToVessel { .. } => {
+                    amount = 1.0
+                }
+                ActiveTimedActionKind::DropAnchor { vessel_id }
+                | ActiveTimedActionKind::RaiseAnchor { vessel_id } => {
+                    let holds = matches!(action.kind, ActiveTimedActionKind::DropAnchor { .. })
+                        && self.actions.vessels.get(&vessel_id).is_some_and(|v| {
+                            self.sea_depth_m(v.position) <= self.water.deepest_anchorage_m()
+                        });
+                    if let Some(v) = self.actions.vessels.get_mut(&vessel_id) {
+                        v.operator = None;
+                        // Drifted into deep water meanwhile, it finds no
+                        // bottom.
+                        v.mooring = if holds {
+                            Mooring::Anchored
+                        } else {
+                            Mooring::Adrift
+                        };
+                        amount = 1.0;
+                    }
                 }
                 ActiveTimedActionKind::Fish {
                     vessel_id,
@@ -1649,24 +2155,7 @@ impl IslandLife {
                             v.operator = None;
                         }
                     }
-                    let caught_kg = if let Some(fishery) = self.actions.fishery.as_mut() {
-                        fishery
-                            .stock
-                            .harvest_biomass(wanted_kg / 1_000.0)
-                            .map_err(|e| IslandLifeError::Audit(e.to_string()))?
-                            * 1_000.0
-                    } else {
-                        0.0
-                    };
-                    if caught_kg > 0.0 {
-                        self.audited(|life, ledger| {
-                            let _ = life.materials.land_fish(caught_kg, ledger);
-                        })?;
-                        self.society.credit_holding(&id, Material::Meat, caught_kg);
-                        self.skills
-                            .practise(&self.learning, &id, Task::Foraging, 1.0, now_s);
-                    }
-                    amount = caught_kg;
+                    amount = self.land_catch(&id, wanted_kg)?;
                 }
                 ActiveTimedActionKind::HarvestForest { kg_wanted } => {
                     let cell = self.standing_cell(&id, rows, cols);
@@ -1856,6 +2345,21 @@ impl IslandLife {
                 }
                 ActiveTimedActionKind::ProcessPayroll { enterprise } => {
                     amount = self.pay_staff(&enterprise, &id, action.duration_s)? as f64;
+                }
+                ActiveTimedActionKind::SeeDoctor => {
+                    amount = self.finish_consultation(&id)? as f64;
+                }
+                ActiveTimedActionKind::BuyGas => {
+                    amount = self.buy_gas(&id)? as f64;
+                }
+                ActiveTimedActionKind::BuyHome => {
+                    amount = self.buy_home(&id)? as f64;
+                }
+                ActiveTimedActionKind::DocumentArrears => {
+                    amount = self.document_arrears(&id) as f64;
+                }
+                ActiveTimedActionKind::EvictTenant { house_label } => {
+                    amount = f64::from(u8::from(self.evict(&id, &house_label)));
                 }
             }
 

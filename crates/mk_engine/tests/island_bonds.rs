@@ -8,6 +8,7 @@ use mk_core::canon::CanonLocked;
 use mk_core::human::{BiologicalSex, HumanStatus};
 use mk_core::rng::RngRegistry;
 use mk_engine::humans::bonds::{Closeness, CASUAL_FRIEND_H, CLOSE_FRIEND_H, FRIEND_H};
+use mk_engine::humans::emotion::Feeling;
 use mk_engine::humans::{ActionKind, HumanBeing, HumanSystem};
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::place_memory::KnownPlaces;
@@ -74,6 +75,17 @@ fn the_figures_are_the_reference_packs() {
     assert_eq!(hours.get("casual friend", "hours"), Some(CASUAL_FRIEND_H));
     assert_eq!(hours.get("friend", "hours"), Some(FRIEND_H));
     assert_eq!(hours.get("close friend", "hours"), Some(CLOSE_FRIEND_H));
+    assert_eq!(
+        table("time_use").get("socialising and communicating", "everybody"),
+        Some(mk_engine::humans::needs::COMPANY_SATISFIES_H)
+    );
+    let craving = library
+        .item(ReferenceDomain::Humans, "isolation_that_brings_craving")
+        .unwrap();
+    assert_eq!(
+        craving.point(),
+        Some(mk_engine::humans::needs::COMPANY_WEARS_OFF_H)
+    );
     let effort = table("social_effort_by_layer");
     let get = |layer: &str, column: &str| effort.get(layer, column).unwrap();
     for (layer, closeness) in [
@@ -226,7 +238,13 @@ fn a_close_friend_is_mourned_and_a_passing_acquaintance_is_not() {
         .age_years = 200.0;
     life.advance(STEP).unwrap();
     assert_ne!(person(&life, dying).profile.status, HumanStatus::Alive);
-    assert!(mood(&life, friend) < before.0 - 10.0);
+    // As a sibling is, times how strongly this person feels things.
+    let mourner = person(&life, friend);
+    let intensity = mourner.profile.temperament_matrix.emotional_intensity;
+    let grief = 0.3 * (0.75 + 0.5 * f64::from(intensity));
+    let sorrow = mourner.emotion.stirred(Feeling::Sadness);
+    assert!((sorrow - grief).abs() < 0.02, "{sorrow} against {grief}");
+    assert!(mood(&life, friend) < before.0);
     assert!(mood(&life, acquaintance) > before.1 - 5.0);
 }
 

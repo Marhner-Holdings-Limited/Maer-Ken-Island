@@ -9,11 +9,18 @@ use mk_core::canon::CanonLocked;
 use mk_core::human::{BiologicalSex, HumanId, HumanSchema};
 use mk_core::rng::RngRegistry;
 use mk_engine::humans::autonomy::mood_odds;
+use mk_engine::humans::comprehensive_emotion::TAXONOMY;
+use mk_engine::humans::dark_triad::{
+    MACHIAVELLIANISM, MACHIAVELLIANISM_WITH_NARCISSISM, MACHIAVELLIANISM_WITH_PSYCHOPATHY,
+    NARCISSISM, PSYCHOPATHY, PSYCHOPATHY_WITH_NARCISSISM,
+};
 use mk_engine::humans::emotion::{Feeling, JOY_LASTS_H, SADNESS_LASTS_H};
+use mk_engine::humans::feelings::{FORGIVENESS_LOG_ODDS, STRAY_IN_A_YEAR};
 use mk_engine::humans::lifecycle::conceive_embryo;
 use mk_engine::humans::reproduction::{Pregnancy, GESTATION_YEARS};
 use mk_engine::humans::{ActionKind, AgentWorldObservation, HumanBeing};
 use mk_engine::regional::commands::IslandCommand;
+use mk_engine::regional::economy::money::Holder;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::town::HEALTH;
 use mk_engine::validation::{default_reference_dir, ReferenceDomain, ReferenceLibrary};
@@ -66,6 +73,74 @@ fn the_figures_are_the_reference_packs() {
     let lasts = table("emotion_episode_duration");
     assert_eq!(lasts.get("joy", "hours"), Some(JOY_LASTS_H));
     assert_eq!(lasts.get("sadness", "hours"), Some(SADNESS_LASTS_H));
+    // The rest by their own name, or by the nearest the source asked about.
+    for feeling in Feeling::ALL {
+        let asked = match feeling {
+            Feeling::Love | Feeling::Nostalgia => "being_touched",
+            Feeling::Hate | Feeling::Resentment => "hatred",
+            Feeling::Pity => "compassion",
+            Feeling::Despair => "desperation",
+            Feeling::Embarrassment => "shame",
+            Feeling::Envy => "jealousy",
+            Feeling::Contempt => "disgust",
+            Feeling::Triumph => "pride",
+            Feeling::Awe => "admiration",
+            Feeling::Curiosity | Feeling::Schadenfreude => "enthusiasm",
+            named => named.name(),
+        };
+        assert_eq!(
+            lasts.get(asked, "hours"),
+            Some(feeling.lasts_h()),
+            "{feeling:?}"
+        );
+    }
+    let ratings = table("emotion_word_ratings");
+    for emotion in &TAXONOMY {
+        let rated = ["valence", "arousal", "dominance"].map(|c| ratings.get(emotion.name, c));
+        assert_eq!(rated, emotion.rated.map(Some), "{}", emotion.name);
+    }
+    let (norms, inherited) = (table("dark_triad_norms"), table("dark_triad_heritability"));
+    for (name, norm) in [
+        ("narcissism", NARCISSISM),
+        ("machiavellianism", MACHIAVELLIANISM),
+        ("psychopathy", PSYCHOPATHY),
+    ] {
+        let columns = ["men_mean", "men_sd", "women_mean", "women_sd", "alpha"];
+        let ours = [
+            norm.men.0,
+            norm.men.1,
+            norm.women.0,
+            norm.women.1,
+            norm.alpha,
+        ];
+        assert_eq!(columns.map(|c| norms.get(name, c)), ours.map(Some));
+        assert_eq!(
+            inherited.get(name, "additive_genetic"),
+            Some(norm.heritability)
+        );
+    }
+    let together = table("dark_triad_correlations");
+    for (pair, r) in [
+        (
+            "machiavellianism_psychopathy",
+            MACHIAVELLIANISM_WITH_PSYCHOPATHY,
+        ),
+        (
+            "machiavellianism_narcissism",
+            MACHIAVELLIANISM_WITH_NARCISSISM,
+        ),
+        ("psychopathy_narcissism", PSYCHOPATHY_WITH_NARCISSISM),
+    ] {
+        assert_eq!(together.get(pair, "r"), Some(r));
+    }
+    assert_eq!(
+        table("forgiveness_over_time").get("3_months", "log_odds"),
+        Some(FORGIVENESS_LOG_ODDS)
+    );
+    assert_eq!(
+        table("affair_in_a_year").get("married", "share"),
+        Some(STRAY_IN_A_YEAR)
+    );
     let odds = table("mood_activity_odds");
     for (action, activity) in [
         (ActionKind::Explore, "nature"),
@@ -189,6 +264,17 @@ fn pay_that_comes_gladdens_and_pay_that_does_not_saddens() {
                 cents: 1_000_000,
             })
             .expect("the founders fund the clinic");
+        } else {
+            // The founders would make up the pay if they had anything.
+            let (now_s, money) = (life.sim_time_s, life.money.as_mut().unwrap());
+            for founder in ["Gem-D", "Gem-K"] {
+                let founder = Holder::Person(founder.to_string());
+                let held = money.ledger.balance(&founder);
+                money
+                    .ledger
+                    .transfer(now_s, &founder, &Holder::Bank, held, "spent")
+                    .expect("it is theirs");
+            }
         }
         let clinic = life
             .money
@@ -222,6 +308,12 @@ fn pay_that_comes_gladdens_and_pay_that_does_not_saddens() {
         } else {
             assert!(change < -5.0, "unpaid: {change}");
         }
+        let worker = person(&life, &worker);
+        for owner in ["Gem-D", "Gem-K"] {
+            assert_eq!(worker.grudge_against(owner) > 0.1, !funded, "{owner}");
+        }
+        assert_eq!(worker.emotion.stirred(Feeling::Anger) > 0.1, !funded);
+        assert_eq!(worker.emotion.stirred(Feeling::Relief) > 0.1, funded);
     }
 }
 
@@ -264,9 +356,31 @@ fn a_new_child_gladdens_both_parents() {
 }
 
 #[test]
+fn everyone_feels_all_of_them_and_no_two_people_are_alike() {
+    let mut life = island();
+    for _ in 0..2 * 60 {
+        life.advance(STEP).unwrap();
+    }
+    let mut natures = std::collections::BTreeSet::new();
+    for human in life.humans.registry.iter() {
+        assert_eq!(human.comprehensive_emotion.felt.len(), TAXONOMY.len());
+        let strong = human.comprehensive_emotion.strongest(1)[0].1;
+        assert!(strong > 0.1, "{}: {strong}", human.agent_id());
+        if life.townsfolk.contains(human.agent_id()) {
+            natures.insert(format!("{:?}", human.dark_triad.facets()));
+        }
+    }
+    assert_eq!(natures.len(), life.townsfolk.len());
+}
+
+#[test]
 fn feelings_survive_a_save_and_old_saves_load_without_them() {
     let mut life = island();
     let id = life.townsfolk.iter().next().unwrap().clone();
+    let other = life.townsfolk.iter().nth(1).unwrap().clone();
+    let wronged = life.humans.registry.get_human_mut(&id).unwrap();
+    wronged.wronged_by(&other, 0.6);
+    wronged.moved_by(mk_engine::humans::feelings::ATTACKED, 1.0);
     life.humans
         .registry
         .get_human_mut(&id)

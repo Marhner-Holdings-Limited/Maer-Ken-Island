@@ -253,6 +253,8 @@ jobs:
         run: node --test scripts/tests/marine_cell_inspector.test.mjs
       - name: Town workforce lists real employees, not inferred ones
         run: node --test scripts/tests/town_workers.test.mjs
+      - name: Test the Town page's homes
+        run: node --test scripts/tests/town_homes.test.mjs
 
   # Known vulnerabilities in what the island depends on: the Rust lockfile
   # against the RustSec advisory database, and the computer service's npm

@@ -33,10 +33,10 @@ use crate::humans::observation::{
     biome_shelter_quality, build_observation, property_grants_computer, ObservationFacts,
 };
 use crate::humans::HumanSystem;
-use crate::organisms::property::{PropertySystem, StarterProperty};
+use crate::organisms::property::{PropertyBuildingKind, PropertySystem, StarterProperty};
 use crate::perception::{
-    daylight_fraction, Occupancy, FORAGE_HALF_SATURATION_NPP_KGC_M2_YR, KELVIN_TO_CELSIUS_OFFSET,
-    PRECIPITATION_HALF_SATURATION_MM_DAY, RUNOFF_HALF_SATURATION_MM_DAY,
+    daylight_fraction_of_peak, peak_insolation, Occupancy, FORAGE_HALF_SATURATION_NPP_KGC_M2_YR,
+    KELVIN_TO_CELSIUS_OFFSET, PRECIPITATION_HALF_SATURATION_MM_DAY, RUNOFF_HALF_SATURATION_MM_DAY,
     SURFACE_WATER_HALF_SATURATION_MM,
 };
 use crate::resource_economy::ResourceEconomyState;
@@ -104,6 +104,8 @@ pub struct RegionalHumanContext<'a> {
     pub computer_bridge: Option<&'a dyn crate::humans::computer_bridge::ComputerBridge>,
     /// Those with a job they could go and work at now, by agent id.
     pub jobs: &'a BTreeMap<String, OpenJob>,
+    /// The town's cell, and those with a home there.
+    pub town_homes: Option<((usize, usize), &'a std::collections::BTreeSet<String>)>,
     /// Set where the island feeds bodies what people have really eaten: what
     /// there is to eat, which is then what they see.
     pub counted_food: Option<CountedFood<'a>>,
@@ -217,6 +219,7 @@ pub fn bootstrap_regional_humans(
         .map_err(|_| RegionalHumanError::NoFoundersEstate)?;
     // They come to the island as a couple who know each other well.
     humans.spend_time_together("Gem-D", "Gem-K", crate::humans::bonds::CLOSE_FRIEND_H);
+    humans.make_partners("Gem-D", "Gem-K");
     let mut positions = HumanEstatePositions::default();
     for agent in &estate.owner_agent_ids {
         let label = format!("{agent}'s Bedroom");
@@ -346,6 +349,21 @@ pub fn observe(
     position: &GridPosition,
     agent_id: &str,
 ) -> AgentWorldObservation {
+    let peak = peak_insolation(&ctx.physical.insolation);
+    observe_under(ctx, positions, occupancy, tick, position, agent_id, peak)
+}
+
+/// [`observe`], given the [`peak_insolation`] everyone looking this step
+/// shares.
+fn observe_under(
+    ctx: &RegionalHumanContext<'_>,
+    positions: &HumanEstatePositions,
+    occupancy: &Occupancy,
+    tick: u64,
+    position: &GridPosition,
+    agent_id: &str,
+    peak_insolation_w_m2: f64,
+) -> AgentWorldObservation {
     let domain = ctx.domain;
     let medium = DomainLevel::Medium;
     let (rows, cols) = (domain.rows(medium), domain.cols(medium));
@@ -383,7 +401,13 @@ pub fn observe(
 
     // Inside the estate, the building around the human shelters them and
     // the computer room is where the computer can be used.
-    let here = positions.0.get(agent_id);
+    // Somebody who has just walked off the estate is still down as in the
+    // room they left until the end of this step; it does not cover them
+    // where they now are, and where they now are is not their home.
+    let here = positions.0.get(agent_id).filter(|p| {
+        let at = medium_cell_of(ctx.domain, p.position_m);
+        (at.row as usize, at.col as usize) == (r, c)
+    });
     let building_shelter = here.and_then(|p| match p.space {
         Space::Inside(id) => {
             let space = ctx.layout.spaces.iter().find(|s| s.id == id)?;
@@ -428,14 +452,30 @@ pub fn observe(
     let coarse_c =
         ((domain.cell_center_m(medium, r, c).0) / domain.cell_size_m(DomainLevel::Coarse)) as usize;
     let job = ctx.jobs.get(agent_id);
+    // A townsperson on the town's cell can go indoors at home.
+    let town_shelter = if ctx
+        .town_homes
+        .is_some_and(|(cell, housed)| cell == (r, c) && housed.contains(agent_id))
+    {
+        PropertyBuildingKind::House.shelter_quality()
+    } else {
+        0.0
+    };
     let mut observation = build_observation(&ObservationFacts {
         tick,
         ambient_temperature_c: temperature_k - KELVIN_TO_CELSIUS_OFFSET,
         hydration_access: hydration,
         resource_abundance: abundance,
-        shelter_quality: biome_shelter_quality(biome).max(building_shelter.unwrap_or(0.0)),
+        shelter_quality: biome_shelter_quality(biome)
+            .max(building_shelter.unwrap_or(0.0))
+            .max(town_shelter),
         social_density: occupancy.social_density(*position, true),
-        daylight_fraction: daylight_fraction(&physical.insolation, coarse_r, coarse_c),
+        daylight_fraction: daylight_fraction_of_peak(
+            &physical.insolation,
+            peak_insolation_w_m2,
+            coarse_r,
+            coarse_c,
+        ),
         biome,
         computer_access: gate && in_computer_room && powered,
         // Two separate affordances, and upstream is explicit about why:
@@ -518,6 +558,7 @@ pub fn step_regional_humans_with_decisions(
         .iter()
         .map(|h| (h.agent_id().to_string(), h.position))
         .collect();
+    let peak = peak_insolation(&ctx.physical.insolation);
     let occupancy = Occupancy::new_on(
         topology,
         humans
@@ -535,7 +576,17 @@ pub fn step_regional_humans_with_decisions(
         topology,
         economy,
         &ctx.physical.geophysics.elevation_m,
-        |position, agent_id| observe(ctx, &positions_ro, &occupancy, tick, position, agent_id),
+        |position, agent_id| {
+            observe_under(
+                ctx,
+                &positions_ro,
+                &occupancy,
+                tick,
+                position,
+                agent_id,
+                peak,
+            )
+        },
         ctx.computer_bridge,
         external_decision_for,
     );

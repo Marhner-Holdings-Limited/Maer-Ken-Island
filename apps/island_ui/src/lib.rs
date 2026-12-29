@@ -21,6 +21,7 @@ pub mod forest;
 pub mod foundry;
 pub mod human_inspector;
 pub mod inspectors;
+pub mod places;
 pub mod property;
 pub mod scene;
 pub mod source;
@@ -58,13 +59,14 @@ mod adapter_independence {
     /// where every vertex, normal, colour and transform is decided.
     #[test]
     fn nothing_that_builds_a_frame_asks_what_it_is_drawn_on() {
-        const SOURCES: [(&str, &str); 6] = [
+        const SOURCES: [(&str, &str); 7] = [
             ("terrain.rs", include_str!("terrain.rs")),
             ("scene.rs", include_str!("scene.rs")),
             ("estate.rs", include_str!("estate.rs")),
             ("camera.rs", include_str!("camera.rs")),
             ("property.rs", include_str!("property.rs")),
             ("source.rs", include_str!("source.rs")),
+            ("places.rs", include_str!("places.rs")),
         ];
         // Words that would mean a decision was made about the adapter.
         const ASKING: [&str; 7] = [

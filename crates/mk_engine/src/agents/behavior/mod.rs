@@ -25,9 +25,7 @@ pub enum ActionKind {
     Transfer,
     /// A deliberate harmful act against the nearest living adjacent human —
     /// physical (body vitals), emotional (fear/sadness), and potentially
-    /// lethal. Gated by `crate::governance::check` against the target
-    /// before any effect is applied (Reverence Veto refuses harm against
-    /// protected creator entities regardless of the attacker's state).
+    /// lethal. Nobody is exempt, the founders included.
     Harm,
     /// Work at a `PropertyBuildingKind::ComputerRoom` building — feeds
     /// `humans::technology::TechnologySnapshot::accumulated_knowledge`

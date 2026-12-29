@@ -26,6 +26,7 @@ use mk_core::biomes::BiomeType;
 use mk_core::flux::{FluxEntry, FluxKind, Ledger, Reservoir};
 use mk_core::grid::{Grid2, GridSpec};
 use mk_island::{DomainLevel, EstatePatchConfig, IslandDomain, LocalPatchSpec};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::ecology::RegionalEcologyState;
@@ -148,18 +149,64 @@ pub fn carbon_of_diameter(diameter_m: f64) -> f64 {
         * (WOOD_DENSITY_G_CM3 * d_cm * d_cm * height_of(diameter_m)).powf(0.976)
 }
 
+/// The widest stem (m) the inversion looks for.
+const WIDEST_STEM_M: f64 = 3.0;
+/// How far either side of Newton's answer, as a share of it, the bisection
+/// still weighs the stem. Several hundred times the rounding of
+/// [`carbon_of_diameter`].
+const WEIGHED_WITHIN: f64 = 1e-13;
+
 /// The stem diameter (m) whose carbon is `carbon_kgc`, by bisection.
 pub fn diameter_of_carbon(carbon_kgc: f64) -> f64 {
-    let (mut lo, mut hi) = (0.0_f64, 3.0_f64);
+    // About right for any stem the allometry covers; Newton does the rest.
+    diameter_of_carbon_near(carbon_kgc, 0.1 * (carbon_kgc.max(0.0) / 13.0).powf(0.4))
+}
+
+/// [`diameter_of_carbon`] to the last bit, from a `guess` at the diameter.
+///
+/// Newton's method finds the answer to within rounding first. The bisection
+/// then runs as it always has, but only works out a stem's carbon when the
+/// diameter is so near the answer that rounding could decide it.
+fn diameter_of_carbon_near(carbon_kgc: f64, guess: f64) -> f64 {
+    let (below, above) = bracket(carbon_kgc, guess).unwrap_or((0.0, f64::INFINITY));
+    let (mut lo, mut hi) = (0.0_f64, WIDEST_STEM_M);
     for _ in 0..60 {
         let mid = 0.5 * (lo + hi);
-        if carbon_of_diameter(mid) < carbon_kgc {
+        if mid == lo && lo > 0.0 {
+            // `lo` and `hi` are neighbours: nothing is left between them.
+            break;
+        }
+        if mid <= below || (mid < above && carbon_of_diameter(mid) < carbon_kgc) {
             lo = mid;
         } else {
             hi = mid;
         }
     }
     0.5 * (lo + hi)
+}
+
+/// Diameters just below and just above the one whose carbon is
+/// `carbon_kgc`, each checked to be on its side of it by far more than
+/// rounding. `None` where Newton's method does not settle.
+fn bracket(carbon_kgc: f64, guess: f64) -> Option<(f64, f64)> {
+    let mut d = guess;
+    for _ in 0..8 {
+        if !(d > 1e-6 && d < WIDEST_STEM_M) {
+            return None;
+        }
+        let ln_d = (d * 100.0).max(1.0).ln();
+        // d ln(carbon) / d ln(diameter), from `height_of`'s relation.
+        let slope = 0.976 * (2.0 + if ln_d > 0.0 { 0.76 - 0.068 * ln_d } else { 0.0 });
+        let step = (carbon_kgc / carbon_of_diameter(d)).ln() / slope;
+        d *= step.exp();
+        if step.abs() < 1e-8 {
+            let (below, above) = (d * (1.0 - WEIGHED_WITHIN), d * (1.0 + WEIGHED_WITHIN));
+            let sure = carbon_of_diameter(below) < carbon_kgc * (1.0 - WEIGHED_WITHIN)
+                && carbon_of_diameter(above) > carbon_kgc * (1.0 + WEIGHED_WITHIN);
+            return sure.then_some((below, above));
+        }
+    }
+    None
 }
 
 fn uniforms(seed: &[u8; 32], label: &[u8], ix: i64, iy: i64) -> [f64; 4] {
@@ -322,9 +369,14 @@ impl LocalVegetationPatch {
         let step_key = (self.next_id as i64).wrapping_add(dt_seconds as i64);
         let mut fallen: Vec<(f64, f64, f64)> = Vec::new();
         let seed = self.seed;
+        let dies: Vec<bool> = self
+            .trees
+            .par_iter()
+            .map(|t| t.alive && uniforms(&seed, b"mortality", t.id as i64, step_key)[0] < hazard)
+            .collect();
+        let mut dies = dies.into_iter();
         self.trees.retain(|t| {
-            let u = uniforms(&seed, b"mortality", t.id as i64, step_key)[0];
-            if t.alive && u < hazard {
+            if dies.next().unwrap_or(false) {
                 fallen.push((t.position_m.0, t.position_m.1, t.biomass_kgc));
                 false
             } else {
@@ -353,13 +405,14 @@ impl LocalVegetationPatch {
                     let (r, c) = ((y / size).floor() as usize, (x / size).floor() as usize);
                     (r.clamp(block.0, block.0 + 1), c.clamp(block.1, block.1 + 1))
                 };
-                for t in &mut self.trees {
+                self.trees.par_iter_mut().for_each(|t| {
                     if medium_of(t.position_m.0, t.position_m.1) == (row, col) {
                         t.biomass_kgc *= factor;
-                        t.stem_diameter_m = diameter_of_carbon(t.biomass_kgc);
+                        t.stem_diameter_m =
+                            diameter_of_carbon_near(t.biomass_kgc, t.stem_diameter_m);
                         t.height_m = height_of(t.stem_diameter_m);
                     }
-                }
+                });
                 for r in 0..self.patch.rows {
                     for c in 0..self.patch.cols {
                         let (x, y) = self.patch.cell_center_m(r, c);
@@ -676,4 +729,70 @@ pub fn seed_local_vegetation(
     }
     let _ = (state.centre_m, cell_m2);
     Ok(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The inversion as it was first written: sixty halvings, each weighing
+    /// the stem.
+    fn by_sixty_halvings(carbon_kgc: f64) -> f64 {
+        let (mut lo, mut hi) = (0.0_f64, 3.0_f64);
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if carbon_of_diameter(mid) < carbon_kgc {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        0.5 * (lo + hi)
+    }
+
+    #[test]
+    fn the_quick_inversion_is_the_slow_one_to_the_last_bit() {
+        let same = |carbon: f64, guess: f64| {
+            let slow = by_sixty_halvings(carbon);
+            assert_eq!(
+                diameter_of_carbon(carbon).to_bits(),
+                slow.to_bits(),
+                "{carbon} kgC"
+            );
+            assert_eq!(
+                diameter_of_carbon_near(carbon, guess).to_bits(),
+                slow.to_bits(),
+                "{carbon} kgC from {guess} m"
+            );
+        };
+        // Every size from a twig to more than the widest stem, each grown a
+        // little since its diameter was last worked out.
+        let widest = carbon_of_diameter(WIDEST_STEM_M);
+        let mut carbon = 1e-6;
+        let mut quick = 0;
+        while carbon < 2.0 * widest {
+            let before = by_sixty_halvings(carbon / 1.0003);
+            same(carbon, before);
+            quick += usize::from(bracket(carbon, before).is_some());
+            carbon *= 1.0017;
+        }
+        assert!(quick > 10_000, "only {quick} took the quick way");
+        // Nothing, the ends, and guesses that are no use.
+        for carbon in [
+            0.0,
+            -1.0,
+            widest,
+            widest * (1.0 - 1e-15),
+            1e300,
+            f64::INFINITY,
+        ] {
+            for guess in [0.0, 0.3, 3.0, f64::NAN] {
+                same(carbon, guess);
+            }
+        }
+        assert_eq!(
+            diameter_of_carbon(f64::NAN).to_bits(),
+            by_sixty_halvings(f64::NAN).to_bits()
+        );
+    }
 }

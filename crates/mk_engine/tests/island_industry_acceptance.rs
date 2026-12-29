@@ -12,7 +12,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use mk_core::canon::CanonLocked;
+use mk_engine::regional::economy::money::Holder;
 use mk_engine::regional::life::IslandLife;
+use mk_engine::regional::town::HOMES;
 use mk_island::IslandScenario;
 
 fn repo(path: &str) -> PathBuf {
@@ -138,6 +140,59 @@ fn slow_a_year_of_industry_and_money_closes_every_ledger_and_resumes_exactly() {
         .iter()
         .chain(&chain.store_kgc)
         .all(|v| v.is_finite() && *v >= 0.0));
+
+    // The town ran for the whole year on the same books: the meters show
+    // only power the plant delivered, and every lived-in home was billed.
+    let housing = life.housing.as_ref().expect("a town with homes");
+    let households = life.town_households();
+    let metered: f64 = housing.homes.iter().map(|h| h.meters.kwh_total).sum();
+    if let Some(power) = &housing.power {
+        assert!((metered - power.sold_kwh).abs() <= 1e-6 * power.sold_kwh.max(1.0));
+        let used = power.sold_kwh + power.line_loss_kwh + power.ballast_kwh;
+        assert!((power.generated_kwh - used).abs() <= 1e-6 * power.generated_kwh.max(1.0));
+    }
+    let landlord = Holder::Enterprise(HOMES.into());
+    let rent_seen = housing
+        .homes
+        .iter()
+        .any(|h| h.tenancy.rent_billing.owed > 0)
+        || money.ledger.balance(&landlord) > 0;
+    assert!(rent_seen, "a year of tenancies and no rent billed or paid");
+    for business in &money.enterprises {
+        eprintln!(
+            "  {}: {} staff, {} payslips, ${:.0} in the bank",
+            business.name,
+            business.staff.len(),
+            business.payslips.len(),
+            money.ledger.balance(&business.holder()) as f64 / 100.0
+        );
+    }
+    for home in &housing.homes {
+        eprintln!(
+            "  {}: {} living, rent owed ${:.0}, power owed ${:.0} (connected {}), school owed \
+             ${:.0}, evicted {}, owner {:?}, {:.0} kWh, {:.1} kg gas",
+            home.tenancy.house_label,
+            households.get(&home.household).map_or(0, Vec::len),
+            home.tenancy.rent_billing.owed as f64 / 100.0,
+            home.power_bill.owed as f64 / 100.0,
+            home.power_bill.connected,
+            home.school_bill.owed as f64 / 100.0,
+            home.tenancy.evicted,
+            home.owner,
+            home.meters.kwh_total,
+            home.gas.kg
+        );
+    }
+    for person in life.humans.registry.iter() {
+        let id = person.agent_id();
+        eprintln!(
+            "  {id}: {:?}, age {:.1}, energy stores {:.2}, ${:.0}",
+            person.profile.status,
+            person.development.age_years,
+            person.needs.energy_reserve,
+            money.ledger.balance(&Holder::Person(id.into())) as f64 / 100.0
+        );
+    }
     eprintln!(
         "a year: {} carbon and {} water audits, {:.0} m3 refined, {} fields, digest {}",
         life.audits_closed,

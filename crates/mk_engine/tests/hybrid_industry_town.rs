@@ -23,7 +23,9 @@ use mk_engine::regional::ecology::RegionalEcologyState;
 use mk_engine::regional::economy::enterprise::PayReference;
 use mk_engine::regional::economy::island::{IslandEconomy, Tenancy, PETROLEUM};
 use mk_engine::regional::economy::market::{Meters, Tariffs};
-use mk_engine::regional::economy::money::{BillingAccount, FinanceReference, Holder, MoneyError};
+use mk_engine::regional::economy::money::{
+    BillingAccount, FinanceReference, Holder, MoneyError, Movement,
+};
 use mk_engine::regional::embodiment::{AdmitExternalAccountRequest, DisconnectFallbackPolicy};
 use mk_engine::regional::geophysics::is_buildable_cell;
 use mk_engine::regional::industry::chain::{ChainModels, IndustryChain};
@@ -37,7 +39,6 @@ use mk_engine::regional::materials::{Material, MaterialLedger};
 use mk_engine::regional::replay::replay_island;
 use mk_engine::regional::society::{ExternalSocietyCommand, SocietyAction};
 use mk_engine::regional::soil::{SoilInputs, SoilNutrientState};
-use mk_engine::regional::town;
 use mk_engine::validation::{default_reference_dir, ReferenceLibrary};
 use mk_island::{DomainLevel, IslandProfile, IslandScenario};
 
@@ -530,6 +531,9 @@ fn the_farm_yields_only_what_is_worked_and_only_from_its_land() {
     assert_eq!(run(day_hours, true).0, 0.0, "bare land yields nothing");
 }
 
+/// A company nobody has founded: the town's own Gem Power is there already.
+const LINES: &str = "Town Lines";
+
 #[test]
 fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_and_external() {
     let mut life = island();
@@ -546,20 +550,20 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
         mk_engine::regional::society::NativeSocietyCommand {
             inhabitant_id: "Gem-D".to_string(),
             action: SocietyAction::RegisterEnterprise {
-                name: town::POWER.to_string(),
+                name: LINES.to_string(),
                 initial_capital_cents: 100_000,
             },
         },
     ))
-    .expect("Gem Power registered");
+    .expect("Town Lines registered");
 
-    // Native Gem-K and external Aria join Gem Power on equal minimum-or-higher wage terms.
+    // Native Gem-K and external Aria join Town Lines on equal minimum-or-higher wage terms.
     life.apply_command(IslandCommand::NativeSocietyAction(
         mk_engine::regional::society::NativeSocietyCommand {
             inhabitant_id: "Gem-D".to_string(),
             action: SocietyAction::OfferEmployment {
                 offer_id: "power-offer-native".to_string(),
-                enterprise: town::POWER.to_string(),
+                enterprise: LINES.to_string(),
                 candidate_id: "Gem-K".to_string(),
                 hourly_cents: 3_500,
                 admin: false,
@@ -582,7 +586,7 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
             inhabitant_id: "Gem-D".to_string(),
             action: SocietyAction::OfferEmployment {
                 offer_id: "power-offer-ext".to_string(),
-                enterprise: town::POWER.to_string(),
+                enterprise: LINES.to_string(),
                 candidate_id: aria_id.clone(),
                 hourly_cents: 3_500,
                 admin: false,
@@ -605,7 +609,7 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
     life.apply_command(IslandCommand::NativeTimedAction(NativeTimedActionCommand {
         inhabitant_id: "Gem-K".to_string(),
         request: TimedActionRequest::WorkEnterpriseShift {
-            enterprise: town::POWER.to_string(),
+            enterprise: LINES.to_string(),
             hours: 4.0,
         },
     }))
@@ -615,7 +619,7 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
             account_id: "acct-aria".to_string(),
             command_id: "aria-shift-1".to_string(),
             request: TimedActionRequest::WorkEnterpriseShift {
-                enterprise: town::POWER.to_string(),
+                enterprise: LINES.to_string(),
                 hours: 4.0,
             },
         },
@@ -630,6 +634,7 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
         .unwrap()
         .ledger
         .balance(&Holder::Person(aria_id.clone()));
+    let lines_before = life.money.as_ref().unwrap().ledger.log().len();
     let gem_k_before = life
         .money
         .as_ref()
@@ -641,21 +646,11 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
         .expect("payroll runs");
     // The town's own staff may have worked too, so others can be due with it.
     assert!(matches!(payroll, Applied::PaydayCalled { businesses } if businesses >= 1));
-    let business = life
-        .money
-        .as_ref()
-        .unwrap()
-        .enterprise(town::POWER)
-        .unwrap();
+    let business = life.money.as_ref().unwrap().enterprise(LINES).unwrap();
     assert!(business.payroll_due_s.is_some());
     // The owner processes the pay: it is their work, and takes time.
     for _ in 0..4_320 {
-        let business = life
-            .money
-            .as_ref()
-            .unwrap()
-            .enterprise(town::POWER)
-            .unwrap();
+        let business = life.money.as_ref().unwrap().enterprise(LINES).unwrap();
         if business.payroll_due_s.is_none() {
             break;
         }
@@ -667,9 +662,23 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
         money.ledger.balance(&Holder::Person(aria_id.clone())),
         aria_before + 14_000
     );
+    // On the same payday Gem-K, an owner, makes up what the clinic and the
+    // school are short of (owner, 2026-12-28).
+    let gem_k = Holder::Person("Gem-K".to_string());
+    let covered: i64 = money
+        .ledger
+        .log()
+        .iter()
+        .skip(lines_before)
+        .filter(|t| {
+            t.memo == "owners cover wages"
+                && matches!(&t.movement, Movement::Paid { from } if *from == gem_k)
+        })
+        .map(|t| t.cents)
+        .sum();
     assert_eq!(
-        money.ledger.balance(&Holder::Person("Gem-K".to_string())),
-        gem_k_before + 14_000
+        money.ledger.balance(&gem_k),
+        gem_k_before + 14_000 - covered
     );
     assert!(money.ledger.balance(&Holder::KiwiSaver(aria_id.clone())) > 0);
     assert!(money.ledger.balance(&Holder::KiwiSaver("Gem-K".into())) > 0);
@@ -698,7 +707,7 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
                 &tariffs,
                 &mut p_acct,
                 &mut w_acct,
-                town::POWER,
+                LINES,
                 "Gem Water",
                 None,
             )
@@ -735,7 +744,7 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
             &mut p_acct,
             &mut w_acct,
             "Town Housing",
-            town::POWER,
+            LINES,
             "Gem Water",
             Some(0),
         )
@@ -766,7 +775,7 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
             mk_engine::regional::society::NativeSocietyCommand {
                 inhabitant_id: "Gem-D".to_string(),
                 action: SocietyAction::RegisterEnterprise {
-                    name: town::POWER.to_string(),
+                    name: LINES.to_string(),
                     initial_capital_cents: 100_000,
                 },
             },

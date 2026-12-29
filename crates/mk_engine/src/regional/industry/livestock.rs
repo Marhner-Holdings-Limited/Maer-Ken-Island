@@ -99,10 +99,16 @@ pub struct Cohort {
     pub born_s: f64,
 }
 
+fn no_head(head: &f64) -> bool {
+    *head == 0.0
+}
+
 /// A breeding flock and herd and the young growing on.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stock {
     pub ewes: f64,
+    #[serde(default, skip_serializing_if = "no_head")]
+    pub rams: f64,
     pub cows: f64,
     pub calves: Vec<Cohort>,
     pub sows: f64,

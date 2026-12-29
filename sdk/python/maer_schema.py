@@ -70,6 +70,10 @@ TimedActionName = Literal[
     "build_vessel",
     "travel_sea",
     "fish",
+    "drop_anchor",
+    "raise_anchor",
+    "swim",
+    "swim_to_vessel",
     "harvest_forest",
     "mine_placer",
     "process_charcoal",
@@ -78,6 +82,10 @@ TimedActionName = Literal[
     "consume_water",
     "work_enterprise_shift",
     "process_payroll",
+    "evict_tenant",
+    "see_doctor",
+    "buy_gas",
+    "buy_home",
 ]
 
 _TIMED_ACTION_SPEC: dict[str, tuple[dict[str, str], set[str]]] = {
@@ -85,6 +93,10 @@ _TIMED_ACTION_SPEC: dict[str, tuple[dict[str, str], set[str]]] = {
     "build_vessel": ({"dock_row": "uint", "dock_col": "uint"}, set()),
     "travel_sea": ({"vessel_id": "uint", "dest_row": "uint", "dest_col": "uint"}, set()),
     "fish": ({"vessel_id": "uint", "wanted_kg": "pos_float"}, set()),
+    "drop_anchor": ({"vessel_id": "uint"}, set()),
+    "raise_anchor": ({"vessel_id": "uint"}, set()),
+    "swim": ({"dest_row": "uint", "dest_col": "uint"}, set()),
+    "swim_to_vessel": ({"vessel_id": "uint"}, set()),
     "harvest_forest": ({"kg_wanted": "pos_float"}, set()),
     "mine_placer": ({"site_id": "uint"}, set()),
     "process_charcoal": ({"wood_kg": "pos_float"}, set()),
@@ -96,6 +108,10 @@ _TIMED_ACTION_SPEC: dict[str, tuple[dict[str, str], set[str]]] = {
     "consume_water": ({"kg_wanted": "pos_float"}, set()),
     "work_enterprise_shift": ({"enterprise": "str", "hours": "pos_float"}, set()),
     "process_payroll": ({"enterprise": "str"}, set()),
+    "evict_tenant": ({"house_label": "str"}, set()),
+    "see_doctor": ({}, set()),
+    "buy_gas": ({}, set()),
+    "buy_home": ({}, set()),
 }
 
 

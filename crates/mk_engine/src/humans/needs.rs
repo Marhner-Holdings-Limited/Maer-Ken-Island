@@ -165,6 +165,25 @@ pub const MAX_ACTIVITY_MULTIPLE: f64 = 8.0;
 /// sweat rise with metabolic rate, by roughly half as much.
 const WATER_LOSS_PER_EXTRA_ACTIVITY: f64 = 0.5;
 
+/// Hours of socialising and communicating that satisfy somebody who had none:
+/// what people do of it in an average day (`time_use` in the relationships
+/// pack; BLS 2024).
+pub const COMPANY_SATISFIES_H: f64 = 0.57;
+/// Time constant (hours) over which the satisfaction of company wears off:
+/// after 10 hours alone people crave company as they crave food after 10 hours
+/// without (Tomova et al. 2020, *Nat. Neurosci.* 23:1597).
+pub const COMPANY_WEARS_OFF_H: f64 = 10.0;
+
+fn is_none_at_all(value: &f64) -> bool {
+    *value == 0.0
+}
+
+/// Where want becomes strain: glycogen or water left, sleep pressure (16
+/// hours awake after 8 asleep brings 0.62), and fat and protein left.
+const STRAINED_STORE: f64 = 0.35;
+const STRAINED_FATIGUE: f64 = 0.75;
+const STRAINED_RESERVE: f64 = 0.5;
+
 /// Runtime metabolic/survival snapshot for a human.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NeedsSnapshot {
@@ -186,6 +205,11 @@ pub struct NeedsSnapshot {
     pub hunger: f64,
     /// Subjective thirst drive, rises as hydration depletes
     pub thirst: f64,
+    /// How far the company they have had lately satisfies them (0.0 = none,
+    /// 1.0 = as much as they want); see [`Self::pass_time_in_company`].
+    /// Absent, so none, in states saved before company satisfied anybody.
+    #[serde(default, skip_serializing_if = "is_none_at_all")]
+    pub company: f64,
     pub status: SurvivalStatus,
 
     // Per-individual sensitivities/rates, taken from the canonical schema's
@@ -199,6 +223,20 @@ pub struct NeedsSnapshot {
 }
 
 impl NeedsSnapshot {
+    /// `hours` have passed, spent talking with somebody or not: company
+    /// satisfies, and the wish for it comes back. In a step longer than a day
+    /// it has all come back by the end.
+    pub fn pass_time_in_company(&mut self, hours: f64, talking: bool) {
+        if hours > 24.0 {
+            self.company = 0.0;
+            return;
+        }
+        if talking {
+            self.company += hours / COMPANY_SATISFIES_H;
+        }
+        self.company = self.company.clamp(0.0, 1.0) * (-hours / COMPANY_WEARS_OFF_H).exp();
+    }
+
     pub fn from_profile(profile: &HumanProfile) -> Self {
         let (hunger_sensitivity, thirst_sensitivity, fatigue_sensitivity, somnolence_sensitivity) =
             profile
@@ -241,6 +279,7 @@ impl NeedsSnapshot {
             energy_reserve: 1.0,
             hunger: (1.0 - glucose).clamp(0.0, 1.0),
             thirst: 0.2,
+            company: 0.0,
             status: SurvivalStatus::Nourished,
             hunger_sensitivity,
             thirst_sensitivity,
@@ -370,13 +409,18 @@ impl NeedsSnapshot {
 
         let status = if glucose < 0.1 || hydration < 0.1 || fatigue > 0.95 || energy_reserve < 0.2 {
             SurvivalStatus::Critical
-        } else if glucose < 0.35 || hydration < 0.35 || fatigue > 0.75 || energy_reserve < 0.5 {
+        } else if glucose < STRAINED_STORE
+            || hydration < STRAINED_STORE
+            || fatigue > STRAINED_FATIGUE
+            || energy_reserve < STRAINED_RESERVE
+        {
             SurvivalStatus::Strained
         } else {
             SurvivalStatus::Nourished
         };
 
         Self {
+            company: self.company,
             glucose,
             hydration,
             fatigue,
@@ -391,6 +435,23 @@ impl NeedsSnapshot {
             atp_consumption_rate: self.atp_consumption_rate,
             glucose_atp_conversion: self.glucose_atp_conversion,
         }
+    }
+
+    /// How far want has gone past what an ordinary day brings (0-1): the
+    /// worst of tiredness, hunger, thirst and wasting, each from where
+    /// [`SurvivalStatus::Strained`] begins. Being ready for bed or for
+    /// dinner is not hardship.
+    pub fn strain(&self) -> f64 {
+        [
+            (self.fatigue, STRAINED_FATIGUE),
+            (1.0 - self.glucose, 1.0 - STRAINED_STORE),
+            (1.0 - self.hydration, 1.0 - STRAINED_STORE),
+            (1.0 - self.energy_reserve, 1.0 - STRAINED_RESERVE),
+        ]
+        .into_iter()
+        .map(|(level, from)| (level - from) / (1.0 - from))
+        .fold(0.0, f64::max)
+        .clamp(0.0, 1.0)
     }
 
     /// Eat `fraction` (0 to 1) of the food that would replace everything the
@@ -445,6 +506,23 @@ mod tests {
         let snapshot = NeedsSnapshot::from_profile(&profile());
         assert!(snapshot.glucose > 0.0 && snapshot.glucose <= 1.0);
         assert!(matches!(snapshot.status, SurvivalStatus::Nourished));
+    }
+
+    #[test]
+    fn company_satisfies_and_the_wish_for_it_comes_back() {
+        let mut needs = NeedsSnapshot::from_profile(&profile());
+        assert_eq!(needs.company, 0.0, "they start wanting it");
+        for _ in 0..35 {
+            needs.pass_time_in_company(1.0 / 60.0, true);
+        }
+        assert!(needs.company > 0.9, "{} after a chat", needs.company);
+        for _ in 0..600 {
+            needs.pass_time_in_company(1.0 / 60.0, false);
+        }
+        assert!(needs.company < 0.4, "{} after ten hours", needs.company);
+        // A step of a week leaves nobody satisfied, as a week alone would not.
+        needs.pass_time_in_company(168.0, true);
+        assert_eq!(needs.company, 0.0);
     }
 
     #[test]

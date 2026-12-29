@@ -261,7 +261,7 @@ fn slice_9_hot_water_soil_nutrients_economy_and_job_choice_preserve_disabled_dig
 
     let mut life = small_island();
     assert!(life.hot_water.is_none());
-    assert!(life.soil_nutrients.is_none());
+    assert!(life.soil_nutrients.is_some(), "on every island");
     assert_eq!(life.state_digest(), baseline_digest);
 
     life.enable_hot_water_cylinder(
@@ -344,7 +344,9 @@ fn slice_10_hydro_states_staff_cottages_and_soil_nutrient_npp_preserve_disabled_
 
     let mut life = small_island();
     assert!(life.staff_cottages.is_empty());
-    assert!(life.hydro_plant_states.is_empty());
+    // Every plant's hours are counted, and none has run yet.
+    assert_eq!(life.hydro_plant_states.len(), life.energy.hydro.len());
+    assert!(life.hydro_plant_states.iter().all(|s| s.wear == 0.0));
     assert_eq!(life.state_digest(), baseline_digest);
 
     life.enable_soil_nutrients(0.1).unwrap();

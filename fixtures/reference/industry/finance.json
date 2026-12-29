@@ -14,9 +14,57 @@
       "key": "rbnz_b30",
       "citation": "Reserve Bank of New Zealand, statistics series B30, New residential mortgage weighted average interest rates (simple average of the month's new lending), rbnz.govt.nz/statistics/series/exchange-and-interest-rates/new-residential-mortgage-weighted-average-interest-rates, April 2026 column, retrieved 2026-10-15. The bank's site refuses automated readers, so the table was read from a search engine's indexed copy of the page.",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "rnz_reinz_2025_12",
+      "citation": "RNZ (January 2026). Confidence returning to property market, REINZ says, rnz.co.nz/news/business/584683/confidence-returning-to-property-market-reinz-says, reporting the Real Estate Institute of New Zealand's December 2025 data, retrieved 2026-12-28.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "rnz_lvr_2025_10",
+      "citation": "RNZ (14 October 2025). Reserve Bank proposes easing loan-to-value ratios, rnz.co.nz/news/national/575892/reserve-bank-proposes-easing-loan-to-value-ratios, retrieved 2026-12-28.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "trademe_lvr_2025",
+      "citation": "Trade Me Property (2025). Reserve Bank to loosen mortgage lending rules, trademe.co.nz/c/property/article/reserve-bank-to-loosen-mortgage-lending-rules, retrieved 2026-12-28.",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
+    {
+      "key": "median_house_price_nz_2025_12",
+      "description": "National median price of New Zealand homes sold, December 2025",
+      "unit": "NZD",
+      "source": "rnz_reinz_2025_12",
+      "confidence": "high",
+      "value": {
+        "point": 786977
+      },
+      "note": "\"the national median price was up 1.4 percent year-on-year to $786,977\". Later months fell a few percent; no later REINZ figure was found on a page that could be read."
+    },
+    {
+      "key": "owner_occupier_loan_to_value_limit_2025",
+      "description": "Loan-to-value ratio above which New Zealand banks may make only a limited share of new owner-occupier loans",
+      "unit": "fraction",
+      "source": "trademe_lvr_2025",
+      "confidence": "high",
+      "value": {
+        "point": 0.8
+      },
+      "note": "\"the share of new lending to owner-occupiers allowed by retail banks, with an LVR above 80%, will rise to 25%\". The island's bank makes no exceptions."
+    },
+    {
+      "key": "owner_occupier_debt_to_income_limit_2024",
+      "description": "Multiple of gross yearly income most New Zealand owner-occupiers may borrow",
+      "unit": "ratio",
+      "source": "rnz_lvr_2025_10",
+      "confidence": "high",
+      "value": {
+        "point": 6
+      },
+      "note": "\"limiting most owner occupiers to loans of no more than six times their gross income\", from July 2024."
+    },
     {
       "key": "median_household_net_worth_2024",
       "description": "Median net worth of New Zealand households, year ended June 2024",

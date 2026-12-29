@@ -47,6 +47,19 @@ where
         .for_each(|(index, value)| f(index / cols, index % cols, value));
 }
 
+/// Feed `values` to `hasher` as little-endian bytes, a thousand at a time.
+/// The hash is the same as feeding them one by one, which spends nearly all
+/// its time on the calls.
+pub fn hash_f64s(hasher: &mut blake3::Hasher, values: &[f64]) {
+    let mut bytes = [0_u8; 8 * 1_024];
+    for chunk in values.chunks(1_024) {
+        for (slot, value) in bytes.chunks_exact_mut(8).zip(chunk) {
+            slot.copy_from_slice(&value.to_le_bytes());
+        }
+        hasher.update(&bytes[..8 * chunk.len()]);
+    }
+}
+
 /// Sum whose result does not depend on the thread count.
 pub fn det_sum(values: &[f64]) -> f64 {
     let chunk_sums: Vec<f64> = values
@@ -67,4 +80,21 @@ where
         .map(|chunk| chunk.iter().fold(0.0, |acc, &(row, col)| acc + f(row, col)))
         .collect();
     chunk_sums.iter().fold(0.0, |acc, v| acc + v)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn hashing_in_chunks_is_hashing_one_by_one() {
+        for n in [0, 1, 1_023, 1_024, 1_025, 5_000] {
+            let values: Vec<f64> = (0..n).map(|i| (i as f64).sin() * 1e9).collect();
+            let mut one_by_one = blake3::Hasher::new();
+            for v in &values {
+                one_by_one.update(&v.to_le_bytes());
+            }
+            let mut chunked = blake3::Hasher::new();
+            super::hash_f64s(&mut chunked, &values);
+            assert_eq!(chunked.finalize(), one_by_one.finalize(), "{n} values");
+        }
+    }
 }

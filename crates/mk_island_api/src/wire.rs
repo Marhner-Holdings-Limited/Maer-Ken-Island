@@ -247,6 +247,32 @@ pub struct Economy {
     pub events: Vec<EconomyEntry>,
 }
 
+/// The part of `/api/town` a map needs: where the town is and its homes.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Town {
+    /// Row and column of the ground cell it stands on, once founded.
+    pub cell: Option<(usize, usize)>,
+    /// Empty from a server older than the town's homes.
+    #[serde(default)]
+    pub homes: Vec<TownHome>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TownHome {
+    pub label: String,
+    /// Living members of its household.
+    pub people: usize,
+    pub evicted: bool,
+}
+
+/// The part of one of `/api/industry`'s oil and gas fields a map needs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OilField {
+    pub cell: (usize, usize),
+    pub remaining_oil_m3: f64,
+    pub remaining_gas_gj: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Structure {
     pub id: u64,

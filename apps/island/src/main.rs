@@ -35,15 +35,16 @@ serve    the dashboard: the overview at /, the roster at /people, the island
   --bind ADDR      address and port to listen on (default 127.0.0.1:8080)
   --scenario PATH  also simulate the island, served at /api/world
   --snapshot PATH  simulate it from a saved island instead
-  --speed SPEED    real (one simulated second per real second, the default),
-                   max, or a multiplier like 60. Speed changes how often a
+  --speed SPEED    real (one simulated second per real second), max, or a
+                   multiplier like 60. The default is 1080: one of the
+                   island's own 36-hour days every two minutes. Speed changes how often a
                    step runs, never its size, so the island is the same at
                    any speed.
   --log PATH       record every command this dashboard applies, so the
                    session can be replayed with `island replay`
   --snapshot-dir D where a snapshot asked for from the dashboard is written.
                    Without it that request is refused rather than silently
-                   doing nothing. Writing one takes about half a minute on
+                   doing nothing. Writing one takes several seconds on
                    the full island and the island does not step meanwhile
   --autosave MIN   also keep the island in <snapshot-dir>/latest.mks,
                    rewritten every MIN minutes of real time and when the
@@ -461,7 +462,7 @@ fn main() {
         (None, None) => None,
         (scenario, snapshot) => {
             let speed = match flag(rest, "--speed") {
-                None => serve::sim::SimSpeed::RealTime,
+                None => serve::sim::SimSpeed::default(),
                 Some(text) => text.parse().unwrap_or_else(|e: String| {
                     eprintln!("{e}\n");
                     usage()
@@ -568,7 +569,7 @@ fn main() {
             let snapshots = flag(rest, "--snapshot-dir").map(PathBuf::from);
             if let Some(dir) = &snapshots {
                 println!(
-                    "Snapshots on request go to {}. Writing one takes about half a minute on \
+                    "Snapshots on request go to {}. Writing one takes several seconds on \
                      the full island, and the clock stops while it does.",
                     dir.display()
                 );

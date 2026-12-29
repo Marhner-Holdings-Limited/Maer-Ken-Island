@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 
 use super::choice::{EnterpriseJob, JobDecision, Work};
 use super::economy::enterprise::{Enterprise, EnterpriseError, PayReference, Payslip};
-use super::economy::island::{IslandEconomy, IslandEconomyError, FOUNDERS};
-use super::economy::money::{founders_shares, Cents, Holder, MoneyError};
+use super::economy::island::{IslandEconomy, IslandEconomyError};
+use super::economy::money::{Cents, Holder, MoneyError};
 use super::embodiment::{
     valid_identifier, CognitionProvider, EmbodimentError, MINIMUM_ADULT_CONSENT_AGE_YEARS,
 };
@@ -626,8 +626,10 @@ impl SocietyState {
 
         // Wages still due will be paid into the estate at the next payday.
         let wages_due = money.is_some_and(|m| m.owes_wages(deceased_id));
+        let owns_a_share = money.is_some_and(|m| m.owns_a_share(deceased_id));
         if frozen_balance_cents != 0
             || wages_due
+            || owns_a_share
             || !frozen_parcels.is_empty()
             || !frozen_materials.is_empty()
         {
@@ -1416,9 +1418,6 @@ impl IslandLife {
     /// is hired. Returns who.
     pub fn hire_administrator(&mut self, enterprise: &str) -> Result<String, SocietyError> {
         const JOB: &str = "Clerical and administrative workers";
-        if !FOUNDERS.iter().any(|founder| self.is_alive(founder)) {
-            return Err(SocietyError::InhabitantDeceased(FOUNDERS[0].to_string()));
-        }
         let pay = PayReference::from_reference(self.labour.library()).map_err(|e| {
             SocietyError::InvalidAmount(format!("pay reference unavailable: {e:?}"))
         })?;
@@ -1429,8 +1428,12 @@ impl IslandLife {
         let business = economy
             .enterprise(enterprise)
             .ok_or_else(|| SocietyError::UnknownEnterprise(enterprise.to_string()))?;
-        if business.shareholders != founders_shares() {
+        if business.shareholders != economy.owners {
             return Err(SocietyError::NotEnterpriseOwner(enterprise.to_string()));
+        }
+        let dead = self.dead_owners();
+        if dead.len() == economy.owners.len() {
+            return Err(SocietyError::InhabitantDeceased(dead.join(", ")));
         }
         let fortnight_cents = rate as f64 * FORTNIGHT_HOURS;
         let mut keenest: Option<(f64, String)> = None;
@@ -1543,21 +1546,33 @@ impl IslandLife {
             .is_some_and(|h| matches!(h.profile.status, HumanStatus::Alive))
     }
 
-    /// Move `cents` from the founders, half each, into `enterprise`, on the
-    /// owner's approval. Only a business the founders own may be funded, and
-    /// only while both are alive: a dead founder's money is their estate's.
+    /// Those of the estate's owners who are not living people.
+    fn dead_owners(&self) -> Vec<String> {
+        self.money
+            .iter()
+            .flat_map(|m| &m.owners)
+            .filter_map(|(owner, _)| match owner {
+                Holder::Person(id) if self.is_alive(id) => None,
+                Holder::Person(id) => Some(id.clone()),
+                other => Some(format!("{other:?}")),
+            })
+            .collect()
+    }
+
+    /// Move `cents` from the estate's owners, by share, into `enterprise`, on the
+    /// owner's approval. Only a business that is wholly theirs may be
+    /// funded, and only while all are alive: a dead owner's money is their
+    /// estate's.
     pub fn fund_enterprise(&mut self, enterprise: &str, cents: Cents) -> Result<(), SocietyError> {
-        for founder in FOUNDERS {
-            if !self.is_alive(founder) {
-                return Err(SocietyError::InhabitantDeceased(founder.to_string()));
-            }
+        if let Some(dead) = self.dead_owners().into_iter().next() {
+            return Err(SocietyError::InhabitantDeceased(dead));
         }
         let now_s = self.sim_time_s;
         let economy = self.money.as_mut().ok_or(SocietyError::EconomyNotOpened)?;
         let business = economy
             .enterprise(enterprise)
             .ok_or_else(|| SocietyError::UnknownEnterprise(enterprise.to_string()))?;
-        if business.shareholders != founders_shares() {
+        if business.shareholders != economy.owners {
             return Err(SocietyError::NotEnterpriseOwner(enterprise.to_string()));
         }
         economy.fund_capital_expansion(now_s, enterprise, cents, "founders' capital")?;

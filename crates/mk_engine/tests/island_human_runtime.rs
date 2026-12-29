@@ -79,6 +79,7 @@ fn ctx<'a>(b: &'a Base, energy: &'a EstateEnergy) -> RegionalHumanContext<'a> {
     RegionalHumanContext {
         jobs: &NO_JOBS,
         counted_food: None,
+        town_homes: None,
         property: &b.placed.property,
         layout: &b.placed.layout,
         physical: &b.physical,
@@ -339,9 +340,16 @@ fn walking_out_of_the_patch_drops_the_estate_entry_and_nothing_wraps() {
         );
         last = now.col;
     }
-    // Both are still alive after two weeks of 6-hour steps.
-    assert!(humans
-        .registry
-        .iter()
-        .all(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive)));
+    // Gem-K, at home, is still alive after two weeks of 6-hour steps. Gem-D
+    // was put in the sea at the edge of the map, with nothing to eat or
+    // drink, and founders die of want like anybody (owner, 2026-12-28).
+    let founder = |id: &str| humans.registry.get_human(id).unwrap();
+    assert!(matches!(
+        founder("Gem-K").profile.status,
+        mk_core::human::HumanStatus::Alive
+    ));
+    assert_eq!(
+        founder("Gem-D").death_reason.as_deref(),
+        Some("dehydration")
+    );
 }

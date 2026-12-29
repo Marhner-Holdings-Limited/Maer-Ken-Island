@@ -14,15 +14,24 @@ use crate::scene::REGIONAL_METRES_PER_UNIT;
 
 /// The speeds the panel offers, as the control request spells them, in
 /// the order shown: real time, then multipliers, then flat out.
-pub const SPEEDS: [&str; 6] = ["real", "10", "60", "360", "1440", "max"];
+pub const SPEEDS: [&str; 6] = ["real", "10", "60", "360", "1080", "max"];
 
 /// How a speed reads on its button.
 pub fn speed_label(speed: &str) -> String {
     match speed {
         "real" => "real time".into(),
         "max" => "max".into(),
+        "1080" => "1 day / 2 min".into(),
         n => format!("{n}x"),
     }
+}
+
+/// Whether the island's clock, which says its speed in words, is running at
+/// the button's `speed`.
+pub fn is_speed(requested: &str, speed: &str) -> bool {
+    speed
+        .parse::<island::serve::sim::SimSpeed>()
+        .is_ok_and(|s| s.describe() == requested)
 }
 
 /// A moment on the island's own calendar: local years of
@@ -266,9 +275,14 @@ mod tests {
 
     #[test]
     fn the_speeds_are_the_planned_set_in_order() {
-        assert_eq!(SPEEDS, ["real", "10", "60", "360", "1440", "max"]);
-        assert_eq!(speed_label("1440"), "1440x");
+        assert_eq!(SPEEDS, ["real", "10", "60", "360", "1080", "max"]);
+        assert_eq!(speed_label("1080"), "1 day / 2 min");
         assert_eq!(speed_label("real"), "real time");
+        assert!(is_speed(
+            "one island day every two minutes (1080x real time)",
+            "1080"
+        ));
+        assert!(is_speed("60x real time", "60") && !is_speed("60x real time", "360"));
     }
 
     /// The cell under the view is the cell whose centre the camera was

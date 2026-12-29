@@ -476,6 +476,36 @@ Human behaviour.
 2. `mk_engine::humans::autonomy` — `choose_in_mood` tilts each action's score by `mood_odds`. `choose_action` keeps its signature and, in the usual mood, nothing changes.
 3. `mk_engine::humans::{mod, lifecycle}` — parents are glad of a birth, and a bereaved partner now grieves as a parent or child does; feelings fade in `step_lifecycle`.
 
+## The founders are mortal (2026-12-28)
+
+Human biology and behaviour (D81), on the owner's decision.
+
+1. `mk_engine::humans::lifecycle` — `step_lifecycle` no longer returns before the death check for the founders.
+2. `mk_engine::humans` — `who_is_attacked` and `notice_who_is_about` no longer leave them out.
+3. `mk_engine::governance` — the Reverence Veto now covers only deleting them by command (`HumanRegistry::remove_human`).
+
+## A hundred and thirty-one emotions, moved by real life (2026-12-28)
+
+Human behaviour (D78).
+
+1. `mk_engine::humans::feelings` — new module: what each event stirs up, and the grudges people hold against whoever wronged them (`HumanBeing::grudges`, absent from older saves).
+2. `mk_engine::humans::emotion` — `Feeling` names all 31 everyday emotions, each with its cited length (`fixtures/reference/humans/emotion.json`). `EmotionSnapshot` gains `stirred` and `mourning`, both absent from older saves. The settled levels follow their causes at those lengths; they used to take months.
+3. `mk_engine::humans::comprehensive_emotion` — the 85 named emotions are now a fixed list everybody has, each with a cause. The old `categories` field, empty for nearly everyone, is ignored in older saves.
+4. `mk_engine::humans::dark_triad` — all 15 facets, sampled for new people from published norms and inherited by children. Founders and older saves keep theirs.
+5. `mk_engine::humans::{mod, autonomy, lifecycle}` — attacks, killings, gifts, love, refusal and jilting are felt and remembered. Attackers go for whoever they hold most against. Revenge needs its object in reach.
+6. `mk_engine::humans` — `who_is_wanted` picks the partner first, then whoever they are closest to among those who would have them (D79). It used to take the nearest or first on the register, so couples broke up at random and everybody was jilted. `make_partners` records couples who arrive together.
+7. `mk_engine::humans::{needs, emotion, immune}` — `NeedsSnapshot::strain` (D80). Ordinary tiredness used to count as deprivation, which kept everyone ill and miserable.
+8. `mk_engine::humans::lifecycle` — where the island counts every meal, a drink reaches the body only from water really drawn, through `take_drink` (D80). The planetary world drinks as before.
+9. `mk_engine::humans::comprehensive_emotion` — the sexual feelings are always zero under 18.
+
+## Learning that settles, and company that satisfies (2026-12-28)
+
+Human behaviour.
+
+1. `mk_engine::humans::autonomy` — `learn_from_outcome` measures each surprise from what the action was already thought to be worth, as Rescorla & Wagner's rule does. It used to add up every surprise, so over months everything people did sank to -1 and the one thing nobody had tried, `Harm`, came out on top: from about day 137 the island's townspeople beat each other to death.
+2. `mk_engine::humans` — `who_is_attacked` draws among those equally near instead of taking the first on the register. The Reverence Veto is unchanged.
+3. `mk_engine::humans::needs` — new `company`, absent from older saves and always zero in steps longer than a day, so the planetary world is unaffected by it. It weighs on `SocialApproach` in `drive_for` and `incentive`.
+
 ## Bonds between people (2026-12-26)
 
 Human behaviour.

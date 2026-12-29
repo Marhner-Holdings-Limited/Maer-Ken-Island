@@ -26,8 +26,8 @@ use super::livestock::{LivestockModel, Meat, Stock};
 use super::petroleum::MissingReference;
 use super::sawmill::SawmillModel;
 use crate::regional::ecology::RegionalEcologyState;
-use crate::regional::economy::island::{IslandEconomy, IslandEconomyError, FOUNDERS};
-use crate::regional::economy::money::{Cents, Holder, MoneyError};
+use crate::regional::economy::island::{IslandEconomy, IslandEconomyError};
+use crate::regional::economy::money::{split_by_share, Cents, Holder, MoneyError};
 use crate::regional::materials::{composition, Material, MaterialError, MaterialLedger};
 use crate::validation::{ReferenceDomain, ReferenceLibrary};
 
@@ -355,6 +355,7 @@ impl FoodTimberEstate {
             },
             livestock: Stock {
                 ewes: config.ewes,
+                rams: 0.0,
                 cows: config.cows,
                 calves: Vec::new(),
                 sows: config.sows,
@@ -396,7 +397,7 @@ impl FoodTimberEstate {
                 .iter()
                 .map(|&(crop, ha)| ha * l.crop_ha(crop))
                 .sum::<f64>()
-            + self.livestock.ewes * l.ewe
+            + (self.livestock.ewes + self.livestock.rams) * l.ewe
             + self.livestock.cows * l.beef_cow
             + head(&self.livestock.calves) * l.other_cattle
             + self.livestock.sows * l.sow
@@ -697,18 +698,7 @@ impl FoodTimberEstate {
                     .holder();
                 let shares: Vec<(Holder, Cents)> = match cfg.buyer_id.as_deref() {
                     Some(buyer_id) => vec![(Holder::Person(buyer_id.to_string()), total_cents)],
-                    None => FOUNDERS
-                        .iter()
-                        .enumerate()
-                        .map(|(i, f)| {
-                            let share = if i == 0 {
-                                total_cents - total_cents / 2
-                            } else {
-                                total_cents / 2
-                            };
-                            (Holder::Person((*f).to_string()), share)
-                        })
-                        .collect(),
+                    None => split_by_share(total_cents, &economy.owners),
                 };
                 for (payer, share) in &shares {
                     let held = economy.ledger.balance(payer);

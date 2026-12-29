@@ -19,8 +19,8 @@
 //! polls, and the renderer reads whatever was last published.
 
 use mk_island_api::{
-    Capabilities, Conversation, Cover, Economy, EstateLayout, Property, ServerVersion, Terrain,
-    TimelineEntry, World,
+    Capabilities, Conversation, Cover, Economy, EstateLayout, OilField, Property, ServerVersion,
+    Terrain, TimelineEntry, Town, World,
 };
 use mk_island_client::{ClientError, IslandClient};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -64,6 +64,9 @@ pub struct Snapshot {
     pub economy: Arc<Economy>,
     pub timeline: Arc<Vec<TimelineEntry>>,
     pub conversations: Arc<Vec<Conversation>>,
+    /// The town, `None` until read or from a server without one to show.
+    pub town: Arc<Option<Town>>,
+    pub oil_fields: Arc<Vec<OilField>>,
     /// The estate's stems around the yard (`stems::neighbourhood`), asked
     /// for every `stems::TREE_POLL`; `None` until first read, and for an
     /// island with no estate.
@@ -280,6 +283,12 @@ fn spawn_poller(
                     }
                     if let Ok(conversations) = client.conversations() {
                         next.conversations = Arc::new(conversations);
+                    }
+                    if let Ok(town) = client.town() {
+                        next.town = Arc::new(Some(town));
+                    }
+                    if let Ok(fields) = client.oil_fields() {
+                        next.oil_fields = Arc::new(fields);
                     }
                 }
                 if let Some((x0, y0, x1, y1)) = tree_box {

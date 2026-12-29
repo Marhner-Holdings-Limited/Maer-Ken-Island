@@ -86,7 +86,13 @@ fn burn_diesel(life: &mut IslandLife, litres: f64) {
 #[test]
 fn the_depot_refills_burned_diesel_from_the_islands_refinery_and_the_books_close() {
     let mut life = small_island();
-    life.industry = Some(owners_fields().clone());
+    // The surveyed fields, with the tanks every island's refinery is given.
+    let tanks = life.industry.as_ref().and_then(|chain| chain.max_store_t);
+    assert!(tanks.is_some(), "the refinery has tanks");
+    life.industry = Some(IndustryChain {
+        max_store_t: tanks,
+        ..owners_fields().clone()
+    });
     // Isolate depot replenishment from unrelated generator demand: the
     // generator runs after the hourly depot refill and can burn diesel
     // before the final store-level assertion.
@@ -129,9 +135,17 @@ fn the_depot_refills_burned_diesel_from_the_islands_refinery_and_the_books_close
         store.island.kgc > 0.0,
         "the refinery supplied real material carbon"
     );
+    // The refinery's petrol tops up the petrol store beside it.
+    let petrol = life
+        .energy
+        .fuel_stores
+        .iter()
+        .find(|s| s.fuel == FuelKind::Petrol)
+        .unwrap();
+    let made_kgc = store.island.kgc + petrol.island.kgc;
     assert!(
-        (life.energy.island_fuel_kgc() - store.island.kgc).abs() < 1e-6 * store.island.kgc,
-        "carbon in the estate store must equal the audited island-made fuel"
+        (life.energy.island_fuel_kgc() - made_kgc).abs() < 1e-6 * made_kgc,
+        "carbon in the estate stores must equal the audited island-made fuel"
     );
 
     // The chain and the fuel survive a save.

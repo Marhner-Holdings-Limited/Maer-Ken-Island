@@ -23,6 +23,7 @@ pub mod dialogue;
 pub mod dying;
 pub mod embodied_discovery;
 pub mod emotion;
+pub mod feelings;
 pub mod formal_predictive_processing;
 pub mod genetics;
 pub mod growth;
@@ -95,6 +96,7 @@ pub use crate::agents::{
 use mk_core::human::schema::BiologicalSexSchema;
 pub use mk_core::human::{BiologicalSex, HumanStatus};
 use mk_core::human::{HumanId, HumanProfile, HumanSchema};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -357,15 +359,26 @@ fn sync_every_step_by_default() -> bool {
     true
 }
 
+/// How many people [`HumanSystem::canonical_chunks`] writes out side by side.
+const CANONICAL_BATCH: usize = 8;
+
 impl HumanSystem {
-    /// Feed the whole system's canonical JSON to `sink`, one human at a
-    /// time, so a digest of a large population never holds more than one
-    /// human's `serde_json::Value` (whose maps are sorted, hence canonical
-    /// whatever the in-memory `HashMap` order) in memory at once.
+    /// Feed the whole system's canonical JSON to `sink`, human by human in
+    /// registry order. At most [`CANONICAL_BATCH`] of them are held as a
+    /// `serde_json::Value` (whose maps are sorted, hence canonical whatever
+    /// the in-memory `HashMap` order) at once, however large the population.
     pub fn canonical_chunks(&self, mut sink: impl FnMut(&[u8])) {
-        for human in self.registry.iter() {
-            let value = serde_json::to_value(human).expect("a human serialises");
-            sink(value.to_string().as_bytes());
+        for few in self.registry.get_all_humans().chunks(CANONICAL_BATCH) {
+            let texts: Vec<String> = few
+                .par_iter()
+                .map(|human| {
+                    let value = serde_json::to_value(human).expect("a human serialises");
+                    value.to_string()
+                })
+                .collect();
+            for text in texts {
+                sink(text.as_bytes());
+            }
         }
         sink(&self.registry.next_human_id().to_le_bytes());
         let log = serde_json::to_value(&self.conversation_log).expect("the log serialises");
@@ -423,9 +436,7 @@ impl HumanSystem {
                 .get_human_mut(&id)
                 .filter(|h| matches!(h.profile.status, HumanStatus::Alive))
             {
-                parent
-                    .emotion
-                    .feel(emotion::Feeling::Joy, emotion::A_CHILD_IS_BORN);
+                parent.moved_by(feelings::A_CHILD_IS_BORN, 1.0);
             }
         }
     }
@@ -558,11 +569,9 @@ impl HumanSystem {
     /// registers it"). Weighted by relationship closeness, derived from the
     /// same birth-record lineage data [`dialogue`] uses for relationship
     /// typing — parents and children of the deceased grieve hardest,
-    /// shared-parent siblings less so. Applies a one-shot
-    /// [`EmotionSnapshot::apply_grief_shock`]; the following ticks' normal
-    /// `emotion::step` decay carries it back toward baseline like any other
-    /// perturbation, so this needs no separate fade-out logic.
-    fn propagate_grief(&mut self, deceased_id: &str) {
+    /// shared-parent siblings less so ([`HumanBeing::grieve`]). If somebody
+    /// killed them, it is held against `killer`.
+    fn propagate_grief(&mut self, deceased_id: &str, killer: Option<&str>) {
         const GRIEF_PARENT_OR_CHILD: f64 = GRIEF_CLOSEST;
         const GRIEF_SIBLING: f64 = 0.3;
 
@@ -621,9 +630,19 @@ impl HumanSystem {
             }
         }
 
-        for (agent_id, weight) in grieving {
-            if let Some(human) = self.registry.get_human_mut(&agent_id) {
-                human.grieve(weight);
+        for (agent_id, weight) in &grieving {
+            if let Some(human) = self.registry.get_human_mut(agent_id) {
+                human.grieve(*weight);
+            }
+        }
+        let Some(killer) = killer else {
+            return;
+        };
+        for human in self.registry.get_all_humans_mut() {
+            if grieving.contains_key(human.agent_id())
+                || human.pair_bond.as_deref() == Some(deceased_id)
+            {
+                human.wronged_by(killer, feelings::WRONG_OF_KILLING_THEIR_OWN);
             }
         }
     }
@@ -729,7 +748,8 @@ impl HumanSystem {
                 !family && mutual,
                 if family { 0 } else { -manhattan(lo, hi) },
                 humans[lo]
-                    .closeness_to(humans[hi].agent_id())
+                    .regard_for(humans[hi].agent_id())
+                    .min(humans[hi].regard_for(humans[lo].agent_id()))
                     .favour(tick_hash(lo, hi)),
                 Reverse(lo),
                 Reverse(hi),
@@ -959,6 +979,15 @@ impl HumanSystem {
         std::mem::take(&mut self.talking)
     }
 
+    /// `a` and `b` are a couple.
+    pub fn make_partners(&mut self, a: &str, b: &str) {
+        for (one, other) in [(a, b), (b, a)] {
+            if let Some(human) = self.registry.get_human_mut(one) {
+                human.pair_bond = Some(other.to_string());
+            }
+        }
+    }
+
     /// `a` and `b` have spent `hours` more together, which brings them closer.
     pub fn spend_time_together(&mut self, a: &str, b: &str, hours: f64) {
         for (one, other) in [(a, b), (b, a)] {
@@ -1069,6 +1098,8 @@ impl HumanSystem {
             .enumerate()
             .map(|(index, human)| (human.agent_id().to_string(), index))
             .collect();
+        let position_of: std::collections::HashMap<usize, GridPosition> =
+            living_positions.iter().copied().collect();
         for (index, human) in self.registry.get_all_humans_mut().iter_mut().enumerate() {
             human.seed_runtime_position_from_birthplace_on(topology);
             let was_alive = matches!(human.profile.status, HumanStatus::Alive);
@@ -1076,6 +1107,14 @@ impl HumanSystem {
                 // The dead neither decide nor move.
                 continue;
             }
+            let here = human.position;
+            let near = |id: &str| {
+                index_of
+                    .get(id)
+                    .and_then(|other| position_of.get(other))
+                    .is_some_and(|p| (p.row - here.row).abs() + (p.col - here.col).abs() <= 1)
+            };
+            human.notice_who_is_about(near);
             let observation = observation_for(&human.position, human.agent_id());
             if observation.shelter_quality >= autonomy::SEEK_SATISFIED_ACCESS {
                 human.home = Some(human.position);
@@ -1169,10 +1208,8 @@ impl HumanSystem {
                 if human.economy_action.kind == ActionKind::SocialApproach {
                     let friends: std::collections::HashMap<usize, bonds::Closeness> = human
                         .time_together
-                        .iter()
-                        .filter_map(|(id, hours)| {
-                            Some((*index_of.get(id)?, bonds::Closeness::after(*hours)))
-                        })
+                        .keys()
+                        .filter_map(|id| Some((*index_of.get(id)?, human.regard_for(id))))
                         .collect();
                     if let Some(next) = step_toward_company(
                         position_before_movement,
@@ -1306,46 +1343,46 @@ impl HumanSystem {
                 }
             });
             self.registry.get_all_humans_mut()[source_index].last_action_success = success;
+            if let Some(target_index) = target_index.filter(|_| success) {
+                let humans = self.registry.get_all_humans_mut();
+                let giver = humans[source_index].agent_id().to_string();
+                humans[source_index].moved_by(feelings::GAVE_SOMETHING, 1.0);
+                humans[target_index].moved_by(feelings::GIVEN_SOMETHING, 1.0);
+                humans[target_index].settles_with(&giver, feelings::A_GIFT_MAKES_UP);
+            }
         }
 
+        let mut killers: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
         for (source_index, source_position, severity) in harm_requests {
-            // Reverence Veto: a protected creator entity can never be a
-            // harm target, regardless of the attacker's state. Filtered out
-            // of the candidate pool entirely, not merely deprioritized.
-            let target_index = self
-                .registry
-                .get_all_humans()
-                .iter()
-                .enumerate()
-                .filter(|(index, human)| {
-                    *index != source_index
-                        && matches!(human.profile.status, HumanStatus::Alive)
-                        && crate::governance::check(human.agent_id()).is_ok()
-                        && (human.position.row - source_position.row).abs()
-                            + (human.position.col - source_position.col).abs()
-                            <= 1
-                })
-                .min_by_key(|(index, human)| {
-                    (
-                        (human.position.row - source_position.row).abs()
-                            + (human.position.col - source_position.col).abs(),
-                        *index,
-                    )
-                })
-                .map(|(index, _)| index);
+            let humans = self.registry.get_all_humans();
+            let draw = rng_registry.gen_f64_01(mk_core::rng::RngKey::new(
+                mk_core::rng::SubsystemId::Humans,
+                humans[source_index].profile.human_id.0 as u32,
+                HARM_TARGET_EPOCH,
+                tick,
+            ));
+            let target_index = who_is_attacked(humans, source_index, source_position, draw);
 
             let success = target_index.is_some();
             self.registry.get_all_humans_mut()[source_index].last_action_success = success;
 
             if let Some(target_index) = target_index {
-                let target = &mut self.registry.get_all_humans_mut()[target_index];
-                if let Some((agent_id, age)) = apply_harm(target, severity) {
+                let humans = self.registry.get_all_humans_mut();
+                let death = apply_harm(&mut humans[target_index], severity);
+                feel_the_violence(humans, source_index, target_index, severity);
+                if let Some((agent_id, age)) = death {
+                    killers.insert(
+                        agent_id.clone(),
+                        humans[source_index].agent_id().to_string(),
+                    );
                     crate::io::global_events::log_human_died(tick, &agent_id, age, Some("assault"));
                     newly_dead.push((agent_id, age, "assault".to_string()));
                 }
             }
         }
 
+        let mut jilted: Vec<(String, String, String)> = Vec::new();
         for (source_index, source_position) in intimacy_requests {
             if self.registry.get_all_humans()[source_index]
                 .development
@@ -1360,27 +1397,14 @@ impl HumanSystem {
             // Anyone nearby, including a protected creator entity, is a
             // legitimate candidate; minor protection (>= 18.0) and consent are
             // enforced strictly.
-            let target_index = self
-                .registry
-                .get_all_humans()
-                .iter()
-                .enumerate()
-                .filter(|(index, human)| {
-                    *index != source_index
-                        && matches!(human.profile.status, HumanStatus::Alive)
-                        && human.development.age_years >= autonomy::ADULT_CONSENT_AGE_YEARS
-                        && (human.position.row - source_position.row).abs()
-                            + (human.position.col - source_position.col).abs()
-                            <= 1
-                })
-                .min_by_key(|(index, human)| {
-                    (
-                        (human.position.row - source_position.row).abs()
-                            + (human.position.col - source_position.col).abs(),
-                        *index,
-                    )
-                })
-                .map(|(index, _)| index);
+            let humans = self.registry.get_all_humans();
+            let draw = rng_registry.gen_f64_01(mk_core::rng::RngKey::new(
+                mk_core::rng::SubsystemId::Humans,
+                humans[source_index].profile.human_id.0 as u32,
+                INTIMACY_TARGET_EPOCH,
+                tick,
+            ));
+            let target_index = who_is_wanted(humans, source_index, source_position, draw);
 
             if let Some(target_index) = target_index {
                 let humans = self.registry.get_all_humans_mut();
@@ -1392,6 +1416,20 @@ impl HumanSystem {
                     (&mut right[0], &mut left[target_index])
                 };
                 if apply_intimacy(initiator, target) {
+                    // Whoever either of them was with is left for the other.
+                    for (leaver, new) in [(&*initiator, &*target), (&*target, &*initiator)] {
+                        if let Some(left) = leaver
+                            .pair_bond
+                            .as_ref()
+                            .filter(|partner| partner.as_str() != new.agent_id())
+                        {
+                            jilted.push((
+                                left.clone(),
+                                leaver.agent_id().to_string(),
+                                new.agent_id().to_string(),
+                            ));
+                        }
+                    }
                     initiator.pair_bond = Some(target.agent_id().to_string());
                     target.pair_bond = Some(initiator.agent_id().to_string());
                     // A consensual opposite-sex act may conceive; the roll
@@ -1430,6 +1468,18 @@ impl HumanSystem {
             }
         }
 
+        for (left, leaver, rival) in jilted {
+            if let Some(human) = self
+                .registry
+                .get_human_mut(&left)
+                .filter(|h| matches!(h.profile.status, HumanStatus::Alive))
+            {
+                human.moved_by(feelings::PARTNER_TOOK_ANOTHER, 1.0);
+                human.wronged_by(&leaver, feelings::WRONG_OF_BETRAYAL);
+                human.wronged_by(&rival, feelings::WRONG_OF_BETRAYAL);
+            }
+        }
+
         let social_outcomes: Vec<(usize, bool)> = self
             .registry
             .get_all_humans()
@@ -1457,7 +1507,7 @@ impl HumanSystem {
         }
 
         for (agent_id, _, _) in &newly_dead {
-            self.propagate_grief(agent_id);
+            self.propagate_grief(agent_id, killers.get(agent_id).map(String::as_str));
         }
 
         let dead_ids: Vec<String> = newly_dead.iter().map(|(id, _, _)| id.clone()).collect();
@@ -1495,6 +1545,34 @@ impl HumanSystem {
         }
         self.rejoice_at_births(before);
         self.step_dialogue(rng_registry, tick);
+        let talking: std::collections::BTreeSet<&str> = self
+            .talking
+            .iter()
+            .flat_map(|(a, b)| [a.as_str(), b.as_str()])
+            .collect();
+        let hours = dt_years * 365.25 * 24.0;
+        let conversations: Vec<(String, bonds::Closeness, f64)> = self
+            .talking
+            .iter()
+            .flat_map(|(a, b)| [(a, b), (b, a)])
+            .filter_map(|(one, other)| {
+                let human = self.registry.get_human(one)?;
+                Some((
+                    one.clone(),
+                    human.closeness_to(other),
+                    human.grudge_against(other),
+                ))
+            })
+            .collect();
+        for (id, closeness, grudge) in conversations {
+            if let Some(human) = self.registry.get_human_mut(&id) {
+                human.talks_with(closeness, grudge, hours);
+            }
+        }
+        for human in self.registry.get_all_humans_mut() {
+            let talked = talking.contains(human.agent_id());
+            human.needs.pass_time_in_company(hours, talked);
+        }
 
         // Persist every living human's evolving state/experiences each tick
         // (no-op when storage isn't configured for this registry, or when
@@ -1526,11 +1604,135 @@ const GRIEF_CLOSEST: f64 = 0.6;
 /// 14:e0214838), but no measure against kin was found, so this is a choice.
 const GRIEF_CLOSE_FRIEND: f64 = 0.3;
 
+/// Whom somebody at `from` who wants to make love turns to, of the grown
+/// people within reach: their partner if they are there, else whoever they
+/// are closest to of those either would have ([`HumanBeing::would_have`]),
+/// then the nearest, and of several alike any, by `draw` (0-1). Never close
+/// kin. Whether the other is willing is for them to say
+/// ([`apply_intimacy`]).
+fn who_is_wanted(
+    humans: &[HumanBeing],
+    source: usize,
+    from: GridPosition,
+    draw: f64,
+) -> Option<usize> {
+    use dialogue::ConversationRelationship as R;
+    let me = &humans[source];
+    let mut wanted: Vec<_> = humans
+        .iter()
+        .enumerate()
+        .filter_map(|(index, human)| {
+            let cells =
+                (human.position.row - from.row).abs() + (human.position.col - from.col).abs();
+            let id = human.agent_id();
+            (index != source
+                && cells <= 1
+                && matches!(human.profile.status, HumanStatus::Alive)
+                && human.development.age_years >= autonomy::ADULT_CONSENT_AGE_YEARS
+                && me.would_have(id)
+                && human.would_have(me.agent_id())
+                && !matches!(
+                    relationship_between(me, human),
+                    R::ParentChild | R::Siblings
+                ))
+            .then(|| {
+                let partner = me.pair_bond.as_deref() == Some(id);
+                (
+                    (!partner, std::cmp::Reverse(me.closeness_to(id)), cells),
+                    index,
+                )
+            })
+        })
+        .collect();
+    let first = wanted.iter().map(|(rank, _)| *rank).min()?;
+    wanted.retain(|(rank, _)| *rank == first);
+    let nth = (draw * wanted.len() as f64) as usize;
+    Some(wanted[nth.min(wanted.len() - 1)].1)
+}
+
+/// Whom an attacker at `from` goes for: of those within reach, the one they
+/// hold most against, or the nearest if they hold nothing against any. Of
+/// several equally near, any may be the one, by `draw` (0-1); taking the first
+/// on the register made one person take every blow.
+fn who_is_attacked(
+    humans: &[HumanBeing],
+    attacker: usize,
+    from: GridPosition,
+    draw: f64,
+) -> Option<usize> {
+    let within_reach: Vec<(i32, usize)> = humans
+        .iter()
+        .enumerate()
+        .filter(|(index, human)| {
+            *index != attacker && matches!(human.profile.status, HumanStatus::Alive)
+        })
+        .map(|(index, human)| {
+            let cells =
+                (human.position.row - from.row).abs() + (human.position.col - from.col).abs();
+            (cells, index)
+        })
+        .filter(|(cells, _)| *cells <= 1)
+        .collect();
+    let grudge = |index: usize| humans[attacker].grudge_against(humans[index].agent_id());
+    if let Some((_, offender)) = within_reach
+        .iter()
+        .map(|(_, index)| (grudge(*index), *index))
+        .filter(|(held, _)| *held > 0.0)
+        .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+    {
+        return Some(offender);
+    }
+    let nearest = within_reach.iter().map(|(cells, _)| *cells).min()?;
+    let equally_near: Vec<usize> = within_reach
+        .into_iter()
+        .filter(|(cells, _)| *cells == nearest)
+        .map(|(_, index)| index)
+        .collect();
+    let pick = (draw * equally_near.len() as f64) as usize;
+    equally_near.get(pick.min(equally_near.len() - 1)).copied()
+}
+
+/// What a blow this hard (0-1) matters to those it touches: any blow at all
+/// matters a good deal.
+fn a_blow_matters(severity: f64) -> f64 {
+    0.5 + severity.clamp(0.0, 1.0) / 2.0
+}
+
+/// `attacker` has just hit `victim`: the victim holds it against them, the
+/// attacker feels what they have done and has got even that far, and whoever
+/// is near enough saw it.
+fn feel_the_violence(humans: &mut [HumanBeing], attacker: usize, victim: usize, severity: f64) {
+    let matters = a_blow_matters(severity);
+    let who = [attacker, victim].map(|index| humans[index].agent_id().to_string());
+    let [attacker_id, victim_id] = &who;
+    let there = humans[victim].position;
+    humans[victim].wronged_by(attacker_id, matters);
+    humans[attacker].moved_by(feelings::HURT_SOMEONE, matters);
+    humans[attacker].settles_with(victim_id, feelings::GETTING_EVEN * matters);
+    for (index, human) in humans.iter_mut().enumerate() {
+        let near =
+            (human.position.row - there.row).abs() + (human.position.col - there.col).abs() <= 1;
+        if index == attacker
+            || index == victim
+            || !near
+            || human.circadian.asleep
+            || !matches!(human.profile.status, HumanStatus::Alive)
+        {
+            continue;
+        }
+        human.moved_by(feelings::SAW_VIOLENCE, matters);
+        if human.closeness_to(victim_id) >= bonds::Closeness::Friend
+            || human.pair_bond.as_ref() == Some(victim_id)
+        {
+            human.wronged_by(attacker_id, feelings::WRONG_OF_HURTING_A_FRIEND * matters);
+        }
+    }
+}
+
 /// Apply one deliberate harmful act to `target`: real physical damage
-/// (`body.vital_energy`/`tension`) and real emotional/mental damage
-/// (`emotion.current.fear`/`sadness`), scaled by `severity` (the attacker's
-/// `dark_triad.active_malice` at the moment of the act — see
-/// `autonomy::intensity_for`). Governance (Reverence Veto) is checked by the
+/// (`body.vital_energy`/`tension`), scaled by `severity` (how badly the
+/// attacker means it at the moment of the act — see
+/// `autonomy::intensity_for`), and what being hit feels like. Governance (Reverence Veto) is checked by the
 /// caller before a target is ever selected — this function assumes the
 /// target is already a legitimate one.
 ///
@@ -1545,9 +1747,7 @@ fn apply_harm(target: &mut HumanBeing, severity: f64) -> Option<(String, u32)> {
     target.skin.integrity = (target.skin.integrity - severity * 0.3).clamp(0.0, 1.0);
     target.body.tension = (target.body.tension + severity * 0.5).clamp(0.0, 1.0);
 
-    target.emotion.current.fear = (target.emotion.current.fear + severity * 0.6).clamp(0.0, 1.0);
-    target.emotion.current.sadness =
-        (target.emotion.current.sadness + severity * 0.3).clamp(0.0, 1.0);
+    target.moved_by(feelings::ATTACKED, a_blow_matters(severity));
     // Being attacked is a real betrayal-class life event — see
     // `SocialSystemsSnapshot::apply_social_shock` docs and
     // `HumanSystem::propagate_grief`'s prior use of the same mechanism.
@@ -1583,6 +1783,12 @@ fn near_enough_for_bed(
         f64::from(home.row - here.row).hypot(f64::from(topology.col_delta(here.col, home.col)));
     cells * cell_km <= WALKING_KM_PER_DAY / 2.0
 }
+
+/// Keyed-RNG epoch for which of several people equally near is attacked.
+const HARM_TARGET_EPOCH: u32 = 0x4841_524D;
+
+/// RNG epoch for whom somebody turns to of those they like as well ("INTI").
+const INTIMACY_TARGET_EPOCH: u32 = 0x494E_5449;
 
 /// Keyed-RNG epoch for the cell-crossing roll.
 const CELL_CROSSING_EPOCH: u32 = 0x5741_4C4B;
@@ -1722,10 +1928,12 @@ fn apply_intimacy(initiator: &mut HumanBeing, target: &mut HumanBeing) -> bool {
             // consensual bonding-class life event, same mechanism
             // `apply_harm`'s betrayal shock and grief already use.
             person.social_systems.apply_social_shock(0.1);
+            person.moved_by(feelings::MADE_LOVE, 1.0);
         }
     } else {
         initiator.reproduction.frustration =
             (initiator.reproduction.frustration + 0.15).clamp(0.0, 1.0);
+        initiator.moved_by(feelings::TURNED_DOWN, 1.0);
     }
 
     initiator.last_action_success = willing;
@@ -1810,11 +2018,11 @@ pub struct HumanBeing {
     /// needs/social/creativity/attention state, not a pure profile
     /// projection.
     pub emotion: EmotionSnapshot,
-    /// The canon's full ~130-entry named emotion taxonomy
+    /// The canon's 85 named emotions
     /// (`ComprehensiveEmotionTaxonomySchema`) — see
     /// [`comprehensive_emotion`] module docs. A second, richer layer
     /// alongside `emotion` above, not a replacement for it; each entry
-    /// tracks toward a granular-emotion or neurochemistry-derived target.
+    /// follows something real in the person.
     pub comprehensive_emotion: ComprehensiveEmotionSnapshot,
     /// Narcissism/Machiavellianism/psychopathy facets and real-time malice/
     /// vengeance expression — see [`dark_triad`] module docs. Stepped from
@@ -1914,6 +2122,10 @@ pub struct HumanBeing {
     /// id: what makes strangers into friends ([`bonds`]).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub time_together: std::collections::BTreeMap<String, f64>,
+    /// What they hold against people who have wronged them, by agent id
+    /// ([`feelings`]).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub grudges: std::collections::BTreeMap<String, feelings::Grudge>,
     /// Why this human died, recorded at the moment of death by whichever
     /// mechanism caused it (`None` while alive).
     #[serde(default)]
@@ -2005,7 +2217,7 @@ impl HumanBeing {
     /// Someone they were this close to (0-1) has died.
     fn grieve(&mut self, closeness: f64) {
         // The first days, then what stays with them for years.
-        self.emotion.feel(emotion::Feeling::Sadness, closeness);
+        self.moved_by(feelings::BEREAVED, closeness);
         self.emotion.apply_grief_shock(closeness);
         // Losing someone close erodes trust somewhat, not just mood
         // — the real "life event moves social_systems' inputs"
@@ -2129,7 +2341,9 @@ impl HumanBeing {
         let human_id = HumanId::new(deterministic_human_id(&agent_id));
         let mut profile = HumanProfile::from_canonical_schema(human_id, schema);
         profile.core_identity.biological_sex = biological_sex;
-        Ok(Self::from_profile(profile))
+        let mut human = Self::from_profile(profile);
+        human.dark_triad = DarkTriadSnapshot::sampled(&agent_id, biological_sex);
+        Ok(human)
     }
 
     pub fn from_schema(human_id: HumanId, schema: HumanSchema) -> Self {
@@ -2356,6 +2570,7 @@ impl HumanBeing {
             home: None,
             pair_bond: None,
             time_together: Default::default(),
+            grudges: Default::default(),
             death_reason: None,
             position_initialized: false,
             conversation_history: VecDeque::new(),
@@ -2813,14 +3028,153 @@ mod tests {
     }
 
     #[test]
-    fn harm_action_never_selects_a_protected_creator_entity_as_target() {
-        // Reverence Veto: the harm-target search filters candidates through
-        // `crate::governance::check` before selection, so a protected
-        // entity is never even a candidate, regardless of proximity or the
-        // attacker's malice.
-        assert!(crate::governance::check("Gem-D").is_err());
-        assert!(crate::governance::check("gem-k").is_err());
-        assert!(crate::governance::check("ordinary_human_42").is_ok());
+    fn an_attacker_may_go_for_any_of_those_equally_near() {
+        let person = |name: &str, row: i32| {
+            let mut human = HumanBeing::new(name.to_string(), BiologicalSex::Male);
+            human.set_runtime_position(GridPosition::new(row, 2));
+            human
+        };
+        let mut humans = vec![
+            person("Gem-D", 2),
+            person("next-cell", 3),
+            person("first", 2),
+            person("attacker", 2),
+            person("second", 2),
+            person("far", 9),
+        ];
+        let here = GridPosition::new(2, 2);
+        assert_eq!(
+            who_is_attacked(&humans, 3, here, 0.1),
+            Some(0),
+            "a founder is as open to attack as anyone"
+        );
+        assert_eq!(who_is_attacked(&humans, 3, here, 0.5), Some(2));
+        assert_eq!(who_is_attacked(&humans, 3, here, 0.9), Some(4));
+        for i in [0, 2, 4] {
+            humans[i].profile.status = HumanStatus::Dead;
+        }
+        assert_eq!(who_is_attacked(&humans, 3, here, 0.9), Some(1));
+        humans[1].profile.status = HumanStatus::Dead;
+        assert_eq!(who_is_attacked(&humans, 3, here, 0.9), None);
+    }
+
+    #[test]
+    fn people_turn_to_their_partner_and_seldom_to_anyone_else() {
+        let person = |name: &str| {
+            let mut human = HumanBeing::new(name.to_string(), BiologicalSex::Male);
+            human.set_runtime_position(GridPosition::new(2, 2));
+            human
+        };
+        let here = GridPosition::new(2, 2);
+        // Somebody who does not stray this year.
+        let faithful = |tag: &str, with: &str| {
+            (0..)
+                .map(|n| {
+                    let mut human = person(&format!("{tag}-{n}"));
+                    human.pair_bond = Some(with.to_string());
+                    human
+                })
+                .find(|human| !human.free_for_another())
+                .unwrap()
+        };
+        let mut partner = person("partner");
+        let me = faithful("me", "partner");
+        partner.pair_bond = Some(me.agent_id().to_string());
+        let mut humans = vec![person("stranger"), partner, me, person("friend")];
+        humans[3].time_together.insert("stranger".into(), 300.0);
+        for draw in [0.1, 0.5, 0.9] {
+            assert_eq!(who_is_wanted(&humans, 2, here, draw), Some(1));
+            // Those with nobody turn to those they know best.
+            assert_eq!(who_is_wanted(&humans, 3, here, draw), Some(0));
+        }
+
+        // With the partner away nobody else will do, and they know it.
+        humans[1].set_runtime_position(GridPosition::new(9, 9));
+        assert_eq!(who_is_wanted(&humans, 2, here, 0.5), None);
+        humans[2].notice_who_is_about(|id| id != "partner");
+        assert!(humans[2].reproduction.nobody_wanted_about);
+
+        // Nobody turns to somebody they hold much against, partner or not,
+        // and a partner like that no longer keeps them from others.
+        humans[1].set_runtime_position(here);
+        humans[2].wronged_by("partner", 0.8);
+        assert_ne!(who_is_wanted(&humans, 2, here, 0.5), Some(1));
+        assert!(who_is_wanted(&humans, 2, here, 0.5).is_some());
+
+        // As many stray in a year as the survey found.
+        let strays = (0..20_000)
+            .filter(|n| {
+                let mut human = person("anyone");
+                human.pair_bond = Some("partner".into());
+                human.development.age_years = f64::from(*n);
+                human.free_for_another()
+            })
+            .count();
+        let share = strays as f64 / 20_000.0;
+        assert!((share - feelings::STRAY_IN_A_YEAR).abs() < 0.004, "{share}");
+    }
+
+    #[test]
+    fn a_blow_is_felt_by_all_it_touches_and_remembered_against_who_struck_it() {
+        let person = |name: &str, row: i32| {
+            let mut human = HumanBeing::new(name.to_string(), BiologicalSex::Female);
+            human.dark_triad.psychopathy_lack_of_remorse = 0.2;
+            human.set_runtime_position(GridPosition::new(row, 2));
+            human
+        };
+        let mut humans = vec![
+            person("attacker", 2),
+            person("victim", 2),
+            person("friend", 2),
+            person("passer-by", 3),
+            person("elsewhere", 9),
+        ];
+        humans[2].time_together.insert("victim".into(), 300.0);
+        assert!(apply_harm(&mut humans[1], 0.2).is_none());
+        feel_the_violence(&mut humans, 0, 1, 0.2);
+        let stirred = |who: usize, feeling| humans[who].emotion.stirred(feeling);
+        use emotion::Feeling::*;
+        assert!(stirred(1, Fear) > 0.2 && stirred(1, Anger) > 0.2 && stirred(1, Hate) > 0.1);
+        assert!(stirred(0, Guilt) > 0.15 && stirred(0, Hate) == 0.0);
+        assert!(stirred(3, Fear) > 0.1 && stirred(3, Pity) > 0.1);
+        assert_eq!(stirred(4, Fear), 0.0, "too far off to see it");
+        assert!(humans[1].grudge_against("attacker") > 0.5);
+        assert!(humans[2].grudge_against("attacker") > 0.1);
+        assert_eq!(humans[3].grudge_against("attacker"), 0.0);
+
+        // Given the chance, it is the attacker the victim goes for, whoever
+        // else is as near.
+        let here = GridPosition::new(2, 2);
+        for draw in [0.1, 0.5, 0.9] {
+            assert_eq!(who_is_attacked(&humans, 1, here, draw), Some(0));
+        }
+        // Having got even they hold less against them.
+        let held = humans[1].grudge_against("attacker");
+        feel_the_violence(&mut humans, 1, 0, 0.2);
+        assert!(humans[1].grudge_against("attacker") < held);
+    }
+
+    #[test]
+    fn a_killing_is_held_against_the_killer_by_the_dead_persons_own() {
+        let mut system = HumanSystem::new();
+        for name in ["dead", "friend", "partner", "stranger", "killer"] {
+            let mut human = HumanBeing::new(name.to_string(), BiologicalSex::Male);
+            match name {
+                "friend" => drop(human.time_together.insert("dead".into(), 300.0)),
+                "partner" => human.pair_bond = Some("dead".into()),
+                _ => {}
+            }
+            system.registry.add_human_no_storage(human);
+        }
+        system.propagate_grief("dead", Some("killer"));
+        let held = |name: &str| {
+            let human = system.registry.get_human(name).unwrap();
+            human.grudge_against("killer")
+        };
+        assert!(held("friend") > 0.8 && held("partner") > 0.8);
+        assert_eq!(held("stranger"), 0.0);
+        let friend = system.registry.get_human("friend").unwrap();
+        assert!(friend.emotion.mourning > 0.2);
     }
 
     #[test]
@@ -3548,7 +3902,7 @@ mod tests {
         system.registry.add_human_no_storage(sibling);
         system.registry.add_human_no_storage(stranger);
 
-        system.propagate_grief("child-c");
+        system.propagate_grief("child-c", None);
 
         let parent_a = system.registry.get_human("parent-a").unwrap();
         let sibling = system.registry.get_human("child-d").unwrap();
