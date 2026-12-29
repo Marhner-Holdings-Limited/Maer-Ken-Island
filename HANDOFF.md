@@ -29,6 +29,19 @@
   babies, they wandered off alone, and the rule against close kin could not see
   their families. `record_town_parentage` gives them the couple they came with;
   older saves get it within an hour of running.
+- The first year run with this passed every check and killed 14 of the town's
+  15 people, from about day 108, of thirst. Four faults, all fixed:
+  - `settle_in_town` gave children the bodies of the adults they would be, and
+    they then grew: a baby of five months weighed 133 kg. No mother can nurse
+    that. An old fault, hidden while children's food came from nowhere.
+    `build_spawned_human` now sizes children; `mend_old_town_children` puts
+    older saves right in their first hour.
+  - A hungry baby sipped each minute's trickle of milk, so its mother never
+    slept. The breast now fills between feeds, at the cited 11 a day.
+  - A tired-out brain chose rest even awake and dying of thirst.
+  - A forager owing for such children set out to pick for 25 days. A trip away
+    from home is now twelve hours at most.
+  `slow_a_year_…` now fails if anybody dies.
 - The state digest now covers accidents, illness and milk.
 - `WEEK_DIGEST` moved to
   `f2c513b30e1a311c8d155728dd552ee34a69ce242588da474b4e2e867a324d10`:

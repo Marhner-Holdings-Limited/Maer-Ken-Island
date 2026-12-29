@@ -1837,6 +1837,14 @@ impl MaterialLedger {
         });
     }
 
+    /// Set right a body that was entered at the wrong weight. Not a flow: the
+    /// carbon was never there.
+    pub(super) fn correct_body(&mut self, id: &str, weight_kg: f64) {
+        if let Some(body) = self.bodies.get_mut(id) {
+            body.carbon_kg = weight_kg * BODY_CARBON_PER_KG;
+        }
+    }
+
     /// Whether this person's body is in the ledger.
     pub fn is_registered(&self, id: &str) -> bool {
         self.bodies.contains_key(id)

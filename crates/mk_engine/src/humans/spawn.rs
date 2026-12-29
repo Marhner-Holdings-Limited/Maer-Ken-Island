@@ -89,6 +89,12 @@ pub fn build_spawned_human(
     .map_err(|err| SpawnHumanError::Sample(err.to_string()))?;
 
     human.development.age_years = age_years;
+    if age_years < super::growth::ADULT_AGE_YEARS {
+        // The sampled body is the adult they will be.
+        human.development = super::DevelopmentSnapshot::new(age_years);
+        human.body.height_cm *= super::growth::height_fraction(sex, age_years);
+        human.body.weight_kg *= super::growth::weight_fraction(sex, age_years);
+    }
     if let Some(profile) = profile {
         // Keep the authored timestamp as written (its offset included); the
         // sampled chart already used the same instant.
@@ -153,6 +159,31 @@ mod tests {
             eye_color: "Green".to_string(),
             skin_tone: "Medium".to_string(),
         }
+    }
+
+    #[test]
+    fn a_child_is_spawned_the_size_of_a_child() {
+        let spawn = |age: f64| {
+            build_spawned_human(
+                &RngRegistry::new([3; 32]),
+                0,
+                "town-1-2".into(),
+                BiologicalSex::Male,
+                chrono::DateTime::from_timestamp(0, 0).unwrap(),
+                GeoCoordinates {
+                    latitude: -41.0,
+                    longitude: 174.0,
+                },
+                age,
+                None,
+            )
+            .unwrap()
+            .body
+        };
+        let (baby, boy, man) = (spawn(0.1), spawn(9.0), spawn(30.0));
+        assert!(baby.weight_kg < 10.0, "{}", baby.weight_kg);
+        assert!(baby.height_cm < 70.0, "{}", baby.height_cm);
+        assert!(baby.weight_kg < boy.weight_kg && boy.weight_kg < man.weight_kg);
     }
 
     fn json(human: &HumanBeing) -> String {

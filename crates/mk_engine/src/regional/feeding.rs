@@ -31,6 +31,8 @@ const FULL_AFTER_S: f64 = DAY_S / 2.0;
 pub struct FeedingModel {
     /// Carbon in a day's milk (kg C), as the carbon its energy respires to.
     pub milk_kgc_per_day: f64,
+    /// The least milk (kg C) a mother starts another feed with.
+    pub feed_kgc: f64,
     pub efficiency: f64,
     pub solids_from_years: f64,
     pub breastfed_years: f64,
@@ -45,8 +47,10 @@ impl FeedingModel {
                 .ok_or_else(|| LabourError::MissingReference(format!("humans/{key}")))
         };
         let kcal = point("milk_g_per_day")? * point("milk_kj_per_g")? / 4.184;
+        let milk_kgc_per_day = kcal * respired_carbon_kg_per_kcal();
         Ok(Self {
-            milk_kgc_per_day: kcal * respired_carbon_kg_per_kcal(),
+            milk_kgc_per_day,
+            feed_kgc: milk_kgc_per_day / point("breastfeeds_per_day")?,
             efficiency: point("milk_energy_efficiency")?,
             solids_from_years: point("solids_from_months")? / 12.0,
             breastfed_years: point("breastfed_months")? / 12.0,
@@ -179,7 +183,7 @@ impl IslandLife {
         }
         let nursing = self.nursing();
         for (child, age) in hungry {
-            self.at_table.remove(&child);
+            let feeding = self.at_table.remove(&child);
             let owed = |life: &Self| life.respired_since_meal.get(&child).copied().unwrap_or(0.0);
             let before = owed(self);
             let carers = self.carers_of(&child);
@@ -195,18 +199,33 @@ impl IslandLife {
                 .collect();
             let solids_first = age >= self.feeding_model.solids_from_years;
             let mut fed_by = None;
+            // The nurse with nothing left for now.
+            let mut emptied = false;
             if solids_first {
                 fed_by = self.hand_feed(&child, &carers, bite, dt_s)?;
             }
             if fed_by.is_none() {
                 for nurse in &nurses {
+                    // An emptied breast fills before the next feed.
+                    if !feeding && self.milk_ready_kgc(nurse) < self.feeding_model.feed_kgc {
+                        continue;
+                    }
                     if self.nurse(nurse, &child, bite)? {
+                        emptied = self.milk_ready_kgc(nurse) <= 0.0;
                         fed_by = Some(nurse.clone());
                         break;
                     }
                 }
             }
+            let healthy = |c: &String| {
+                let nurse = self.humans.registry.get_human(c);
+                nurse.is_some_and(|h| h.dying().is_none())
+            };
             if fed_by.is_none() && !solids_first {
+                if nurses.iter().any(healthy) {
+                    // There will be milk again soon.
+                    continue;
+                }
                 fed_by = self.hand_feed(&child, &carers, bite, dt_s)?;
             }
             match fed_by {
@@ -214,19 +233,20 @@ impl IslandLife {
                     if let Some(h) = self.humans.registry.get_human_mut(&carer) {
                         h.circadian.asleep = false;
                     }
-                    if owed(self) > 0.0 {
+                    if owed(self) > 0.0 && !emptied {
                         self.at_table.insert(child);
                     }
                 }
                 None => {
+                    // Nobody is woken to look for food in the dark: they go
+                    // when they are up.
                     let carer = &carers[0];
-                    let free = !self.is_on_an_errand(carer)
+                    let up = self.humans.registry.get_human(carer);
+                    let free = up.is_some_and(|h| !h.circadian.asleep)
+                        && !self.is_on_an_errand(carer)
                         && !self.actions.afloat(carer)
                         && matches!(self.cognition_provider(carer), CognitionProvider::Native);
                     if free {
-                        if let Some(h) = self.humans.registry.get_human_mut(carer) {
-                            h.circadian.asleep = false;
-                        }
                         going_out.insert(carer.clone());
                     }
                 }
@@ -529,6 +549,48 @@ mod tests {
     }
 
     #[test]
+    fn an_emptied_breast_fills_before_the_next_feed_and_the_mother_sleeps() {
+        let mut life = island();
+        let baby = with_child(&mut life, 0.1);
+        let day = life.feeding_model.milk_kgc_per_day;
+        life.respired_since_meal.insert(baby.clone(), day);
+        let mut hours_up = std::collections::BTreeSet::new();
+        for minute in 0..24 * 60 {
+            life.sim_time_s += 60;
+            // A baby that is never satisfied, beside a mother who would
+            // sleep all day.
+            let h = life.humans.registry.get_human_mut(&baby).unwrap();
+            h.circadian.asleep = false;
+            h.needs.hunger = 0.8;
+            let h = life.humans.registry.get_human_mut("Gem-K").unwrap();
+            h.circadian.asleep = true;
+            assert!(life.feed_small_children(60.0).unwrap().is_empty());
+            let h = life.humans.registry.get_human("Gem-K").unwrap();
+            if !h.circadian.asleep {
+                hours_up.insert(minute);
+            }
+        }
+        // Eleven feeds a day, each a few minutes.
+        assert!(!hours_up.is_empty());
+        assert!(hours_up.len() < 8 * 60, "{} minutes up", hours_up.len());
+    }
+
+    #[test]
+    fn nobody_is_woken_to_look_for_food_that_is_not_there() {
+        let mut life = island();
+        let child = with_child(&mut life, 3.0);
+        starve_a_little(&mut life, &child);
+        for id in ["Gem-D", "Gem-K"] {
+            let h = life.humans.registry.get_human_mut(id).unwrap();
+            h.circadian.asleep = true;
+        }
+        assert!(life.feed_small_children(60.0).unwrap().is_empty());
+        for id in ["Gem-D", "Gem-K"] {
+            assert!(life.humans.registry.get_human(id).unwrap().circadian.asleep);
+        }
+    }
+
+    #[test]
     fn a_weaned_child_eats_from_the_store_and_wakes_somebody_to_do_it() {
         let mut life = island();
         let child = with_child(&mut life, 3.0);
@@ -635,6 +697,17 @@ mod tests {
             .collect();
         assert!(!children.is_empty());
         for id in &children {
+            let h = life.humans.registry.get_human(id).unwrap();
+            let weight = crate::humans::growth::adult_reference_weight_kg(*h.biological_sex())
+                * crate::humans::growth::weight_fraction(
+                    *h.biological_sex(),
+                    h.development.age_years,
+                );
+            assert!(
+                h.body.weight_kg < 2.5 * weight,
+                "{id}: {} kg",
+                h.body.weight_kg
+            );
             let (father, mother) = life
                 .humans
                 .registry
@@ -685,6 +758,12 @@ mod tests {
                     .birth_records
                     .clear();
             }
+            // They had grown-up bodies, too.
+            if h.development.age_years < 18.0 {
+                h.body.weight_kg = 90.0;
+                h.body.height_cm = 180.0;
+                life.materials.correct_body(id, 90.0);
+            }
         }
         let json = serde_json::to_string(&life.snapshot()).unwrap();
         let mut old = IslandLife::restore(canon(), serde_json::from_str(&json).unwrap()).unwrap();
@@ -697,6 +776,13 @@ mod tests {
                 h.development.age_years < 18.0,
                 "{id}"
             );
+            let now = life.humans.registry.get_human(id).unwrap();
+            if h.development.age_years < 10.0 {
+                assert!(h.body.weight_kg < 60.0, "{id}: {} kg", h.body.weight_kg);
+                let kgc = old.materials.body_carbon_kg(id).unwrap();
+                assert!(kgc < life.materials.body_carbon_kg(id).unwrap());
+                assert!(h.body.height_cm < now.body.height_cm);
+            }
         }
     }
 }

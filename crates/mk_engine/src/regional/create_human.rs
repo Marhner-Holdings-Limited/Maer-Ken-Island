@@ -159,7 +159,7 @@ impl IslandLife {
 
         // Keyed on the tick, as every other creation in the world is, so a
         // replay at the same tick rebuilds the same person.
-        let mut human = build_authored_human(
+        let human = build_authored_human(
             &self.rng,
             self.tick,
             agent_id.clone(),
@@ -167,15 +167,6 @@ impl IslandLife {
             &profile,
         )
         .map_err(|e| CreateHumanError::Spawn(e.to_string()))?;
-
-        if request.age_years < crate::humans::growth::ADULT_AGE_YEARS {
-            let sex = *human.biological_sex();
-            human.development = crate::humans::DevelopmentSnapshot::new(request.age_years);
-            human.body.weight_kg = (human.body.weight_kg
-                * crate::humans::growth::weight_fraction(sex, request.age_years))
-            .max(2.0);
-            human.refresh_phase11_layers();
-        }
 
         // The material ledger needs a body before anybody can breathe. The
         // founders are registered at bootstrap; without the same call here a

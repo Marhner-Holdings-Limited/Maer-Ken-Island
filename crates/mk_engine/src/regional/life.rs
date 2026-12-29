@@ -260,6 +260,10 @@ pub struct WaterTrip {
     pub cans_kg: f64,
 }
 
+/// The longest anyone picks for on one trip away from home: a day's light.
+/// A choice.
+const LONGEST_PICKING_S: f64 = 43_200.0;
+
 /// A meal being gathered (realism programme R3): the walk to `cell`, the
 /// hours of picking and preparing there at the pack's return rate for the
 /// food energy owed when they set out, and, for someone who set out from
@@ -1723,7 +1727,7 @@ impl IslandLife {
     }
 
     fn hourly(&mut self) -> Result<(), IslandLifeError> {
-        self.record_town_parentage();
+        self.mend_old_town_children();
         // The estate's plants take their water this hour at the flow they
         // last measured, returning it at their tailraces.
         let cols = self.domain.cols(DomainLevel::Medium);
@@ -3821,6 +3825,10 @@ impl IslandLife {
             // on being full rather than stay for ever.
             let kept = (1.0 - burns(foraging_met)? * pick_s_per_kgc).max(0.25);
             owed_kgc = (owed_kgc + walking_kgc) / kept;
+            // However hungry they are, a day ends: what they still want is
+            // for the next trip.
+            let s_per_kgc = pick_s_per_kgc + 1.0 / self.eats_kgc(id, 1.0)?.max(f64::MIN_POSITIVE);
+            owed_kgc = owed_kgc.min(LONGEST_PICKING_S / s_per_kgc);
         }
         // Away from home the meal is eaten where it was gathered, before
         // they move on.
@@ -8611,6 +8619,18 @@ mod tests {
         let handling = full.forage_s / 1.5;
         assert!((half.forage_s - handling * 2.0).abs() < 1e-6 * half.forage_s);
         assert_eq!(half.out_s, full.out_s);
+
+        // Whatever somebody away from home owes, the day ends.
+        let there = life
+            .forage_trip("Gem-D", (0, 0), (0, 0), 1_000.0 * owed, 2.0)
+            .unwrap()
+            .unwrap();
+        assert!(!there.from_home);
+        assert!(
+            (there.forage_s - LONGEST_PICKING_S).abs() < 1e-3,
+            "{}",
+            there.forage_s
+        );
     }
 
     /// People drink with their meals (de Castro 1988), no faster than they

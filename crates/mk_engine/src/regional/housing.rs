@@ -311,8 +311,8 @@ impl IslandLife {
     /// whose household they came with (`town::settle` draws them from the
     /// mother's age). Without it nobody nurses them, they follow nobody and
     /// brother and sister are strangers. Islands founded before this was
-    /// recorded get it within the hour.
-    pub(super) fn record_town_parentage(&mut self) {
+    /// recorded get it within the hour. Returns whose were written down.
+    pub(super) fn record_town_parentage(&mut self) -> Vec<String> {
         let mut born = Vec::new();
         for child in self.humans.registry.iter() {
             let id = child.agent_id();
@@ -338,6 +338,7 @@ impl IslandLife {
                 born.push((id.to_string(), father.clone(), mother.clone()));
             }
         }
+        let recorded = born.iter().map(|(id, _, _)| id.clone()).collect();
         for (id, father_id, mother_id) in born {
             let Some(child) = self.humans.registry.get_human_mut(&id) else {
                 continue;
@@ -360,6 +361,31 @@ impl IslandLife {
                     });
             }
             child.reproduction.birth_record_count += 1;
+        }
+        recorded
+    }
+
+    /// Islands founded before that also gave the town's children the bodies
+    /// of the adults they will be. Give each the body of its age, and the
+    /// ledger the carbon of that body.
+    pub(super) fn mend_old_town_children(&mut self) {
+        for id in self.record_town_parentage() {
+            let Some(child) = self.humans.registry.get_human_mut(&id) else {
+                continue;
+            };
+            let age = child.development.age_years;
+            if age >= crate::humans::growth::ADULT_AGE_YEARS {
+                continue;
+            }
+            let sex = *child.biological_sex();
+            let grown = crate::humans::body::BodySnapshot::from_profile(&child.profile);
+            child.body.height_cm =
+                grown.height_cm * crate::humans::growth::height_fraction(sex, age);
+            child.body.weight_kg =
+                grown.weight_kg * crate::humans::growth::weight_fraction(sex, age);
+            child.refresh_phase11_layers();
+            let weight_kg = child.body.weight_kg;
+            self.materials.correct_body(&id, weight_kg);
         }
     }
 
