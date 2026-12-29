@@ -407,3 +407,66 @@ fn slice_13_diurnal_wind_and_energy_ledger_preserve_disabled_digest() {
     let ledger = life.audit_energy_step(2.5, &step, 3_600.0).unwrap();
     assert!(ledger.total_residual_j().abs() < 1e-6);
 }
+
+#[test]
+fn a_refinery_stopped_by_residue_nobody_buys_starts_again_when_the_diesel_runs_low() {
+    use mk_engine::regional::industry::chain::ChainModels;
+    use mk_engine::regional::industry::refinery::Product;
+
+    let models = ChainModels::load_default().unwrap();
+    let mut life = small_island();
+    with_a_field(&mut life);
+    life.industry.as_mut().unwrap().max_store_t = Some([1.0e9, 100.0, 100.0, 50.0]);
+    while !life.industry.as_ref().unwrap().tanks_full() {
+        life.advance(3_600).unwrap();
+    }
+    // PRODUCTS order: refinery gas, naphtha, distillate, residue.
+    let held = life.industry.as_ref().unwrap().store_t;
+    println!("stopped holding {held:?} t");
+    assert!(held[3] >= 50.0, "the residue is what fills");
+    assert!(held[2] > 10.0, "with diesel in hand");
+    let refined = life.industry.as_ref().unwrap().refined_m3;
+
+    // With diesel still in hand it stays stopped and keeps its residue.
+    for _ in 0..24 {
+        life.advance(3_600).unwrap();
+    }
+    let chain = life.industry.as_ref().unwrap();
+    assert_eq!(chain.refined_m3, refined);
+    assert_eq!((chain.returned_t, chain.store_t[3]), (0.0, held[3]));
+
+    // Everybody's diesel runs down, burned through the island's own books.
+    let mut ledger = mk_core::flux::Ledger::new();
+    let chain = life.industry.as_mut().unwrap();
+    let (_, sold_kgc) = chain.take(Product::Distillate, 1.0e9);
+    let before = chain.material_kgc(&models);
+    let made = chain.step(3_600.0, &models, &mut ledger);
+    assert!(sold_kgc > 0.0 && made.returned_kgc > 0.0);
+    assert!(made.refined_m3 > 0.0, "it starts again");
+    assert_eq!(chain.returned_t, held[3]);
+    // What left the tanks went into the crust, to the kilogram.
+    let into = |r: mk_core::flux::Reservoir| -> f64 {
+        ledger
+            .entries()
+            .iter()
+            .filter(|e| e.kind == mk_core::flux::FluxKind::Carbon)
+            .map(|e| {
+                f64::from(u8::from(e.sink == r)) * e.amount
+                    - f64::from(u8::from(e.source == r)) * e.amount
+            })
+            .sum()
+    };
+    let change = chain.material_kgc(&models) - before;
+    assert!((change - into(mk_core::flux::Reservoir::MaterialCarbon)).abs() < 1.0e-3);
+
+    // It carries on inside the island, whose audits close every step.
+    let mut life = small_island();
+    with_a_field(&mut life);
+    life.industry.as_mut().unwrap().max_store_t = Some([1.0e9, 50.0, 1.0e4, 50.0]);
+    for _ in 0..24 * 10 {
+        life.advance(3_600).unwrap();
+    }
+    let chain = life.industry.as_ref().unwrap();
+    println!("returned {} t in ten days", chain.returned_t);
+    assert!(chain.returned_t > 50.0, "it is stopped more than once");
+}
