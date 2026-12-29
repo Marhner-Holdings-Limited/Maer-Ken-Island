@@ -150,11 +150,18 @@ does, and they work more. No save needs converting.
 **What to know**
 
 - What makes people angry came afterwards: see the section above (D78).
-- Fees cannot pay for a doctor and two nurses in a town this small, so the clinic will go on owing
-  wages unless its owners put money in. That is the owner's decision and has not been made.
+- Fees cannot pay for a doctor and two nurses in a town this small, so its owners make up what is
+  short on payday while they have the money (the owner's decision, 2026-12-28).
 - Nobody buys the refinery's residue, so in the end it stops the refinery.
 - The year test (`island_industry_acceptance`, slow) now also checks that power sold matches power
   metered and that every rent bill is paid or owed. Its result is recorded on the pull request.
+- The year on `9519bb8` (2026-12-29, 76 minutes in release) passed: 3,204,422 carbon and 10,373
+  water audits closed and the save resumed exactly. All 15 townspeople and both founders lived and
+  one baby was born. At the year's end no home owed rent, power or school fees and all had power. The founders held
+  $490,858 and $491,030 of the $529,000 each started with. The clinic, school and farm ended it
+  nearly empty ($175, $344 and $204). Gem Petroleum refined
+  2,385 m3, thirty days at its full rate, so it stopped after about a month with a full tank; nobody
+  is employed there (D58, D73). The wave code came after this run and only acts on boats.
 
 Evidence: `island_housing` (11), `island_services` (4), `island_bottled_gas` (4),
 `island_industry_chain` (8), `island_stall` (7), `island_fuel_depot` (2), the release week (5 of 5).
