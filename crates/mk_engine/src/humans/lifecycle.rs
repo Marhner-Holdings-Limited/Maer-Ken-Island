@@ -917,6 +917,8 @@ pub fn conceive_embryo(
                 [parent_a, parent_b].map(|p| (&p.dark_triad, *p.biological_sex())),
             );
 
+            inherit_height(&mut child, mother, father);
+
             // Write real lineage history into the child's own canonical
             // schema (previously always empty regardless of how many
             // generations of reproduction occurred — see
@@ -994,6 +996,26 @@ fn inherit_parent_traits(
         ))
         .saturating_add(1);
     child.profile.core_identity.generation = mk_core::human::Generation::from(generation);
+}
+
+/// Give a newly conceived child an adult height that follows its parents'
+/// ([`super::growth::inherited_height_cm`]), and the weight that keeps its
+/// own build. Its body is the adult's until it is born.
+fn inherit_height(child: &mut HumanBeing, mother: &HumanBeing, father: &HumanBeing) {
+    let grown_cm = |parent: &HumanBeing| {
+        let age = parent.development.age_years;
+        parent.body.height_cm / super::growth::height_fraction(*parent.biological_sex(), age)
+    };
+    let drawn_cm = child.body.height_cm;
+    let male = matches!(child.biological_sex(), BiologicalSex::Male);
+    let height_cm =
+        super::growth::inherited_height_cm(male, grown_cm(mother), grown_cm(father), drawn_cm);
+    child.body.height_cm = height_cm;
+    child.body.weight_kg *= (height_cm / drawn_cm).powi(2);
+    if let Some(schema) = child.profile.canonical_schema.as_mut() {
+        schema.body.appearance.height = child.body.height_cm as f32;
+        schema.body.appearance.weight = child.body.weight_kg as f32;
+    }
 }
 
 /// Compute and store the newborn's birth chart, birth timestamp and
@@ -1990,6 +2012,29 @@ mod tests {
             child.body.weight_kg > 2.0 * 3.3,
             "a one-year-old is not a newborn"
         );
+    }
+
+    #[test]
+    fn children_take_after_their_parents_in_height() {
+        let registry_rng = rng();
+        let mean_height = |z: f64| {
+            let mut mother = adult("ht_mother", BiologicalSex::Female);
+            let mut father = adult("ht_father", BiologicalSex::Male);
+            mother.body.height_cm = 159.0 + z * 6.8;
+            father.body.height_cm = 171.0 + z * 7.4;
+            let grown = |tick: u64| {
+                let child = born(&mother, &father, &registry_rng, tick);
+                let schema = child.profile.canonical_schema.as_ref().unwrap();
+                let cm = child.body.height_cm
+                    / super::super::growth::height_fraction(*child.biological_sex(), 0.0);
+                assert!((cm - f64::from(schema.body.appearance.height)).abs() < 1e-3);
+                cm
+            };
+            (0..60).map(grown).sum::<f64>() / 60.0
+        };
+        let (short, tall) = (mean_height(-2.0), mean_height(2.0));
+        // Four standard deviations between the parents, times about 0.71.
+        assert!((17.0..23.0).contains(&(tall - short)), "{short} {tall}");
     }
 
     #[test]

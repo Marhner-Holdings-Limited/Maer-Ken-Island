@@ -112,7 +112,7 @@ const LOOKING_EPOCH: u32 = 0x4C4F_4F4B;
 pub(super) const HUNGRY: f64 = 1.0 / 3.0;
 
 /// Meals in a day's food, for counting what a forager has practised.
-const MEALS_A_DAY: f64 = 3.0;
+pub(super) const MEALS_A_DAY: f64 = 3.0;
 
 /// Days of the household's food left in its store at which whoever has just
 /// eaten goes out for more: a gathering trip for a day's food takes most of
@@ -3312,8 +3312,9 @@ impl IslandLife {
     }
 
     /// Whoever has just talked for `dt_s` is that much closer, and has told
-    /// the other of somewhere to eat and to drink. Children too young to go
-    /// anywhere by themselves neither tell nor are told.
+    /// the other of somewhere to eat and to drink, and shown them how to do
+    /// something they do well. Children too young to go anywhere by
+    /// themselves neither tell nor are told.
     fn talkers_grow_closer_and_tell(&mut self, dt_s: f64) {
         let (rows, cols) = (
             self.domain.rows(DomainLevel::Medium),
@@ -3337,6 +3338,7 @@ impl IslandLife {
             let (mut of_a, mut of_b) = (knows(&a), knows(&b));
             of_a.tell(&mut of_b, distance);
             of_b.tell(&mut of_a, distance);
+            self.teach_each_other(&a, &b, dt_s);
             self.known_places.0.insert(a, of_a);
             self.known_places.0.insert(b, of_b);
         }
@@ -6251,6 +6253,7 @@ impl IslandLife {
                     .collect();
                 let provided = self.provided_for();
                 let housed = self.housed_in_town();
+                let hungry_friends = self.hungry_friends();
                 let ctx = RegionalHumanContext {
                     jobs: &jobs,
                     town_homes: self.town_cell.map(|cell| (cell, &housed)),
@@ -6260,6 +6263,7 @@ impl IslandLife {
                         provided: &provided,
                         townsfolk: &self.townsfolk,
                         at_a_meal: &at_a_meal,
+                        hungry_friends: &hungry_friends,
                     }),
                     computer_bridge: self.computer_bridge.as_ref().map(|h| h.as_bridge()),
                     property: &self.placed.property,
@@ -6393,6 +6397,7 @@ impl IslandLife {
             self.economy_step()?;
             self.everyone_looks_around();
             self.talkers_grow_closer_and_tell(human_s as f64);
+            self.share_food()?;
             self.meals(human_s as f64)?;
             self.water_trips_step(human_s as f64)?;
             // After the water: a trip that ends at a source moves its

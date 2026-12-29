@@ -14,6 +14,11 @@
       "key": "purfurst2010",
       "citation": "Purfürst, F. T. (2010). Learning curves of harvester operators. Croatian Journal of Forest Engineering 31(2), 89-97. https://hrcak.srce.hr/63720",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "morgan2015",
+      "citation": "Morgan TJH, Uomini NT, Rendell LE, et al. (2015). Experimental evidence for the co-evolution of hominin tool-making teaching and language. Nature Communications 6:6029. doi:10.1038/ncomms7029",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -52,6 +57,33 @@
       "confidence": "low",
       "value": { "range": { "min": 0.5, "max": 0.6 } },
       "note": "Abstract: 32 harvester operators over three years, 16 of them beginners; most begin at 50-60% of mean performance and double it by the end of the learning phase, which lasts 8 months on average, along a sigmoid curve. Mechanised harvesting, not hand work; used for hand tasks only as a stand-in (D64)."
+    },
+    {
+      "key": "beginner_rate_by_teaching",
+      "description": "Good stone flakes a minute made by beginners after five minutes alone with the finished article, or five minutes taught by somebody who could talk to them",
+      "unit": "flakes/minute",
+      "source": "morgan2015",
+      "confidence": "low",
+      "value": {
+        "table": {
+          "row_label": "how they learned",
+          "columns": ["rate"],
+          "rows": [
+            { "label": "alone", "values": [1.96] },
+            { "label": "taught_by_talking", "values": [3.37] }
+          ]
+        }
+      },
+      "note": "Table 1, median model estimates: reverse engineering 1.96 (95% credible interval 1.33-2.87, n = 37), verbal teaching 3.37 (2.26-5.19, n = 38). 184 people in all. Flint knapping; used for the island's hand tasks only as a stand-in (D64)."
+    },
+    {
+      "key": "lesson_minutes",
+      "description": "How long each beginner was taught for",
+      "unit": "minutes",
+      "source": "morgan2015",
+      "confidence": "medium",
+      "value": { "point": 5.0 },
+      "note": "Discussion: the learning period was five minutes long."
     }
   ]
 }

@@ -66,6 +66,16 @@ fn normal(rng: &mut impl Rng, mean: f64, sd: f64) -> f64 {
     mean + sd * z
 }
 
+/// Mean and spread (standard deviation) of adult height (cm), men's or
+/// women's (global means, NCD-RisC 2016).
+pub fn adult_height_cm(male: bool) -> (f64, f64) {
+    if male {
+        (171.0, 7.4)
+    } else {
+        (159.0, 6.8)
+    }
+}
+
 fn unit(value: f64) -> f32 {
     value.clamp(0.0, 1.0) as f32
 }
@@ -345,10 +355,8 @@ impl HumanSchema {
         // Appearance. Adult height by sex (global means, NCD-RisC 2016) and
         // body-mass index drawn around the adult mean, which gives weight
         // and build.
-        let (height_mean_cm, height_sd_cm) = match sex {
-            BiologicalSexSchema::Male => (171.0, 7.4),
-            _ => (159.0, 6.8),
-        };
+        let (height_mean_cm, height_sd_cm) =
+            adult_height_cm(matches!(sex, BiologicalSexSchema::Male));
         let height_cm = normal(rng, height_mean_cm, height_sd_cm).clamp(135.0, 215.0);
         let bmi = normal(rng, 24.0, 3.5).clamp(16.0, 40.0);
         let height_m = height_cm / 100.0;

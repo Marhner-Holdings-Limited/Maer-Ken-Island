@@ -34,6 +34,11 @@
       "key": "arden1997",
       "citation": "Arden, N. K. and Spector, T. D. (1997). Genetic influences on muscle strength, lean body mass, and bone mineral density: a twin study. Journal of Bone and Mineral Research 12, 2076-2081. doi:10.1359/jbmr.1997.12.12.2076",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "jelenkovic2016",
+      "citation": "Jelenkovic, A. et al. (2016). Genetic and environmental influences on adult human height across birth cohorts from 1886 to 1994. eLife 5, e20320. doi:10.7554/eLife.20320. Abstract.",
+      "licence": "Facts cited with attribution; no text, figures or datasets reproduced."
     }
   ],
   "items": [
@@ -307,6 +312,24 @@
           ]
         }
       }
+    },
+    {
+      "key": "height_heritability",
+      "description": "Share of the variance in adult height that is genetic, lowest and highest estimate across birth cohorts",
+      "unit": "fraction",
+      "source": "jelenkovic2016",
+      "confidence": "high",
+      "value": {
+        "table": {
+          "row_label": "sex",
+          "columns": ["low", "high"],
+          "rows": [
+            { "label": "men", "values": [0.69, 0.84] },
+            { "label": "women", "values": [0.53, 0.78] }
+          ]
+        }
+      },
+      "note": "Abstract: 143,390 twin pairs in 40 cohorts, born 1886-1994. The middle of each range is used (D66)."
     }
   ]
 }

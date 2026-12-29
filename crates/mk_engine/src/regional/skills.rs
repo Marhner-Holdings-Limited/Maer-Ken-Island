@@ -16,7 +16,12 @@
 //!   (Silayo et al. 2014: 19% for start-up crews, 9.4% for experienced
 //!   ones), compounding.
 //!
-//! The numbers come from one manual task, crosscut felling; applying them
+//! - Somebody practised at a task shows a beginner how while they talk
+//!   ([`Skills::show`]). After a lesson of `lesson_minutes` the beginner is as
+//!   much faster than one left alone as Morgan et al. (2015) measured, and
+//!   practice takes them the rest of the way.
+//!
+//! The numbers for practice come from one manual task, crosscut felling; applying them
 //! to splitting, panning, foraging and building is a stand-in (DEVIATIONS D64). Skill only sets
 //! how long a task takes: what a person does is their own choice.
 
@@ -52,6 +57,13 @@ pub struct Skill {
     pub units: f64,
     /// When the task was last practised (simulation seconds).
     pub last_practised_s: f64,
+    /// Seconds of the lesson they are having that they have had.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub shown_s: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 /// The learning and forgetting rates, from `fixtures/reference/humans/
@@ -68,6 +80,9 @@ pub struct LearningRates {
     pub forgotten_experienced: f64,
     /// The break those shares are measured over (seconds).
     pub break_s: f64,
+    /// How many times as fast a beginner is for having been taught.
+    pub taught_speed_up: f64,
+    pub lesson_s: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -116,7 +131,22 @@ impl LearningRates {
                 "the two crews' breaks differ in length".to_string(),
             ));
         }
+        let taught = library
+            .item(h, "beginner_rate_by_teaching")
+            .and_then(|i| i.table())
+            .ok_or_else(|| missing("beginner_rate_by_teaching"))?;
+        let rate = |row: &str| {
+            taught
+                .get(row, "rate")
+                .ok_or_else(|| missing(&format!("beginner_rate_by_teaching/{row}")))
+        };
+        let lesson_minutes = library
+            .item(h, "lesson_minutes")
+            .and_then(|i| i.point())
+            .ok_or_else(|| missing("lesson_minutes"))?;
         let rates = Self {
+            taught_speed_up: rate("taught_by_talking")? / rate("alone")?,
+            lesson_s: lesson_minutes * 60.0,
             novice_fraction,
             learning_index,
             forgotten_start_up,
@@ -128,7 +158,9 @@ impl LearningRates {
             && rates.learning_index < 0.0
             && fraction(rates.forgotten_start_up)
             && fraction(rates.forgotten_experienced)
-            && rates.break_s > 0.0)
+            && rates.break_s > 0.0
+            && rates.taught_speed_up > 1.0
+            && rates.lesson_s > 0.0)
         {
             return Err(SkillsError::Invalid(format!("{rates:?}")));
         }
@@ -139,6 +171,12 @@ impl LearningRates {
     /// T_1 n^b = T_pack with T_1 = T_pack / novice_fraction.
     pub fn practised_units(&self) -> f64 {
         self.novice_fraction.powf(1.0 / self.learning_index)
+    }
+
+    /// The experience a lesson is worth: what makes a beginner
+    /// `taught_speed_up` times as fast.
+    pub fn taught_units(&self) -> f64 {
+        self.taught_speed_up.powf(-1.0 / self.learning_index) - 1.0
     }
 }
 
@@ -182,6 +220,7 @@ impl Skills {
         Skill {
             units: skill.units_at(rates, now_s),
             last_practised_s: now_s,
+            shown_s: 0.0,
         }
         .time_factor(rates)
     }
@@ -204,6 +243,49 @@ impl Skills {
             .or_default();
         skill.units = skill.units_at(rates, now_s) + units.max(0.0);
         skill.last_practised_s = now_s;
+    }
+
+    /// `teacher` spends `dt_s` showing `learner` how to do something. They
+    /// choose what the learner has most to gain from, among the tasks the
+    /// teacher does at a practised hand's pace. A lesson brings nobody past
+    /// what it is worth, or past their teacher. Returns the task, if there
+    /// was one worth showing.
+    pub fn show(
+        &mut self,
+        rates: &LearningRates,
+        teacher: &str,
+        learner: &str,
+        now_s: f64,
+        dt_s: f64,
+    ) -> Option<Task> {
+        let has = |who: &str, task: &Task| {
+            let skill = self.0.get(who).and_then(|s| s.get(task));
+            skill.map_or(0.0, |s| s.units_at(rates, now_s))
+        };
+        let (task, offer) = self
+            .0
+            .get(teacher)?
+            .keys()
+            .map(|task| (*task, has(teacher, task)))
+            .filter(|(_, units)| *units + 1.0 >= rates.practised_units())
+            .map(|(task, units)| (task, units.min(rates.taught_units())))
+            // Less than one go at it is not worth a lesson.
+            .filter(|(task, offer)| offer - has(learner, task) >= 1.0)
+            .min_by(|(a, x), (b, y)| {
+                let gain = |task, offer: f64| offer - has(learner, task);
+                gain(b, *y).total_cmp(&gain(a, *x))
+            })?;
+        let skills = self.0.entry(learner.to_string()).or_default();
+        let skill = skills.entry(task).or_default();
+        skill.shown_s += dt_s;
+        if skill.shown_s >= rates.lesson_s {
+            *skill = Skill {
+                units: offer,
+                last_practised_s: now_s,
+                shown_s: 0.0,
+            };
+        }
+        Some(task)
     }
 }
 
@@ -246,6 +328,31 @@ mod tests {
         // Skill at one task is not skill at another, nor someone else's.
         assert_eq!(skills.time_factor(&r, "a", Task::Splitting, 0.0), first);
         assert_eq!(skills.time_factor(&r, "b", Task::Felling, 0.0), first);
+    }
+
+    #[test]
+    fn a_practised_hand_teaches_a_beginner_in_one_lesson() {
+        let r = rates();
+        assert!((r.taught_speed_up - 3.37 / 1.96).abs() < 1e-12);
+        let mut skills = Skills::default();
+        let first = skills.time_factor(&r, "b", Task::Felling, 0.0);
+        // Somebody still learning has nothing to teach.
+        skills.practise(&r, "a", Task::Felling, 3.0, 0.0);
+        assert_eq!(skills.show(&r, "a", "b", 0.0, 60.0), None);
+        skills.practise(&r, "a", Task::Felling, 30.0, 0.0);
+        for minute in 0..5 {
+            let now = skills.time_factor(&r, "b", Task::Felling, 0.0);
+            assert_eq!(now, first, "after {minute} minutes");
+            assert_eq!(skills.show(&r, "a", "b", 0.0, 60.0), Some(Task::Felling));
+        }
+        let taught = skills.time_factor(&r, "b", Task::Felling, 0.0);
+        assert!((first / taught - r.taught_speed_up).abs() < 1e-9);
+        assert!(taught > 1.0, "the rest is practice: {taught}");
+        // There is no second lesson to be had, and nothing else to teach.
+        assert_eq!(skills.show(&r, "a", "b", 0.0, 60.0), None);
+        assert_eq!(skills.show(&r, "b", "a", 0.0, 60.0), None);
+        // A lesson fades as practice does.
+        assert!(skills.time_factor(&r, "b", Task::Felling, r.break_s) > taught);
     }
 
     #[test]

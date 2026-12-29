@@ -1,5 +1,18 @@
 # Handoff
 
+## People teach, share food, and take after their parents — 2026-12-29
+
+- `regional/skills.rs`, `Skills::show`: when two people talk, whoever does a
+  job at a practised hand's pace shows the other. Five minutes makes a beginner
+  1.7 times as fast (Morgan et al. 2015); practice does the rest (D64).
+- `regional/helping.rs`: somebody in the town who chooses to give, and has food,
+  gives a meal to their closest friend there who is hungry, has none and cannot
+  buy any. It comes out of their own household's food (D49).
+- Fault found on the way: a child born on the island grew to a height drawn at
+  random, with nothing of either parent in it. It now follows both parents'
+  (`humans/growth.rs`, `inherited_height_cm`, D66). Children already born or
+  on the way keep theirs.
+
 ## People get hurt at work — 2026-12-29
 
 - `regional/accidents.rs`: every hour of work carries New Zealand's chance of

@@ -125,6 +125,8 @@ pub struct CountedFood<'a> {
     pub provided: &'a std::collections::BTreeSet<String>,
     /// Those in the middle of a meal.
     pub at_a_meal: &'a std::collections::BTreeSet<String>,
+    /// How hungry the friend is whom each of these could feed.
+    pub hungry_friends: &'a std::collections::BTreeMap<String, f64>,
 }
 
 impl CountedFood<'_> {
@@ -500,6 +502,7 @@ fn observe_under(
     if let Some(food) = &ctx.counted_food {
         observation.meals_are_counted = true;
         observation.at_a_meal = food.at_a_meal.contains(agent_id);
+        observation.friend_hunger = food.hungry_friends.get(agent_id).copied().unwrap_or(0.0);
         observation.caloric_access = food.access(ctx.ecology, agent_id, (r, c), abundance);
     }
     observation
