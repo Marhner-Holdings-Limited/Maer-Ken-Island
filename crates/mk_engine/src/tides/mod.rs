@@ -81,6 +81,67 @@ pub fn degree_two_potential(lat_rad: f64, lon_rad: f64, sub_lunar_lon_rad: f64) 
     0.5 * (3.0 * cos_psi * cos_psi - 1.0)
 }
 
+/// Eastward tidal stream (m/s) over a sea floor `depth_m` down at
+/// `(lat_rad, lon_rad)`: the flow under each moon's half-day tide running
+/// west after it as a long wave, `u = ζ √(g/h)` along the way the wave goes.
+/// `ζ` is the half-day part of the equilibrium tide,
+/// `¾ (Mᵢ/M)(R⁴/aᵢ³) cos²φ cos 2(λ − λᵢ)`. Coasts and bays, which turn and
+/// quicken real streams, are not resolved. No stream outruns its wave, so
+/// water shallower than the tide is high is taken as that deep.
+///
+/// The sea floor holds the stream back: a drag of `bed_drag u²` over the
+/// depth, which over a tide does the work of a drag `8/(3π) bed_drag U u`
+/// in proportion to the stream (Lorentz's linearisation). Against the
+/// water's own inertia `ω U` that leaves `U (1 + k U) = u` with
+/// `k = 8 bed_drag / (3π ω h)`.
+pub fn tidal_stream_east_m_s(
+    canon: &CanonLocked,
+    sim_time_seconds: f64,
+    lat_rad: f64,
+    lon_rad: f64,
+    depth_m: f64,
+    bed_drag: f64,
+) -> f64 {
+    let mut tide_m = 0.0;
+    let free: f64 = [
+        (
+            canon.moon_mckenz_mass_ratio,
+            canon.mckenz_semi_major_axis_m,
+            canon.moon_mckenz_period_s,
+        ),
+        (
+            canon.moon_hahn_mass_ratio,
+            canon.hahn_semi_major_axis_m,
+            canon.moon_hahn_period_s,
+        ),
+    ]
+    .into_iter()
+    .map(|(mass_ratio, axis_m, period_s)| {
+        let amplitude_m = 0.75 * mass_ratio * canon.planet_radius_m.powi(4) / axis_m.powi(3)
+            * lat_rad.cos().powi(2);
+        let moon = sub_lunar_longitude(sim_time_seconds, period_s, canon.rotation_period_s);
+        let height_m = amplitude_m * (2.0 * (lon_rad - moon)).cos();
+        // The planet turns under a moon that orbits more slowly than it
+        // spins, so the tide runs west; under a faster moon it runs east.
+        let westward = if period_s > canon.rotation_period_s {
+            -1.0
+        } else {
+            1.0
+        };
+        tide_m += amplitude_m;
+        let depth_m = depth_m.max(amplitude_m);
+        westward * height_m * (canon.surface_gravity_m_s2 / depth_m).sqrt()
+    })
+    .sum();
+    let half_day_rad_s = 2.0 * std::f64::consts::TAU / canon.rotation_period_s;
+    let k = 8.0 * bed_drag
+        / (3.0 * std::f64::consts::PI * half_day_rad_s * depth_m.max(tide_m).max(f64::EPSILON));
+    if k <= 0.0 {
+        return free;
+    }
+    free.signum() * ((1.0 + 4.0 * k * free.abs()).sqrt() - 1.0) / (2.0 * k)
+}
+
 /// Tidal dissipation raised in the planet by one moon, W: the tidal torque
 /// `Γ = (3/2)(k₂/Q) G M_moon² R⁵ / a⁶` times the rate the bulge is dragged
 /// relative to the moon, `|Ω − n|`.
@@ -233,6 +294,25 @@ pub fn step_tides_on(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tidal_stream_turns_twice_a_day_and_quickens_in_the_shallows() {
+        let canon = CanonLocked::default();
+        let day = canon.rotation_period_s as u64;
+        let stream = |t: u64, depth: f64, drag: f64| {
+            tidal_stream_east_m_s(&canon, t as f64, 0.5, 1.0, depth, drag)
+        };
+        let turns = (0..day / 600)
+            .filter(|i| stream(i * 600, 50.0, 0.0025) * stream((i + 1) * 600, 50.0, 0.0025) < 0.0)
+            .count();
+        assert!((3..=5).contains(&turns), "{turns}");
+        // Without a sea floor to rub on it goes as the root of the depth.
+        assert!((stream(0, 25.0, 0.0) / stream(0, 100.0, 0.0) - 2.0).abs() < 1e-9);
+        // The floor slows it, and much the more in shallow water.
+        let kept = |depth: f64| stream(0, depth, 0.0025) / stream(0, depth, 0.0);
+        assert!(kept(5.0) < 0.6 * kept(200.0) && kept(200.0) < 1.0);
+        assert!(stream(0, 0.0, 0.0025).is_finite());
+    }
 
     #[test]
     fn tides_deterministic() {

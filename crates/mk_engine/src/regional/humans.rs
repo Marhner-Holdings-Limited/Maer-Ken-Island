@@ -401,7 +401,13 @@ fn observe_under(
 
     // Inside the estate, the building around the human shelters them and
     // the computer room is where the computer can be used.
-    let here = positions.0.get(agent_id);
+    // Somebody who has just walked off the estate is still down as in the
+    // room they left until the end of this step; it does not cover them
+    // where they now are, and where they now are is not their home.
+    let here = positions.0.get(agent_id).filter(|p| {
+        let at = medium_cell_of(ctx.domain, p.position_m);
+        (at.row as usize, at.col as usize) == (r, c)
+    });
     let building_shelter = here.and_then(|p| match p.space {
         Space::Inside(id) => {
             let space = ctx.layout.spaces.iter().find(|s| s.id == id)?;

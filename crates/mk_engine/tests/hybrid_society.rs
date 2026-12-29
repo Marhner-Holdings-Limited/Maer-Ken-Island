@@ -609,3 +609,19 @@ fn gateway_reconciliation_death_estate_freeze_replay_and_native_digest_invarianc
         "deceased embodiment marked Deceased"
     );
 }
+
+/// People go home to bed, and eat, wash and do their duties from there. Out
+/// on the island they used to be counted, for a step, as still in the room
+/// they had left, so wherever they had walked to became "home".
+#[test]
+fn where_somebody_has_walked_to_does_not_become_their_home() {
+    let mut life = island();
+    life.advance(STEP).expect("advance succeeds");
+    let home = |life: &IslandLife| life.humans.registry.get_human("Gem-D").unwrap().home;
+    let bed = home(&life).expect("they start in their own bedroom");
+    let away = find_forested_cell(&life);
+    assert_ne!((bed.row as usize, bed.col as usize), away);
+    move_actor_to_cell(&mut life, "Gem-D", away);
+    life.advance(STEP).expect("advance succeeds");
+    assert_eq!(home(&life), Some(bed));
+}

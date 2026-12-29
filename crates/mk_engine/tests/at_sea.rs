@@ -1,0 +1,436 @@
+//! Boats and people on the open water (D83): nobody walks on the sea,
+//! whoever leaves a boat swims, tires and cools, and a boat stays only
+//! where something holds it.
+
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+
+use mk_core::canon::CanonLocked;
+use mk_core::human::HumanStatus;
+use mk_engine::regional::actions::{
+    NativeTimedActionCommand, TimedActionError, TimedActionRequest, Vessel, VESSEL_CAPACITY_KG,
+    VESSEL_WOOD_KG,
+};
+use mk_engine::regional::at_sea::{Mooring, WaterModel};
+use mk_engine::regional::commands::{CommandError, IslandCommand};
+use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
+use mk_island::{IslandProfile, IslandScenario};
+
+const STEP: u64 = 60;
+const WHO: &str = "Gem-D";
+type Cell = (usize, usize);
+
+fn repo(path: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(path)
+}
+
+fn canon() -> Arc<CanonLocked> {
+    Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).expect("canon"))
+}
+
+fn island() -> IslandLife {
+    static BOOTSTRAPPED: OnceLock<IslandLifeSnapshot> = OnceLock::new();
+    let snapshot = BOOTSTRAPPED
+        .get_or_init(|| {
+            let mut scenario =
+                IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
+            scenario.profile = IslandProfile::test_small();
+            scenario.seed = [0; 32];
+            scenario.seed[0] = 16;
+            scenario.spin_up_years = 0;
+            scenario.estate_patch.tree_cap = 50;
+            IslandLife::bootstrap(scenario, canon()).unwrap().snapshot()
+        })
+        .clone();
+    IslandLife::restore(canon(), snapshot).unwrap()
+}
+
+fn is_land(life: &IslandLife, cell: Cell) -> bool {
+    *life.physical.geophysics.land_mask.get(cell.0, cell.1)
+}
+
+/// Every sea cell, with its distance (cells) from the nearest land.
+fn sea_cells(life: &IslandLife) -> Vec<(Cell, usize)> {
+    let mask = &life.physical.geophysics.land_mask;
+    let land: Vec<Cell> = (0..mask.nlat())
+        .flat_map(|r| (0..mask.nlon()).map(move |c| (r, c)))
+        .filter(|c| is_land(life, *c))
+        .collect();
+    (0..mask.nlat())
+        .flat_map(|r| (0..mask.nlon()).map(move |c| (r, c)))
+        .filter(|c| !is_land(life, *c))
+        .map(|c| {
+            let far = land
+                .iter()
+                .map(|l| l.0.abs_diff(c.0).max(l.1.abs_diff(c.1)))
+                .min()
+                .unwrap();
+            (c, far)
+        })
+        .collect()
+}
+
+/// The sea cell `far` cells off the land whose floor is shallowest.
+fn sea(life: &IslandLife, far: usize) -> Cell {
+    sea_cells(life)
+        .into_iter()
+        .filter(|(_, d)| *d == far)
+        .min_by(|a, b| life.sea_depth_m(a.0).total_cmp(&life.sea_depth_m(b.0)))
+        .expect("sea that far out")
+        .0
+}
+
+fn land_beside(life: &IslandLife, sea: Cell) -> Cell {
+    let mask = &life.physical.geophysics.land_mask;
+    (0..mask.nlat())
+        .flat_map(|r| (0..mask.nlon()).map(move |c| (r, c)))
+        .filter(|c| is_land(life, *c))
+        .find(|c| c.0.abs_diff(sea.0) <= 1 && c.1.abs_diff(sea.1) <= 1)
+        .expect("land beside it")
+}
+
+/// Put a boat at `cell`, held as `mooring` says, with `aboard` in it.
+fn boat(life: &mut IslandLife, cell: Cell, mooring: Mooring, aboard: &[&str]) -> u64 {
+    let id = life.actions.next_vessel_id + 1;
+    life.actions.next_vessel_id = id;
+    life.actions.vessels.insert(
+        id,
+        Vessel {
+            id,
+            structure_id: 1,
+            owner_id: WHO.to_string(),
+            position: cell,
+            wood_kg: VESSEL_WOOD_KG,
+            capacity_kg: VESSEL_CAPACITY_KG,
+            operator: None,
+            at_m: None,
+            mooring,
+            aboard: aboard.iter().map(|s| s.to_string()).collect(),
+        },
+    );
+    for who in aboard {
+        stand(life, who, cell);
+    }
+    id
+}
+
+fn stand(life: &mut IslandLife, who: &str, cell: Cell) {
+    life.humans
+        .registry
+        .get_human_mut(who)
+        .unwrap()
+        .set_runtime_position(mk_engine::humans::GridPosition::new(
+            cell.0 as i32,
+            cell.1 as i32,
+        ));
+    life.positions.0.remove(who);
+}
+
+fn stands(life: &IslandLife, who: &str) -> Cell {
+    let p = life.humans.registry.get_human(who).unwrap().position;
+    (p.row as usize, p.col as usize)
+}
+
+fn alive(life: &IslandLife, who: &str) -> bool {
+    matches!(
+        life.humans.registry.get_human(who).unwrap().profile.status,
+        HumanStatus::Alive
+    )
+}
+
+fn order(life: &mut IslandLife, request: TimedActionRequest) -> Result<(), CommandError> {
+    life.apply_command(IslandCommand::NativeTimedAction(NativeTimedActionCommand {
+        inhabitant_id: WHO.to_string(),
+        request,
+    }))
+    .map(|_| ())
+}
+
+fn swim_to(cell: Cell) -> TimedActionRequest {
+    TimedActionRequest::Swim {
+        dest_row: cell.0,
+        dest_col: cell.1,
+    }
+}
+
+fn moved_m(life: &IslandLife, vid: u64, from: (f64, f64)) -> f64 {
+    let at = life.boat_at_m(&life.actions.vessels[&vid]);
+    (at.0 - from.0).hypot(at.1 - from.1)
+}
+
+#[test]
+fn a_boat_nothing_holds_drifts_with_the_wind_and_water_and_a_held_one_does_not() {
+    let mut life = island();
+    let near = sea(&life, 1);
+    let far = sea(&life, 4);
+    let lost = boat(&mut life, far, Mooring::Adrift, &[]);
+    let anchored = boat(&mut life, near, Mooring::Anchored, &[]);
+    let tied = boat(&mut life, near, Mooring::Tied, &[]);
+    let start = life.boat_at_m(&life.actions.vessels[&lost]);
+    let moored = life.boat_at_m(&life.actions.vessels[&anchored]);
+    let set = life.set_at_m_s(
+        start,
+        WaterModel::from_reference(
+            mk_engine::regional::labour::LabourTable::load_default()
+                .unwrap()
+                .library(),
+        )
+        .unwrap()
+        .boat_leeway,
+    );
+    for _ in 0..10 {
+        life.advance(STEP).unwrap();
+    }
+    let gone = moved_m(&life, lost, start);
+    let expected = set.0.hypot(set.1) * 600.0;
+    println!(
+        "depth {} set {set:?} gone {gone} expected {expected} sea {} C",
+        life.sea_depth_m(far),
+        life.sea_temperature_c(far)
+    );
+    assert!(gone > 0.0);
+    assert!(
+        (gone - expected).abs() < 0.05 * expected,
+        "{gone} {expected}"
+    );
+    assert_eq!(moved_m(&life, anchored, moored), 0.0);
+    assert_eq!(moved_m(&life, tied, moored), 0.0);
+}
+
+#[test]
+fn whoever_hops_out_is_swimming_and_gets_colder_and_may_make_the_shore() {
+    let mut life = island();
+    let out = sea(&life, 1);
+    let shore = land_beside(&life, out);
+    let vid = boat(&mut life, out, Mooring::Anchored, &[WHO]);
+    life.advance(STEP).unwrap();
+    assert_eq!(stands(&life, WHO), out, "nobody walks off over the sea");
+    order(&mut life, swim_to(shore)).unwrap();
+    assert!(life.actions.in_the_sea.contains_key(WHO));
+    assert!(!life.actions.vessels[&vid].aboard.contains(WHO));
+    let before = life.actions.in_the_sea[WHO];
+    life.advance(STEP).unwrap();
+    let after = life.actions.in_the_sea[WHO];
+    let pace = (after.x_m - before.x_m).hypot(after.y_m - before.y_m) / STEP as f64;
+    assert!((0.05..1.5).contains(&pace), "{pace} m/s");
+    let mut minutes = 1;
+    while life.actions.in_the_sea.contains_key(WHO) && minutes < 600 {
+        life.advance(STEP).unwrap();
+        minutes += 1;
+    }
+    println!(
+        "sea {} C, {minutes} min, alive {}",
+        life.sea_temperature_c(out),
+        alive(&life, WHO)
+    );
+    // The boat is where it was anchored, with nobody in it.
+    assert!(life.actions.vessels[&vid].aboard.is_empty());
+    assert_eq!(life.actions.vessels[&vid].position, out);
+    assert!(is_land(&life, stands(&life, WHO)) || !alive(&life, WHO));
+    assert!(!life.actions.has_active(WHO));
+}
+
+#[test]
+fn far_from_land_a_swimmer_drowns_in_the_time_the_cold_or_tiredness_allows() {
+    let mut life = island();
+    let out = sea(&life, 5);
+    stand(&mut life, WHO, out);
+    let water = WaterModel::from_reference(
+        mk_engine::regional::labour::LabourTable::load_default()
+            .unwrap()
+            .library(),
+    )
+    .unwrap();
+    let sea_c = life.sea_temperature_c(out);
+    let mut minutes = 0;
+    while alive(&life, WHO) {
+        life.advance(STEP).unwrap();
+        minutes += 1;
+        assert!(minutes < 3 * 24 * 60, "nobody swims for days");
+        if alive(&life, WHO) {
+            assert!(!is_land(&life, stands(&life, WHO)));
+        }
+    }
+    let h = life.humans.registry.get_human(WHO).unwrap();
+    println!(
+        "sea {sea_c} C, drowned after {minutes} min at {} C, fatigue {}",
+        h.body.body_temperature_c, h.needs.fatigue
+    );
+    assert_eq!(h.death_reason.as_deref(), Some("drowned"));
+    let cold_min = (1..=minutes)
+        .find(|m| water.cooled_c(0.0, *m as f64 * 60.0, sea_c) >= water.fails_at_c)
+        .unwrap_or(minutes);
+    assert!(minutes <= cold_min + 10, "{minutes} {cold_min}");
+    // The books still close over a body lost at sea.
+    for _ in 0..400 {
+        life.advance(STEP).unwrap();
+    }
+}
+
+#[test]
+fn the_cold_stops_a_swimmer_as_it_stopped_those_who_were_timed() {
+    let water = WaterModel::from_reference(
+        mk_engine::regional::labour::LabourTable::load_default()
+            .unwrap()
+            .library(),
+    )
+    .unwrap();
+    // Ducharme & Lounsbury 2007: 47 minutes in water of 10-14 degrees.
+    let last = |sea_c: f64| {
+        (1..100_000)
+            .find(|m| water.cooled_c(0.0, *m as f64 * 60.0, sea_c) >= water.fails_at_c)
+            .unwrap_or(usize::MAX)
+    };
+    assert_eq!(last(12.0), 47);
+    assert!(last(5.0) < last(12.0) && last(12.0) < last(18.0));
+    // Tipton et al. 1999: all ten swimmers lasted 90 minutes at 25 degrees.
+    assert_eq!(last(25.0), usize::MAX);
+    assert!((water.swim_m_s - 0.408).abs() < 0.001);
+}
+
+#[test]
+fn an_anchor_holds_where_the_rope_reaches_the_bottom_and_can_be_raised_again() {
+    let mut life = island();
+    let shallow = sea(&life, 1);
+    let deep = sea_cells(&life)
+        .into_iter()
+        .max_by(|a, b| life.sea_depth_m(a.0).total_cmp(&life.sea_depth_m(b.0)))
+        .unwrap()
+        .0;
+    println!(
+        "shallow {} m, deep {} m",
+        life.sea_depth_m(shallow),
+        life.sea_depth_m(deep)
+    );
+    let vid = boat(&mut life, shallow, Mooring::Adrift, &[WHO]);
+    order(&mut life, TimedActionRequest::DropAnchor { vessel_id: vid }).unwrap();
+    while life.actions.has_active(WHO) {
+        life.advance(STEP).unwrap();
+    }
+    assert_eq!(life.actions.vessels[&vid].mooring, Mooring::Anchored);
+    let at = life.boat_at_m(&life.actions.vessels[&vid]);
+    for _ in 0..20 {
+        life.advance(STEP).unwrap();
+    }
+    assert_eq!(moved_m(&life, vid, at), 0.0);
+    order(
+        &mut life,
+        TimedActionRequest::RaiseAnchor { vessel_id: vid },
+    )
+    .unwrap();
+    while life.actions.has_active(WHO) {
+        life.advance(STEP).unwrap();
+    }
+    life.advance(STEP).unwrap();
+    assert!(moved_m(&life, vid, at) > 0.0);
+
+    let mut life = island();
+    let vid = boat(&mut life, deep, Mooring::Adrift, &[WHO]);
+    assert!(matches!(
+        order(&mut life, TimedActionRequest::DropAnchor { vessel_id: vid }),
+        Err(CommandError::TimedAction(
+            TimedActionError::WaterTooDeep { .. }
+        ))
+    ));
+}
+
+#[test]
+fn a_boat_out_on_the_water_has_to_be_swum_to() {
+    let mut life = island();
+    let out = sea(&life, 1);
+    let shore = land_beside(&life, out);
+    let vid = boat(&mut life, out, Mooring::Anchored, &[]);
+    stand(&mut life, WHO, shore);
+    let board = TimedActionRequest::TravelSea {
+        vessel_id: vid,
+        dest_row: out.0,
+        dest_col: out.1,
+    };
+    assert!(matches!(
+        order(&mut life, board),
+        Err(CommandError::TimedAction(
+            TimedActionError::VesselOutOfReach(_)
+        ))
+    ));
+    order(
+        &mut life,
+        TimedActionRequest::SwimToVessel { vessel_id: vid },
+    )
+    .unwrap();
+    let mut minutes = 0;
+    while life.actions.has_active(WHO) && minutes < 600 {
+        life.advance(STEP).unwrap();
+        minutes += 1;
+    }
+    println!("swam out in {minutes} min, alive {}", alive(&life, WHO));
+    assert!(minutes > 5);
+    assert!(life.actions.vessels[&vid].aboard.contains(WHO) || !alive(&life, WHO));
+}
+
+#[test]
+fn the_hungry_and_thirsty_row_home_and_tie_up_there() {
+    let mut life = island();
+    let out = sea(&life, 3);
+    let vid = boat(&mut life, out, Mooring::Adrift, &[WHO]);
+    life.humans
+        .registry
+        .get_human_mut(WHO)
+        .unwrap()
+        .needs
+        .thirst = 0.8;
+    let mut minutes = 0;
+    while life.actions.vessels[&vid].aboard.contains(WHO) && minutes < 3_000 {
+        assert!(!is_land(&life, stands(&life, WHO)), "still in the boat");
+        life.advance(STEP).unwrap();
+        minutes += 1;
+    }
+    println!("home in {minutes} min");
+    assert!(alive(&life, WHO) && is_land(&life, stands(&life, WHO)));
+    assert!(
+        minutes > 30,
+        "three cells of rowing take real time: {minutes}"
+    );
+    assert_eq!(life.actions.vessels[&vid].mooring, Mooring::Tied);
+}
+
+#[test]
+fn a_swim_and_a_drift_carry_on_the_same_from_a_save() {
+    let mut life = island();
+    let out = sea(&life, 4);
+    boat(&mut life, out, Mooring::Adrift, &[]);
+    let near = sea(&life, 1);
+    boat(&mut life, near, Mooring::Anchored, &[WHO]);
+    let shore = land_beside(&life, near);
+    order(&mut life, swim_to(shore)).unwrap();
+    for _ in 0..10 {
+        life.advance(STEP).unwrap();
+    }
+    let json = serde_json::to_string(&life.snapshot()).unwrap();
+    let mut again = IslandLife::restore(canon(), serde_json::from_str(&json).unwrap()).unwrap();
+    assert_eq!(life.state_digest(), again.state_digest());
+    for _ in 0..60 {
+        life.advance(STEP).unwrap();
+        again.advance(STEP).unwrap();
+    }
+    assert_eq!(life.state_digest(), again.state_digest());
+}
+
+#[test]
+fn someone_in_a_boat_in_an_old_save_is_still_in_it() {
+    let mut life = island();
+    let out = sea(&life, 1);
+    let vid = boat(&mut life, out, Mooring::Tied, &[]);
+    stand(&mut life, WHO, out);
+    let mut json = serde_json::to_value(life.snapshot()).unwrap();
+    let vessel = &mut json["actions"]["vessels"][vid.to_string()];
+    for new in ["at_m", "mooring", "aboard"] {
+        vessel.as_object_mut().unwrap().remove(new);
+    }
+    let mut life = IslandLife::restore(canon(), serde_json::from_value(json).unwrap()).unwrap();
+    life.advance(STEP).unwrap();
+    assert!(life.actions.vessels[&vid].aboard.contains(WHO));
+    assert!(life.actions.in_the_sea.is_empty());
+    assert_eq!(stands(&life, WHO), out);
+}

@@ -1,0 +1,111 @@
+{
+  "id": "water",
+  "domain": "humans",
+  "title": "Drift of small boats and swimmers, anchoring, and swimming in cold water",
+  "retrieved": "2026-12-29",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "allen2010",
+      "citation": "Allen, A., Roth, J.-C., Maisondieu, C., Breivik, Ø. and Forest, B. (2010). Field Determination of the Leeway of Drifting Objects. Norwegian Meteorological Institute report 17/2010, Table 9.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "hayward1975",
+      "citation": "Hayward, J.S., Eckerson, J.D. and Collis, M.L. (1975). Effect of behavioral variables on cooling rate of man in cold water. Journal of Applied Physiology 38, 1073-1077, doi:10.1152/jappl.1975.38.6.1073; and Thermal balance and survival time prediction of man in cold water. Canadian Journal of Physiology and Pharmacology 53, 21-32, doi:10.1139/y75-002",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "ducharme2007",
+      "citation": "Ducharme, M.B. and Lounsbury, D.S. (2007). Self-rescue swimming in cold water: the latest advice. Applied Physiology, Nutrition, and Metabolism 32, 799-807. doi:10.1139/H07-042",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "howarth2005",
+      "citation": "Howarth, M.J. and Souza, A.J. (2005). Reynolds stress observations in continental shelf seas. Deep-Sea Research II 52, 1075-1086, abstract",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "watransport",
+      "citation": "Western Australia Department of Transport, Anchors (transport.wa.gov.au/imarine/anchors.asp), read 2026-12-29",
+      "licence": "Facts cited with attribution"
+    }
+  ],
+  "items": [
+    {
+      "key": "leeway_fraction",
+      "description": "Downwind drift through the water as a share of the 10 m wind speed",
+      "unit": "fraction",
+      "source": "allen2010",
+      "confidence": "high",
+      "value": {
+        "table": {
+          "row_label": "object",
+          "columns": ["value"],
+          "rows": [
+            { "label": "open_skiff", "values": [0.0395] },
+            { "label": "person_in_water", "values": [0.0226] }
+          ]
+        }
+      },
+      "note": "Downwind slopes constrained through zero: a 4.15 m open skiff, 3.95% (149 ten-minute samples, winds to 11.9 m/s); a person in the water, 2.26% (125 samples, winds to 14.2 m/s), measured on a manikin floating face down. The crosswind drift (0.69% and 0.46%, to either side) is left out."
+    },
+    {
+      "key": "cold_water_cooling",
+      "description": "Fall of core temperature in cold water: after the lag, (base - per_c * water temperature) degrees C a minute, times the swimming factor",
+      "unit": "mixed",
+      "source": "hayward1975",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "quantity",
+          "columns": ["value"],
+          "rows": [
+            { "label": "base_c_per_min", "values": [0.0785] },
+            { "label": "per_c_of_water_c_per_min", "values": [0.0034] },
+            { "label": "lag_min", "values": [15.0] },
+            { "label": "swimming_factor", "values": [1.35] }
+          ]
+        }
+      },
+      "note": "Lightly clothed adults in life jackets in water of 4.6-18.2 degrees C; swimming cooled them 35% faster than holding still. The line reaches zero at 23.1 degrees C."
+    },
+    {
+      "key": "cold_water_swim_failure",
+      "description": "How far and for how long people swim in cold water before their arms fail",
+      "unit": "mixed",
+      "source": "ducharme2007",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "quantity",
+          "columns": ["value"],
+          "rows": [
+            { "label": "minutes_to_failure", "values": [47.0] },
+            { "label": "distance_m", "values": [1150.0] },
+            { "label": "water_c", "values": [12.0] }
+          ]
+        }
+      },
+      "note": "Review: in water of 10-14 degrees C people swim 800-1500 m, about 47 minutes on average, before they are incapacitated, whatever their ability. The distance and the water temperature here are the middles of those ranges, which gives a pace of 0.41 m/s."
+    },
+    {
+      "key": "anchor_scope",
+      "description": "Least length of anchor rope for the depth of water",
+      "unit": "ratio",
+      "source": "watransport",
+      "confidence": "medium",
+      "value": { "point": 3.0 },
+      "note": "The minimum, for calm weather; more is advised in wind and current."
+    },
+    {
+      "key": "tidal_bed_drag",
+      "description": "Quadratic drag coefficient of the sea floor on the depth-averaged tidal stream",
+      "unit": "fraction",
+      "source": "howarth2005",
+      "confidence": "medium",
+      "value": { "point": 0.0025 },
+      "note": "The value the authors give as used in most depth-averaged models. Their own measurements in shelf seas ran from 0.0006 to 0.0019 and averaged 0.0011."
+    }
+  ]
+}

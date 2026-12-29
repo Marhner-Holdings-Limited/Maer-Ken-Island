@@ -1,5 +1,43 @@
 # Handoff
 
+## Boats drift and people swim — 2026-12-29
+
+Owner: "if they hop out they are in the water swimming not forced inside the
+boat", "the boat shouldnt stay where they left it unless anchored? otherwise
+it would drift with the wind and tide", "everything needs to work off
+physics".
+
+- `regional/at_sea.rs` holds it all; the figures are cited in
+  `fixtures/reference/humans/water.json`, and D83 lists what is left out.
+- A boat has a position in metres. It stays put only tied up, aground or at
+  anchor. Otherwise the current, the tidal stream and the wind carry it, with
+  or without anyone in it, while they fish or sleep too.
+- Rowing adds to the drift. A rower steers to hold their line, arrives when
+  they arrive, and is refused (`CannotMakeHeadway`) when wind and water are
+  too strong. The old speed limits of 0.5 and 6 m/s are gone.
+- Leaving a boat away from the shore puts a person in the water. They swim,
+  drift, cool and tire, and reach land or a boat, or drown. Nobody walks on the
+  sea any more: before this, someone idle in a boat could stroll off it.
+- New actions, for native and external people: `DropAnchor`, `RaiseAnchor`,
+  `Swim`, `SwimToVessel` (gateway and Python SDK: `drop_anchor`,
+  `raise_anchor`, `swim`, `swim_to_vessel`). A boat can be stepped into only
+  from the shore it lies against; otherwise it has to be swum to.
+- Old saves load. Whoever stood where a boat was is in it, and the boat is
+  taken to be tied until somebody moves it.
+- A hungry fisher rows home with what they have caught so far. Before, a
+  fishing trip cut short lost the whole catch.
+- Tests: `crates/mk_engine/tests/at_sea.rs`.
+
+**Home is where the house is.** Somebody who walked off the estate counted, for
+one step, as still in the room they had left, so wherever they had walked to
+was remembered as home. They then went "home" to open ground, looked for
+shelter there and got hungry, and work such as the pay went undone. A room now
+shelters only somebody who is on its cell (`regional/humans.rs`). In saves from
+before this, a wrong home puts itself right the next time that person is under
+their own roof. Test:
+`where_somebody_has_walked_to_does_not_become_their_home` in
+`crates/mk_engine/tests/hybrid_society.rs`.
+
 ## Time in the world runs faster — 2026-12-29
 
 At `max`, the live server went from 2,157x to 10,184x real time, measured one after the other on

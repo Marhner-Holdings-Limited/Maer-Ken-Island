@@ -553,6 +553,7 @@ pub struct IslandLife {
     /// Every living person's genome and trained body (R12, R13).
     pub physiques: super::physique::Physiques,
     pub(super) physique_models: super::physique::PhysiqueModels,
+    pub(super) water: super::at_sea::WaterModel,
     /// Each person's own mind about work (R14).
     pub wills: super::choice::Wills,
     /// Water each founder has drunk since the island began (kg): the record
@@ -976,6 +977,8 @@ impl IslandLife {
             physiques: super::physique::Physiques::default(),
             physique_models: super::physique::PhysiqueModels::load_default()
                 .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
+            water: super::at_sea::WaterModel::from_reference(labour.library())
+                .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
             wills: Default::default(),
             water_drunk_kg: BTreeMap::new(),
             sleep_seconds: BTreeMap::new(),
@@ -1337,6 +1340,8 @@ impl IslandLife {
             skills: snapshot.skills,
             physiques: snapshot.physiques,
             physique_models: super::physique::PhysiqueModels::load_default()
+                .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
+            water: super::at_sea::WaterModel::from_reference(labour.library())
                 .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
             wills: snapshot.wills,
             water_drunk_kg: snapshot.water_drunk_kg,
@@ -2860,6 +2865,8 @@ impl IslandLife {
             .registry
             .iter()
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
+            // Out on the sea there is nothing to pick, and salt water is no drink.
+            .filter(|h| !self.actions.afloat(h.agent_id()))
             .filter(|h| crate::humans::lifecycle::is_drinking(h.economy_action.kind))
             .filter_map(|h| {
                 let owed = self.lost_since_drink.get(h.agent_id()).copied()?;
@@ -2871,6 +2878,7 @@ impl IslandLife {
             .registry
             .iter()
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
+            .filter(|h| !self.actions.afloat(h.agent_id()))
             .filter(|h| !self.foraging.contains_key(h.agent_id()))
             .filter(|h| {
                 crate::humans::lifecycle::is_eating(h.economy_action.kind)
@@ -6130,6 +6138,7 @@ impl IslandLife {
             self.sim_time_s += human_s;
             self.tick += 1;
             let started = std::time::Instant::now();
+            self.settle_who_is_at_sea();
             let at_tasks;
             {
                 let energy = self.energy.clone();
@@ -6194,6 +6203,7 @@ impl IslandLife {
                     .consume_executed_intentions(self.tick, &alive_bound_ids);
             }
             self.stay_with_tasks(at_tasks);
+            self.hold_to_the_water();
             let humans_done = std::time::Instant::now();
             self.timings.humans += humans_done - started;
             self.bury_the_dead()?;
@@ -6274,6 +6284,7 @@ impl IslandLife {
             self.work(human_s as f64)?;
             self.mine(human_s as f64)?;
             self.build(human_s as f64)?;
+            self.sea_step(human_s as f64)?;
             self.step_timed_actions(human_s as f64)?;
             self.household_water_step(human_s as f64)?;
             self.wood_burner_step(human_s as f64)?;

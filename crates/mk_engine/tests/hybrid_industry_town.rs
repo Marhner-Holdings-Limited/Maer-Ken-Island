@@ -23,7 +23,9 @@ use mk_engine::regional::ecology::RegionalEcologyState;
 use mk_engine::regional::economy::enterprise::PayReference;
 use mk_engine::regional::economy::island::{IslandEconomy, Tenancy, PETROLEUM};
 use mk_engine::regional::economy::market::{Meters, Tariffs};
-use mk_engine::regional::economy::money::{BillingAccount, FinanceReference, Holder, MoneyError};
+use mk_engine::regional::economy::money::{
+    BillingAccount, FinanceReference, Holder, MoneyError, Movement,
+};
 use mk_engine::regional::embodiment::{AdmitExternalAccountRequest, DisconnectFallbackPolicy};
 use mk_engine::regional::geophysics::is_buildable_cell;
 use mk_engine::regional::industry::chain::{ChainModels, IndustryChain};
@@ -632,6 +634,7 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
         .unwrap()
         .ledger
         .balance(&Holder::Person(aria_id.clone()));
+    let lines_before = life.money.as_ref().unwrap().ledger.log().len();
     let gem_k_before = life
         .money
         .as_ref()
@@ -659,9 +662,23 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
         money.ledger.balance(&Holder::Person(aria_id.clone())),
         aria_before + 14_000
     );
+    // On the same payday Gem-K, an owner, makes up what the clinic and the
+    // school are short of (owner, 2026-12-28).
+    let gem_k = Holder::Person("Gem-K".to_string());
+    let covered: i64 = money
+        .ledger
+        .log()
+        .iter()
+        .skip(lines_before)
+        .filter(|t| {
+            t.memo == "owners cover wages"
+                && matches!(&t.movement, Movement::Paid { from } if *from == gem_k)
+        })
+        .map(|t| t.cents)
+        .sum();
     assert_eq!(
-        money.ledger.balance(&Holder::Person("Gem-K".to_string())),
-        gem_k_before + 14_000
+        money.ledger.balance(&gem_k),
+        gem_k_before + 14_000 - covered
     );
     assert!(money.ledger.balance(&Holder::KiwiSaver(aria_id.clone())) > 0);
     assert!(money.ledger.balance(&Holder::KiwiSaver("Gem-K".into())) > 0);
