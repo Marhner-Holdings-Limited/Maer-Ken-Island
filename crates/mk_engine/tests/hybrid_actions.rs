@@ -592,6 +592,30 @@ fn forest_harvest_charcoal_processing_and_placer_mining_deplete_real_world() {
     ));
 }
 
+/// The next cell from `from` on a shortest way over land to `to`.
+fn next_cell_on_land(
+    life: &IslandLife,
+    from: (usize, usize),
+    to: (usize, usize),
+) -> (usize, usize) {
+    let land = &life.physical.geophysics.land_mask;
+    let mut seen = std::collections::BTreeSet::from([to]);
+    let mut queue = std::collections::VecDeque::from([to]);
+    while let Some(cell) = queue.pop_front() {
+        for row in cell.0.saturating_sub(1)..=(cell.0 + 1).min(land.nlat() - 1) {
+            for col in cell.1.saturating_sub(1)..=(cell.1 + 1).min(land.nlon() - 1) {
+                if (row, col) == from {
+                    return cell;
+                }
+                if *land.get(row, col) && seen.insert((row, col)) {
+                    queue.push_back((row, col));
+                }
+            }
+        }
+    }
+    panic!("no way over land from {from:?} to {to:?}");
+}
+
 #[test]
 fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
     let mut life = island();
@@ -730,21 +754,25 @@ fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
     let stock_after_regen = life.actions.fishery.as_ref().unwrap().stock.biomass_t;
     assert!(stock_after_regen > stock_after_fish);
 
-    // Disembark back to coastal land if still at sea, then consume caught Meat and water.
-    if standing_cell(&life, &fisher_id) != coast_land {
+    // Go back to the coast, a cell at a time: she may still be at sea, or have
+    // walked to food she knows of. Then consume caught Meat and water.
+    for step in 0..12 {
+        let at = standing_cell(&life, &fisher_id);
+        if at == coast_land {
+            break;
+        }
+        let (dest_row, dest_col) = next_cell_on_land(&life, at, coast_land);
         life.apply_command(IslandCommand::ExternalTimedAction(
             ExternalTimedActionCommand {
                 account_id: "acct-fisher".to_string(),
-                command_id: "cmd-disembark".to_string(),
-                request: TimedActionRequest::TravelLand {
-                    dest_row: coast_land.0,
-                    dest_col: coast_land.1,
-                },
+                command_id: format!("cmd-back-{step}"),
+                request: TimedActionRequest::TravelLand { dest_row, dest_col },
             },
         ))
-        .expect("disembark");
+        .expect("back to the coast");
         advance_until_idle(&mut life, &fisher_id, 12_000);
     }
+    assert_eq!(standing_cell(&life, &fisher_id), coast_land);
 
     life.apply_command(IslandCommand::ExternalTimedAction(
         ExternalTimedActionCommand {
