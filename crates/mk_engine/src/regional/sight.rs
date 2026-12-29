@@ -32,7 +32,7 @@ impl IslandLife {
 
     /// Whether it is too dark outdoors at medium cell `at` to tell things
     /// apart.
-    pub(super) fn is_dark_at(&self, (row, col): (usize, usize)) -> bool {
+    pub fn is_dark_at(&self, (row, col): (usize, usize)) -> bool {
         let coarse = self.domain.cell_size_m(DomainLevel::Coarse);
         let (x, y) = self.domain.cell_center_m(DomainLevel::Medium, row, col);
         let daylight = crate::perception::daylight_fraction(

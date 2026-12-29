@@ -12,6 +12,9 @@
   (3.2 lux), people make out only the ground they stand on. They used to spot
   food and water kilometres off at midnight. They can still walk to places they
   know. D86.
+  `tests/island_night_arrivals.rs`: eight people put ashore alone after dark,
+  knowing nothing, are all alive and fed two weeks later. The full-year test
+  says little about this: the town eats from its stores.
 - Older saves load: the week's hunger starts empty.
 - `WEEK_DIGEST` moved to
   `ed1a4697cd80c3f0a3b8e912e5dfd28102ab1936a63b08c4b869c84245406ac1`:
