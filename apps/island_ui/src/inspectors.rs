@@ -14,14 +14,14 @@ use crate::scene::REGIONAL_METRES_PER_UNIT;
 
 /// The speeds the panel offers, as the control request spells them, in
 /// the order shown: real time, then multipliers, then flat out.
-pub const SPEEDS: [&str; 6] = ["real", "10", "60", "360", "2160", "max"];
+pub const SPEEDS: [&str; 6] = ["real", "10", "60", "360", "1080", "max"];
 
 /// How a speed reads on its button.
 pub fn speed_label(speed: &str) -> String {
     match speed {
         "real" => "real time".into(),
         "max" => "max".into(),
-        "2160" => "1 day a minute".into(),
+        "1080" => "1 day / 2 min".into(),
         n => format!("{n}x"),
     }
 }
@@ -275,12 +275,12 @@ mod tests {
 
     #[test]
     fn the_speeds_are_the_planned_set_in_order() {
-        assert_eq!(SPEEDS, ["real", "10", "60", "360", "2160", "max"]);
-        assert_eq!(speed_label("2160"), "1 day a minute");
+        assert_eq!(SPEEDS, ["real", "10", "60", "360", "1080", "max"]);
+        assert_eq!(speed_label("1080"), "1 day / 2 min");
         assert_eq!(speed_label("real"), "real time");
         assert!(is_speed(
-            "one island day a minute (2160x real time)",
-            "2160"
+            "one island day every two minutes (1080x real time)",
+            "1080"
         ));
         assert!(is_speed("60x real time", "60") && !is_speed("60x real time", "360"));
     }

@@ -67,13 +67,13 @@ pub enum SimSpeed {
 }
 
 /// Simulated seconds per real second at which one of the island's own days,
-/// 36 hours from sunrise to sunrise, passes in a real minute.
-pub const ISLAND_DAY_A_MINUTE: u32 = 2_160;
+/// 36 hours from sunrise to sunrise, passes in two real minutes.
+pub const ISLAND_DAY_IN_TWO_MINUTES: u32 = 1_080;
 
 impl Default for SimSpeed {
-    /// One island day a minute (owner, 2026-12-29).
+    /// One island day every two minutes (owner, 2026-12-29).
     fn default() -> Self {
-        Self::Times(ISLAND_DAY_A_MINUTE)
+        Self::Times(ISLAND_DAY_IN_TWO_MINUTES)
     }
 }
 
@@ -93,7 +93,9 @@ impl SimSpeed {
     pub fn describe(self) -> String {
         match self {
             Self::RealTime => "real time".into(),
-            Self::Times(ISLAND_DAY_A_MINUTE) => "one island day a minute (2160x real time)".into(),
+            Self::Times(ISLAND_DAY_IN_TWO_MINUTES) => {
+                "one island day every two minutes (1080x real time)".into()
+            }
             Self::Times(k) => format!("{k}x real time"),
             Self::AsFastAsPossible => "as fast as possible".into(),
         }
@@ -1656,16 +1658,16 @@ mod tests {
     }
 
     #[test]
-    fn left_alone_the_island_passes_one_of_its_own_days_a_minute() {
+    fn left_alone_the_island_passes_one_of_its_own_days_every_two_minutes() {
         let canon = mk_core::canon::CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap();
         let SimSpeed::Times(k) = SimSpeed::default() else {
             panic!("the default is a multiplier");
         };
-        assert_eq!(f64::from(k) * 60.0, canon.rotation_period_s);
-        assert_eq!("2160".parse(), Ok(SimSpeed::default()));
+        assert_eq!(f64::from(k) * 120.0, canon.rotation_period_s);
+        assert_eq!("1080".parse(), Ok(SimSpeed::default()));
         assert_eq!(
             SimSpeed::default().describe(),
-            "one island day a minute (2160x real time)"
+            "one island day every two minutes (1080x real time)"
         );
     }
 

@@ -19,9 +19,9 @@ gives the old answer to the last bit.
   speed leaves ten times as long as a digest took before taking the next. So at `max` the digest
   shown can be some hours old; the page says which tick it is from.
 
-**The default speed is now one of the island's days a minute** (owner, 2026-12-29), for `island serve`
-and an island run inside the desktop app. The island's day is 36 hours, so that is 2160x. It was real
-time. `--speed real` gives that back. An external agent that takes ten seconds to answer has let six
+**The default speed is now one of the island's days every two minutes** (owner, 2026-12-29), for `island serve`
+and an island run inside the desktop app. The island's day is 36 hours, so that is 1080x. It was real
+time. `--speed real` gives that back. An external agent that takes ten seconds to answer has let three
 island hours pass, so run those slower.
 
 `island_bench` now prints the state digest, so a change meant only to be faster can be checked.

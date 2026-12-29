@@ -58,8 +58,8 @@ island-ui (--scenario <path> | --snapshot <path>) [--data-dir <dir>] [--speed re
                    draws -- every building, room and thing is a box at the
                    simulation's own metres -- but it draws without the
                    models.
-  --speed SPEED    real, max, or a multiplier like 60. The default is 2160,
-                   one island day a minute. Only for an island run here;
+  --speed SPEED    real, max, or a multiplier like 60. The default is 1080,
+                   one island day every two minutes. Only for an island run here;
                    a remote one is paced by whoever started it, and the
                    controls can change it.
   --view WHICH     island (the default) or estate: which of the two frames

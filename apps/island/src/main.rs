@@ -36,8 +36,8 @@ serve    the dashboard: the overview at /, the roster at /people, the island
   --scenario PATH  also simulate the island, served at /api/world
   --snapshot PATH  simulate it from a saved island instead
   --speed SPEED    real (one simulated second per real second), max, or a
-                   multiplier like 60. The default is 2160: one of the
-                   island's own 36-hour days a minute. Speed changes how often a
+                   multiplier like 60. The default is 1080: one of the
+                   island's own 36-hour days every two minutes. Speed changes how often a
                    step runs, never its size, so the island is the same at
                    any speed.
   --log PATH       record every command this dashboard applies, so the
