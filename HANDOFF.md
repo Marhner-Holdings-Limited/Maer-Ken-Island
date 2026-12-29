@@ -1,5 +1,20 @@
 # Handoff
 
+## People have to be together to talk or touch — 2026-12-29
+
+- A map cell is 2 km wide. People could talk to, give to, make love to, hit
+  and watch somebody in the next cell, and the founders could talk to each
+  other from anywhere on the island. Now they have to be in the same cell, or
+  both at home in the founders' house, which stands where four cells meet
+  (`humans::Whereabouts`). D89.
+- Somebody looking for company who has found it now stays with them.
+- Shouted words were still understood three times in four at 90 m (Meyer et
+  al. 2018, `fixtures/reference/humans/senses.json`); nothing carries 2 km.
+- The week's digest is now
+  `92d7b96fb6c6a5be3bd3032be5483953dfada5dfa42f08dad5a5d465afa3d698`:
+  the founders no longer talk while apart. Every other check of the week
+  passed first, with its figures all but the same.
+
 ## Chickenpox passes from the settlers to children born here — 2026-12-29
 
 - `regional/chickenpox.rs`: most grown-ups carry chickenpox from before they
@@ -897,7 +912,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`58487c09d2196abc89293d0cf401e08aa39f9930269331439cb36be2dec45827`) pins one simulated week. Any change to what the founders or their world do
+  (`92d7b96fb6c6a5be3bd3032be5483953dfada5dfa42f08dad5a5d465afa3d698`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

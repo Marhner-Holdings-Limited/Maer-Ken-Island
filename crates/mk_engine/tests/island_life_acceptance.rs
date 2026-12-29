@@ -295,7 +295,14 @@ const DAY: u64 = 86_400;
 /// who has had chickenpox (D88). With that record alone left out of the
 /// digest, the week still gives ed1a4697..., so nobody's week changed. The
 /// rest of the test passed first, in CI and locally with this same digest.
-const WEEK_DIGEST: &str = "58487c09d2196abc89293d0cf401e08aa39f9930269331439cb36be2dec45827";
+///
+/// Re-pinned on 2026-12-29, from 58487c09..., when people came to have to be
+/// together to talk or touch (D89): the founders used to talk at any distance,
+/// and everyone from one 2 km cell to the next. The rest of the test passed
+/// first: 54,467 ledger audits (167 hourly water audits), 0 food and water
+/// shortfalls, Gem-D body carbon 12.9/13.0 kg, Gem-K 10.4/10.4 kg and
+/// 75 minutes a day eating; glycogen never below 0.36 for Gem-K.
+const WEEK_DIGEST: &str = "92d7b96fb6c6a5be3bd3032be5483953dfada5dfa42f08dad5a5d465afa3d698";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

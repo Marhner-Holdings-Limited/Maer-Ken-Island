@@ -4464,6 +4464,18 @@ impl IslandLife {
         !self.townsfolk.contains(id) && self.at_home(cell)
     }
 
+    /// The founders' house stands where four cells meet, so its household is
+    /// together in any of them ([`crate::humans::Whereabouts`], D89).
+    /// People from the town who walk over the estate are not in the house.
+    pub(super) fn tell_the_household_where_home_is(&mut self) {
+        let (row, col) = self.placed.location;
+        let corner = crate::humans::GridPosition::new(row as i32, col as i32);
+        for human in self.humans.registry.get_all_humans_mut() {
+            let theirs = !self.townsfolk.contains(human.agent_id());
+            human.house_ground = theirs.then_some(corner);
+        }
+    }
+
     /// Living members of the founders' household who are at home.
     /// Town residents do not draw on the estate house's water or heating,
     /// even if their map cell overlaps the estate patch.
@@ -6264,6 +6276,7 @@ impl IslandLife {
                 let provided = self.provided_for();
                 let housed = self.housed_in_town();
                 let hungry_friends = self.hungry_friends();
+                self.tell_the_household_where_home_is();
                 let ctx = RegionalHumanContext {
                     jobs: &jobs,
                     town_homes: self.town_cell.map(|cell| (cell, &housed)),

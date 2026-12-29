@@ -1,13 +1,18 @@
 {
   "id": "senses",
   "domain": "humans",
-  "title": "Light people need to see by",
+  "title": "Light people need to see by, and how far a voice carries",
   "retrieved": "2026-12-29",
   "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
   "sources": [
     {
       "key": "green_twilight",
       "citation": "Green, M. Illuminance as a visibility criterion: the twilight envelope (3.2 lux). Visual Expert, https://visualexpert.com/Resources/twilightcriterion.html, after Owens, Francis and Leibowitz (1989) and the US Naval Observatory's definition of civil twilight; the brightest full moon from the illuminance table of Wikipedia, Lux, retrieved 2026-12-29",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "meyer_2018",
+      "citation": "Meyer, J., Meunier, F., Dentel, L., Do Carmo Blanco, N. and Sebe, F. (2018) Loud and shouted speech perception at variable distances in a forest. Proc. Interspeech 2018, 2285-2289, doi:10.21437/Interspeech.2018-2089, section on word recognition, retrieved 2026-12-29",
       "licence": "Facts cited with attribution"
     }
   ],
@@ -41,6 +46,42 @@
         }
       },
       "note": "What can be seen depends on contrast and the task as well as on light, which the source itself stresses; one level for every task is a simplification."
+    },
+    {
+      "key": "words_understood_at_a_distance",
+      "description": "Share of single French words that normal-hearing listeners made out, spoken to them by somebody adapting their voice to the distance (loud at 30 m, shouted at 60 and 90 m), in woods with a background of 35.4 dBA",
+      "unit": "%",
+      "source": "meyer_2018",
+      "confidence": "high",
+      "value": {
+        "table": {
+          "row_label": "distance_m",
+          "columns": [
+            "percent_understood"
+          ],
+          "rows": [
+            {
+              "label": "30",
+              "values": [
+                95.2
+              ]
+            },
+            {
+              "label": "60",
+              "values": [
+                84.6
+              ]
+            },
+            {
+              "label": "90",
+              "values": [
+                76.4
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Quiet, still, cold woods, single words without context and 16 listeners. Nothing was measured beyond 90 m; that no talk carries 2 km is a judgement from it."
     }
   ]
 }

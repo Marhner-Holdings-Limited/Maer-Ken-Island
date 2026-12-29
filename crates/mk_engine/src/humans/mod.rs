@@ -656,11 +656,11 @@ impl HumanSystem {
     ///
     /// * **Family pairs** — the founders, and every adjacent child/parent and
     ///   adjacent sibling pair — outrank everyone else. "Adjacent" is
-    ///   Manhattan distance 1 or less, the same test throughout: people have
+    ///   [`Whereabouts::with`], the same test throughout: people have
     ///   to be near each other to talk. Among themselves they are ordered by a hash of the tick and
     ///   the two ids, so no family pair monopolises a person: over time the
     ///   founders talk to each other *and* to their children.
-    /// * **Neighbour pairs** — humans in the same or an edge-adjacent cell
+    /// * **Neighbour pairs** — humans who are together
     ///   where either is reaching out socially — come next, ranked by mutual
     ///   approach, then distance, then a draw that favours friends
     ///   ([`bonds::Closeness::social_effort`]).
@@ -734,6 +734,7 @@ impl HumanSystem {
             (humans[a].position.row - humans[b].position.row).abs()
                 + (humans[a].position.col - humans[b].position.col).abs()
         };
+        let together = |a: usize, b: usize| humans[a].whereabouts().with(humans[b].whereabouts());
 
         let mut edges: Vec<Edge> = Vec::new();
         let mut seen: HashSet<(usize, usize)> = HashSet::new();
@@ -767,7 +768,7 @@ impl HumanSystem {
             self.registry.position_of("Gem-D"),
             self.registry.position_of("Gem-K"),
         ) {
-            if available(d) && available(k) {
+            if available(d) && available(k) && together(d, k) {
                 add_edge(d, k, Relationship::Founders, false);
             }
         }
@@ -775,14 +776,9 @@ impl HumanSystem {
         // Family: children and their living parents, near enough to be
         // heard; and the living children of each parent, to find siblings.
         //
-        // This is D34, and the rule is the one siblings already use rather
-        // than a new one: Manhattan distance 1 or less. A parent and child
-        // used to be matched at *any* distance, which on a 2 km grid meant
-        // a pair 400 cells apart -- 800 km -- holding a conversation, and
-        // feeding the relationship memory and social state behind it. No
-        // number is invented here, because inventing a range for how far a
-        // voice carries would be worse than using the one the model already
-        // applies to two siblings standing in a field.
+        // This is D34. A parent and child used to be matched at *any*
+        // distance, and then across neighbouring cells, which on the
+        // island's 2 km grid is still further than any shout carries (D89).
         //
         // What this gives up is the shortcut where a parent and child find
         // each other without moving. That was never real: seeking somebody
@@ -798,7 +794,7 @@ impl HumanSystem {
             };
             for parent_id in [father_id, mother_id] {
                 if let Some(parent) = self.registry.position_of(&parent_id) {
-                    if parent != child && available(parent) && manhattan(child, parent) <= 1 {
+                    if parent != child && available(parent) && together(child, parent) {
                         add_edge(child, parent, Relationship::ParentChild, false);
                     }
                 }
@@ -817,7 +813,7 @@ impl HumanSystem {
                 .filter_map(|id| children_of.get(id))
                 .flatten()
                 .copied()
-                .filter(|&b| b != a && manhattan(a, b) <= 1)
+                .filter(|&b| b != a && together(a, b))
                 .take(CANDIDATES);
             for sibling in siblings {
                 add_edge(
@@ -840,7 +836,7 @@ impl HumanSystem {
                     continue;
                 };
                 let (a_reaches, b_reaches) = (approaching(&humans[a]), approaching(&humans[b]));
-                if available(b) && manhattan(a, b) <= 1 && (a_reaches || b_reaches) {
+                if available(b) && together(a, b) && (a_reaches || b_reaches) {
                     add_edge(
                         a,
                         b,
@@ -852,17 +848,30 @@ impl HumanSystem {
         }
 
         // Neighbours where either is reaching out socially.
-        let mut everyone: HashMap<(i32, i32), BTreeSet<usize>> = HashMap::new();
-        let mut reaching_out: HashMap<(i32, i32), BTreeSet<usize>> = HashMap::new();
+        /// Somewhere people can be together: a cell, or one house.
+        #[derive(PartialEq, Eq, Hash)]
+        enum Place {
+            Cell(i32, i32),
+            House(i32, i32),
+        }
+        let places = |i: usize| {
+            let at = humans[i].whereabouts();
+            let house = at.house.map(|h| Place::House(h.row, h.col));
+            std::iter::once(Place::Cell(at.cell.row, at.cell.col)).chain(house)
+        };
+        let mut everyone: HashMap<Place, BTreeSet<usize>> = HashMap::new();
+        let mut reaching_out: HashMap<Place, BTreeSet<usize>> = HashMap::new();
         for &i in &living {
-            let p = humans[i].position;
-            everyone.entry((p.row, p.col)).or_default().insert(i);
+            for place in places(i) {
+                everyone.entry(place).or_default().insert(i);
+            }
             if approaching(&humans[i]) {
-                reaching_out.entry((p.row, p.col)).or_default().insert(i);
+                for place in places(i) {
+                    reaching_out.entry(place).or_default().insert(i);
+                }
             }
         }
         for &a in &living {
-            let (row, col) = (humans[a].position.row, humans[a].position.col);
             // A reaching-out human may talk to anyone nearby; anyone else
             // only to those reaching out to them.
             let pool = if approaching(&humans[a]) {
@@ -870,8 +879,8 @@ impl HumanSystem {
             } else {
                 &reaching_out
             };
-            for (d_row, d_col) in [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)] {
-                let Some(cell) = pool.get(&(row + d_row, col + d_col)) else {
+            for place in places(a) {
+                let Some(cell) = pool.get(&place) else {
                     continue;
                 };
                 // The next candidates after `a` in registry order, wrapping,
@@ -1111,8 +1120,12 @@ impl HumanSystem {
             .enumerate()
             .map(|(index, human)| (human.agent_id().to_string(), index))
             .collect();
-        let position_of: std::collections::HashMap<usize, GridPosition> =
-            living_positions.iter().copied().collect();
+        let whereabouts: Vec<Option<Whereabouts>> = self
+            .registry
+            .get_all_humans()
+            .iter()
+            .map(|h| matches!(h.profile.status, HumanStatus::Alive).then(|| h.whereabouts()))
+            .collect();
         for (index, human) in self.registry.get_all_humans_mut().iter_mut().enumerate() {
             human.seed_runtime_position_from_birthplace_on(topology);
             let was_alive = matches!(human.profile.status, HumanStatus::Alive);
@@ -1120,12 +1133,12 @@ impl HumanSystem {
                 // The dead neither decide nor move.
                 continue;
             }
-            let here = human.position;
+            let here = human.whereabouts();
             let near = |id: &str| {
                 index_of
                     .get(id)
-                    .and_then(|other| position_of.get(other))
-                    .is_some_and(|p| (p.row - here.row).abs() + (p.col - here.col).abs() <= 1)
+                    .and_then(|other| whereabouts[*other])
+                    .is_some_and(|there| here.with(there))
             };
             human.notice_who_is_about(near);
             let observation = observation_for(&human.position, human.agent_id());
@@ -1150,11 +1163,10 @@ impl HumanSystem {
             } else {
                 human.decide(&observation, tick, rng_registry);
             }
-            // Wanting intimacy with nobody within reach (the same or an
-            // adjacent cell) means going to someone first: what this human
+            // Wanting intimacy with nobody within reach means going to someone first: what this human
             // actually does, and learns from, is approaching them.
             if human.economy_action.kind == ActionKind::Intimacy
-                && !someone_within_reach(human.position, index, &living_positions, topology)
+                && !someone_within_reach(here, index, &whereabouts)
             {
                 human.economy_action.kind = ActionKind::SocialApproach;
                 human.autonomous_mind.last_action.kind = ActionKind::SocialApproach;
@@ -1232,6 +1244,9 @@ impl HumanSystem {
                         topology,
                     ) {
                         human.position = next;
+                    } else if someone_within_reach(here, index, &whereabouts) {
+                        // They have found it: they do not wander off again.
+                        human.position = position_before_movement;
                     }
                 }
                 if let Some(next) = human.autonomous_mind.directed_seek_step(
@@ -1299,13 +1314,17 @@ impl HumanSystem {
                         && computer_bridge::execute_computer_action(human, computer_bridge, tick);
                 }
                 if matches!(human.economy_action.kind, ActionKind::Transfer) {
-                    transfer_requests.push((index, human.position));
+                    transfer_requests.push((index, human.whereabouts()));
                 }
                 if matches!(human.economy_action.kind, ActionKind::Harm) {
-                    harm_requests.push((index, human.position, human.economy_action.intensity));
+                    harm_requests.push((
+                        index,
+                        human.whereabouts(),
+                        human.economy_action.intensity,
+                    ));
                 }
                 if matches!(human.economy_action.kind, ActionKind::Intimacy) {
-                    intimacy_requests.push((index, human.position));
+                    intimacy_requests.push((index, human.whereabouts()));
                 }
             }
             if was_alive && matches!(human.profile.status, HumanStatus::Dead) {
@@ -1329,17 +1348,14 @@ impl HumanSystem {
                 .filter(|(index, human)| {
                     *index != source_index
                         && matches!(human.profile.status, HumanStatus::Alive)
-                        && (human.position.row - source_position.row).abs()
-                            + (human.position.col - source_position.col).abs()
-                            <= 1
+                        && source_position.with(human.whereabouts())
                 })
                 .min_by_key(|(index, human)| {
                     let giver = &self.registry.get_all_humans()[source_index];
                     (
                         // The closest friend within reach.
                         std::cmp::Reverse(giver.closeness_to(human.agent_id())),
-                        (human.position.row - source_position.row).abs()
-                            + (human.position.col - source_position.col).abs(),
+                        source_position.cells_from(human.whereabouts()),
                         *index,
                     )
                 })
@@ -1509,9 +1525,7 @@ impl HumanSystem {
                     |(other_index, other)| {
                         index != other_index
                             && matches!(other.profile.status, HumanStatus::Alive)
-                            && (human.position.row - other.position.row).abs()
-                                + (human.position.col - other.position.col).abs()
-                                <= 1
+                            && human.whereabouts().with(other.whereabouts())
                     },
                 );
                 (index, has_neighbor)
@@ -1628,7 +1642,7 @@ const GRIEF_CLOSE_FRIEND: f64 = 0.3;
 fn who_is_wanted(
     humans: &[HumanBeing],
     source: usize,
-    from: GridPosition,
+    from: Whereabouts,
     draw: f64,
 ) -> Option<usize> {
     use dialogue::ConversationRelationship as R;
@@ -1637,11 +1651,11 @@ fn who_is_wanted(
         .iter()
         .enumerate()
         .filter_map(|(index, human)| {
-            let cells =
-                (human.position.row - from.row).abs() + (human.position.col - from.col).abs();
+            let there = human.whereabouts();
+            let cells = from.cells_from(there);
             let id = human.agent_id();
             (index != source
-                && cells <= 1
+                && from.with(there)
                 && matches!(human.profile.status, HumanStatus::Alive)
                 && human.development.age_years >= autonomy::ADULT_CONSENT_AGE_YEARS
                 && me.would_have(id)
@@ -1672,7 +1686,7 @@ fn who_is_wanted(
 fn who_is_attacked(
     humans: &[HumanBeing],
     attacker: usize,
-    from: GridPosition,
+    from: Whereabouts,
     draw: f64,
 ) -> Option<usize> {
     let within_reach: Vec<(i32, usize)> = humans
@@ -1681,12 +1695,8 @@ fn who_is_attacked(
         .filter(|(index, human)| {
             *index != attacker && matches!(human.profile.status, HumanStatus::Alive)
         })
-        .map(|(index, human)| {
-            let cells =
-                (human.position.row - from.row).abs() + (human.position.col - from.col).abs();
-            (cells, index)
-        })
-        .filter(|(cells, _)| *cells <= 1)
+        .filter(|(_, human)| from.with(human.whereabouts()))
+        .map(|(index, human)| (from.cells_from(human.whereabouts()), index))
         .collect();
     let grudge = |index: usize| humans[attacker].grudge_against(humans[index].agent_id());
     if let Some((_, offender)) = within_reach
@@ -1720,13 +1730,12 @@ fn feel_the_violence(humans: &mut [HumanBeing], attacker: usize, victim: usize, 
     let matters = a_blow_matters(severity);
     let who = [attacker, victim].map(|index| humans[index].agent_id().to_string());
     let [attacker_id, victim_id] = &who;
-    let there = humans[victim].position;
+    let there = humans[victim].whereabouts();
     humans[victim].wronged_by(attacker_id, matters);
     humans[attacker].moved_by(feelings::HURT_SOMEONE, matters);
     humans[attacker].settles_with(victim_id, feelings::GETTING_EVEN * matters);
     for (index, human) in humans.iter_mut().enumerate() {
-        let near =
-            (human.position.row - there.row).abs() + (human.position.col - there.col).abs() <= 1;
+        let near = human.whereabouts().with(there);
         if index == attacker
             || index == victim
             || !near
@@ -1858,19 +1867,44 @@ fn step_toward_company(
     step_by(from, d_row, d_col, topology)
 }
 
-/// Whether another living human stands within intimacy/harm reach of
-/// `from`: the same cell or a 4-neighbour (Manhattan distance 1, longitude
-/// wrapping), matching the target search in [`HumanSystem::step`].
+/// Whether another living human is where somebody at `from` could touch them
+/// ([`Whereabouts::with`]), matching the target search in
+/// [`HumanSystem::step`]. The dead have no whereabouts.
 fn someone_within_reach(
-    from: GridPosition,
+    from: Whereabouts,
     own_index: usize,
-    living: &[(usize, GridPosition)],
-    topology: &crate::topology::GridTopology,
+    whereabouts: &[Option<Whereabouts>],
 ) -> bool {
-    living.iter().any(|(index, p)| {
-        let d_col = topology.col_delta(from.col, p.col).abs();
-        *index != own_index && (p.row - from.row).abs() + d_col <= 1
-    })
+    whereabouts
+        .iter()
+        .enumerate()
+        .any(|(index, at)| index != own_index && at.is_some_and(|at| from.with(at)))
+}
+
+/// Where somebody is, as far as who they could talk to or touch goes.
+///
+/// A cell of the island is 2 km wide and no voice carries that far: in quiet
+/// woods a quarter of single shouted words were already lost at 90 m
+/// (`fixtures/reference/humans/senses.json`, `words_understood_at_a_distance`).
+/// So people in different cells are apart (D89), unless both are at home in
+/// one house whose ground lies across several cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Whereabouts {
+    pub cell: GridPosition,
+    /// The corner cell of their own house's ground, while they are on it.
+    pub house: Option<GridPosition>,
+}
+
+impl Whereabouts {
+    /// Whether these two are together: near enough to talk, touch, and see
+    /// what happens to each other.
+    pub fn with(self, other: Self) -> bool {
+        self.cell == other.cell || (self.house.is_some() && self.house == other.house)
+    }
+
+    fn cells_from(self, other: Self) -> i32 {
+        (self.cell.row - other.cell.row).abs() + (self.cell.col - other.cell.col).abs()
+    }
 }
 
 /// One step (8-neighbourhood, longitude wrapping) from `from` toward `to`,
@@ -2128,6 +2162,12 @@ pub struct HumanBeing {
     /// head back here rather than searching blindly.
     #[serde(default)]
     pub home: Option<GridPosition>,
+    /// The corner (lowest row and column) of the ground of the house they
+    /// live in, where that ground covers four cells: everyone at home on it is
+    /// together ([`Whereabouts`]). Set each step by whoever owns the house,
+    /// so it is not state and is never saved.
+    #[serde(skip)]
+    pub house_ground: Option<GridPosition>,
     /// The partner this human is pair-bonded with (their agent id): formed
     /// by consensual intimacy. Bonded partners who share a cell travel
     /// together.
@@ -2583,6 +2623,7 @@ impl HumanBeing {
             last_action_success: true,
             labour_met: None,
             home: None,
+            house_ground: None,
             pair_bond: None,
             time_together: Default::default(),
             grudges: Default::default(),
@@ -2592,6 +2633,18 @@ impl HumanBeing {
             computer_interaction_memory: computer_bridge::ComputerInteractionMemory::default(),
             last_web_search_result: None,
             last_email_result: None,
+        }
+    }
+
+    /// Where they are, for whom they could talk to or touch.
+    pub fn whereabouts(&self) -> Whereabouts {
+        let at_home = |corner: &GridPosition| {
+            (corner.row..=corner.row + 1).contains(&self.position.row)
+                && (corner.col..=corner.col + 1).contains(&self.position.col)
+        };
+        Whereabouts {
+            cell: self.position,
+            house: self.house_ground.filter(at_home),
         }
     }
 
@@ -2886,22 +2939,88 @@ mod tests {
     }
 
     #[test]
-    fn reach_is_the_same_or_an_adjacent_cell() {
-        let grid = mk_core::grid::GridSpec::new(8, 16);
-        let me = GridPosition::new(4, 0);
-        assert!(someone_within_reach(
-            me,
-            0,
-            &[(0, me), (1, GridPosition::new(4, 15))],
-            &topo(&grid)
-        ));
+    fn reach_is_the_same_cell_or_the_same_house() {
+        let at = |row, col, house| Whereabouts {
+            cell: GridPosition::new(row, col),
+            house,
+        };
+        let me = at(4, 0, None);
+        assert!(someone_within_reach(me, 0, &[Some(me), Some(me)]));
+        // 2 km off, in the next cell.
         assert!(!someone_within_reach(
             me,
             0,
-            &[(0, me), (1, GridPosition::new(5, 1))],
-            &topo(&grid)
+            &[Some(me), Some(at(4, 1, None))]
         ));
-        assert!(!someone_within_reach(me, 0, &[(0, me)], &topo(&grid)));
+        assert!(!someone_within_reach(me, 0, &[Some(me)]));
+        // The dead are nowhere.
+        assert!(!someone_within_reach(me, 0, &[Some(me), None]));
+
+        // Two rooms of one house, and a visitor who is not in it.
+        let house = Some(GridPosition::new(4, 0));
+        assert!(at(4, 0, house).with(at(5, 1, house)));
+        assert!(!at(4, 0, house).with(at(5, 1, None)));
+        assert!(!at(4, 0, house).with(at(9, 9, Some(GridPosition::new(8, 8)))));
+    }
+
+    /// The founders, on these two cells, in a house whose ground starts at
+    /// (20, 20).
+    fn founders_at(d: GridPosition, k: GridPosition) -> HumanSystem {
+        let mut system = HumanSystem::new();
+        for (mut human, at) in [
+            (HumanBeing::gem_d_founder(), d),
+            (HumanBeing::gem_k_founder(), k),
+        ] {
+            human.set_runtime_position(at);
+            human.house_ground = Some(GridPosition::new(20, 20));
+            system.registry.add_human_no_storage(human);
+        }
+        system
+    }
+
+    #[test]
+    fn the_founders_talk_at_home_and_not_across_the_island() {
+        let talks = |d, k| {
+            let mut system = founders_at(d, k);
+            system.step_dialogue(&mk_core::rng::RngRegistry::new([3u8; 32]), 10);
+            system.conversation_log().count()
+        };
+        let home = GridPosition::new(20, 20);
+        assert_eq!(talks(home, home), 1);
+        assert_eq!(talks(home, GridPosition::new(21, 21)), 1, "in another room");
+        assert_eq!(
+            talks(home, GridPosition::new(20, 22)),
+            0,
+            "out of the house"
+        );
+        assert_eq!(
+            talks(home, GridPosition::new(3, 40)),
+            0,
+            "across the island"
+        );
+    }
+
+    #[test]
+    fn nobody_is_hit_or_seen_to_be_hit_from_the_next_cell() {
+        let there = GridPosition::new(5, 5);
+        let next_door = GridPosition::new(5, 6);
+        let mut humans: Vec<HumanBeing> = [there, next_door, next_door, next_door]
+            .into_iter()
+            .enumerate()
+            .map(|(n, at)| {
+                let mut h = HumanBeing::new(format!("p{n}"), BiologicalSex::Male);
+                h.set_runtime_position(at);
+                h
+            })
+            .collect();
+        let from = |humans: &[HumanBeing], n: usize| humans[n].whereabouts();
+        assert_eq!(who_is_attacked(&humans, 0, from(&humans, 0), 0.0), None);
+        assert_eq!(who_is_attacked(&humans, 1, from(&humans, 1), 0.0), Some(2));
+
+        // Only the one who is there sees it.
+        feel_the_violence(&mut humans, 1, 2, 0.5);
+        assert_eq!(humans[0].emotion.stirred(emotion::Feeling::Fear), 0.0);
+        assert!(humans[3].emotion.stirred(emotion::Feeling::Fear) > 0.0);
     }
 
     #[test]
@@ -3057,7 +3176,10 @@ mod tests {
             person("second", 2),
             person("far", 9),
         ];
-        let here = GridPosition::new(2, 2);
+        let here = Whereabouts {
+            cell: GridPosition::new(2, 2),
+            house: None,
+        };
         assert_eq!(
             who_is_attacked(&humans, 3, here, 0.1),
             Some(0),
@@ -3068,9 +3190,11 @@ mod tests {
         for i in [0, 2, 4] {
             humans[i].profile.status = HumanStatus::Dead;
         }
-        assert_eq!(who_is_attacked(&humans, 3, here, 0.9), Some(1));
-        humans[1].profile.status = HumanStatus::Dead;
-        assert_eq!(who_is_attacked(&humans, 3, here, 0.9), None);
+        assert_eq!(
+            who_is_attacked(&humans, 3, here, 0.9),
+            None,
+            "nobody can hit somebody 2 km away"
+        );
     }
 
     #[test]
@@ -3080,7 +3204,10 @@ mod tests {
             human.set_runtime_position(GridPosition::new(2, 2));
             human
         };
-        let here = GridPosition::new(2, 2);
+        let here = Whereabouts {
+            cell: GridPosition::new(2, 2),
+            house: None,
+        };
         // Somebody who does not stray this year.
         let faithful = |tag: &str, with: &str| {
             (0..)
@@ -3111,7 +3238,7 @@ mod tests {
 
         // Nobody turns to somebody they hold much against, partner or not,
         // and a partner like that no longer keeps them from others.
-        humans[1].set_runtime_position(here);
+        humans[1].set_runtime_position(here.cell);
         humans[2].wronged_by("partner", 0.8);
         assert_ne!(who_is_wanted(&humans, 2, here, 0.5), Some(1));
         assert!(who_is_wanted(&humans, 2, here, 0.5).is_some());
@@ -3141,8 +3268,8 @@ mod tests {
             person("attacker", 2),
             person("victim", 2),
             person("friend", 2),
-            person("passer-by", 3),
-            person("elsewhere", 9),
+            person("passer-by", 2),
+            person("next cell", 3),
         ];
         humans[2].time_together.insert("victim".into(), 300.0);
         assert!(apply_harm(&mut humans[1], 0.2).is_none());
@@ -3159,7 +3286,10 @@ mod tests {
 
         // Given the chance, it is the attacker the victim goes for, whoever
         // else is as near.
-        let here = GridPosition::new(2, 2);
+        let here = Whereabouts {
+            cell: GridPosition::new(2, 2),
+            house: None,
+        };
         for draw in [0.1, 0.5, 0.9] {
             assert_eq!(who_is_attacked(&humans, 1, here, draw), Some(0));
         }
@@ -3391,8 +3521,8 @@ mod tests {
         //
         // The behaviour changed because that one was not defensible as
         // realism: two people 800 km apart cannot hear each other, and no
-        // amount of being related changes it. They now get the same
-        // adjacency test siblings always had.
+        // amount of being related changes it. They now get the same test
+        // as everybody else ([`Whereabouts::with`]).
         let mut system = HumanSystem::new();
         let mut parent = HumanBeing::new("far-parent".to_string(), BiologicalSex::Female);
         let mut child = HumanBeing::new("far-child".to_string(), BiologicalSex::Male);
@@ -3471,14 +3601,14 @@ mod tests {
             });
 
         parent.set_runtime_position(GridPosition::new(10, 10));
-        child.set_runtime_position(GridPosition::new(10, 11));
+        child.set_runtime_position(GridPosition::new(10, 10));
         system.registry.add_human_no_storage(parent);
         system.registry.add_human_no_storage(child);
 
         system.step_dialogue(&mk_core::rng::RngRegistry::new([11u8; 32]), 2);
 
         let events: Vec<_> = system.conversation_log().collect();
-        assert_eq!(events.len(), 1, "a parent and child in the next cell talk");
+        assert_eq!(events.len(), 1, "a parent and child who are together talk");
         assert_eq!(
             events[0].relationship,
             dialogue::ConversationRelationship::ParentChild
@@ -3670,11 +3800,6 @@ mod tests {
         // no family pair monopolises a person -- and that has nothing to
         // do with distance, so the household is now a household.
         //
-        // One cell rather than three touching ones, because under
-        // Manhattan distance 1 no three cells are all adjacent to each
-        // other: putting the child a step from each parent leaves the
-        // parents two steps apart. A 2 km cell is a house and then some,
-        // so a family sharing one is the ordinary case, not a contrivance.
         let home = GridPosition::new(20, 20);
         let mut gem_d = HumanBeing::gem_d_founder();
         let mut gem_k = HumanBeing::gem_k_founder();
@@ -3717,7 +3842,7 @@ mod tests {
         let mut system = HumanSystem::new();
         system.registry.add_human_no_storage({
             let mut parent = HumanBeing::new("near-parent".to_string(), BiologicalSex::Male);
-            parent.set_runtime_position(GridPosition::new(2, 1));
+            parent.set_runtime_position(GridPosition::new(2, 2));
             parent
         });
         system.registry.add_human_no_storage(kin(
@@ -3726,7 +3851,7 @@ mod tests {
             GridPosition::new(2, 2),
         ));
         let mut stranger = HumanBeing::new("stranger".to_string(), BiologicalSex::Male);
-        stranger.set_runtime_position(GridPosition::new(2, 3));
+        stranger.set_runtime_position(GridPosition::new(2, 2));
         stranger.economy_action.kind = ActionKind::SocialApproach;
         system.registry.add_human_no_storage(stranger);
 
@@ -3755,7 +3880,7 @@ mod tests {
             GridPosition::new(2, 2),
         ));
         let mut stranger = HumanBeing::new("stranger".to_string(), BiologicalSex::Male);
-        stranger.set_runtime_position(GridPosition::new(2, 3));
+        stranger.set_runtime_position(GridPosition::new(2, 2));
         stranger.economy_action.kind = ActionKind::SocialApproach;
         system.registry.add_human_no_storage(stranger);
 
@@ -3824,7 +3949,7 @@ mod tests {
     }
 
     #[test]
-    fn adjacent_siblings_converse_as_siblings() {
+    fn siblings_who_are_together_converse_as_siblings() {
         let mut system = HumanSystem::new();
         for name in ["sib-a", "sib-b"] {
             let mut human = HumanBeing::new(name.to_string(), BiologicalSex::Female);
@@ -3844,7 +3969,7 @@ mod tests {
                     agent_id: name.to_string(),
                     mutations: vec![],
                 });
-            human.set_runtime_position(GridPosition::new(4, if name == "sib-a" { 7 } else { 8 }));
+            human.set_runtime_position(GridPosition::new(4, 7));
             system.registry.add_human_no_storage(human);
         }
 
