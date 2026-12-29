@@ -15,6 +15,26 @@
   drink (`dying::Dying::weigh`).
 - D51 says what is left out: accidents at home and infected wounds.
 
+## Small children are fed by somebody — 2026-12-29
+
+- Until now a child under five got a full stomach by wanting food, whether or
+  not there was any, and external agents' children were topped up beside a
+  guardian. Neither took food from anywhere. Both are gone.
+- `regional/feeding.rs`: mothers nurse, and eat and drink it back; from five
+  months children eat from the household's food; a hungry one wakes somebody,
+  who goes out if there is nothing. With nobody and nothing, they starve (D85).
+- Under-18s' basal rate comes from FAO/WHO/UNU's equations by weight (D22).
+  The adult equation gave a baby an adult's reckoning.
+- The town's first children had no recorded parents, so nobody nursed the
+  babies, they wandered off alone, and the rule against close kin could not see
+  their families. `record_town_parentage` gives them the couple they came with;
+  older saves get it within an hour of running.
+- The state digest now covers accidents, illness and milk.
+- `WEEK_DIGEST` moved to
+  `f2c513b30e1a311c8d155728dd552ee34a69ce242588da474b4e2e867a324d10`:
+  parents in the town see to their children, which reaches the founders through
+  the food they share. Every other check of the week passed first.
+
 ## People fall ill, and the doctor can help — 2026-12-29
 
 - `regional/illness.rs`: skin infections at a cited rate, with pain and fever
@@ -801,7 +821,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`d7dcc501777a80bfb4b7f76724a8f12dd3edbb684c6c38ff4be70381b7887aba`) pins one simulated week. Any change to what the founders or their world do
+  (`f2c513b30e1a311c8d155728dd552ee34a69ce242588da474b4e2e867a324d10`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

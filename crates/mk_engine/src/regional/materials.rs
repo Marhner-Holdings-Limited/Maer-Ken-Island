@@ -1899,6 +1899,21 @@ impl MaterialLedger {
         Ok(())
     }
 
+    /// Milk: up to `kgc` of carbon goes from one body into another. Returns
+    /// how much did. Both are people's carbon, so the ledger has no entry.
+    pub fn nurse(&mut self, mother: &str, child: &str, kgc: f64) -> f64 {
+        let has = self.bodies.get(mother).map_or(0.0, |b| b.carbon_kg);
+        let kgc = kgc.min(has).max(0.0);
+        let Some(body) = self.bodies.get_mut(child) else {
+            return 0.0;
+        };
+        body.carbon_kg += kgc;
+        if let Some(body) = self.bodies.get_mut(mother) {
+            body.carbon_kg -= kgc;
+        }
+        kgc
+    }
+
     /// Respire `kcal` of energy: body carbon returns to the air as CO₂ at
     /// the respiratory quotient, binding oxygen. Returns the carbon respired.
     pub fn respire(

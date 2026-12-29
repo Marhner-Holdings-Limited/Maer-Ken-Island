@@ -534,3 +534,10 @@ Human behaviour and biology.
 4. `mk_engine::humans::feelings` — new `FELL_ILL`.
 
 The island also sets `immune.inflammation`, which nothing used to, so the ill run a fever.
+
+## Feeding small children (2026-12-29)
+
+Human behaviour and biology.
+
+1. `mk_engine::humans::lifecycle` — where meals are counted, children under five no longer fill up by wanting food: somebody has to give it to them (`regional::feeding`). Worlds that do not count meals are unchanged.
+2. `mk_engine::humans::needs` — new `spend`, what a nursing mother gives away.

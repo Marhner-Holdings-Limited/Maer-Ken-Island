@@ -471,6 +471,23 @@ impl NeedsSnapshot {
         self.thirst = (1.0 - self.hydration).clamp(0.0, 1.0);
     }
 
+    /// Give away what the body would spend in `food_days` of ordinary living
+    /// and the water it would lose in `water_days`, as a nursing mother does.
+    /// Past the last of the glycogen it comes out of fat and protein.
+    pub fn spend(&mut self, food_days: f64, water_days: f64) {
+        let glycogen = food_days.max(0.0) / GLYCOGEN_DAYS;
+        let floor = FASTING_GLUCOSE_FLOOR.min(self.glucose);
+        let from_glycogen = glycogen.min(self.glucose - floor);
+        self.glucose -= from_glycogen;
+        let glycogen_per_reserve = STORED_ENERGY_DAYS / GLYCOGEN_DAYS;
+        self.energy_reserve =
+            (self.energy_reserve - (glycogen - from_glycogen) / glycogen_per_reserve).max(0.0);
+        self.hunger = (1.0 - self.glucose).clamp(0.0, 1.0);
+        self.hydration =
+            (self.hydration - HYDRATION_LOSS_PER_DAY * water_days.max(0.0)).clamp(0.0, 1.0);
+        self.thirst = 1.0 - self.hydration;
+    }
+
     /// How much faster than baseline this human's sleep pressure builds:
     /// the canon fatigue and somnolence drive sensitivities relative to
     /// the defaults, bounded to the ±30% spread of human sleep need

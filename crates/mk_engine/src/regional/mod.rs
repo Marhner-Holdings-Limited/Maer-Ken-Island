@@ -24,6 +24,7 @@ pub mod embodiment;
 pub mod energy;
 pub mod estate_layout;
 pub mod fauna;
+pub mod feeding;
 pub mod fitness;
 pub mod genome;
 pub mod geology;

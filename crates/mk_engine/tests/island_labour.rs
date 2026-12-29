@@ -344,3 +344,25 @@ fn work_takes_time_delivers_as_it_progresses_and_digging_follows_the_pack() {
     let mine = t.mine_hard_rock(0.5).unwrap();
     assert!((mine.duration_s / 3_600.0 - 8.0).abs() < 1e-9);
 }
+
+/// FAO/WHO/UNU 2004, Table 5.2: small bodies burn far more for their weight
+/// than an adult equation gives them.
+#[test]
+fn childrens_basal_rate_is_the_one_for_their_age_and_weight() {
+    let t = table();
+    let bmr = |sex, age_years, weight_kg| {
+        t.bmr_kcal_per_day(&LabourBody {
+            sex,
+            age_years,
+            height_cm: 60.0,
+            weight_kg,
+        })
+        .unwrap()
+    };
+    let (male, female) = (BiologicalSex::Male, BiologicalSex::Female);
+    assert!((bmr(male, 0.1, 5.0) - 267.16).abs() < 1e-6);
+    assert!((bmr(female, 2.9, 14.0) - 785.338).abs() < 1e-6);
+    assert!((bmr(male, 3.0, 15.0) - 844.89).abs() < 1e-6);
+    assert!((bmr(female, 9.0, 28.0) - 1_054.72).abs() < 1e-6);
+    assert!((bmr(male, 14.0, 50.0) - 1_542.5).abs() < 1e-6);
+}
