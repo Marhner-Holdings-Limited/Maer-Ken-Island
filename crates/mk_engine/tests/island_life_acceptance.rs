@@ -285,7 +285,12 @@ const DAY: u64 = 86_400;
 /// carbon 12.9/13.0 kg, 73 minutes a day eating, asleep at home 54/54 h;
 /// Gem-K 10.4/10.4 kg, 76 minutes, 53/53 h; glycogen never below 0.33 for
 /// either.
-const WEEK_DIGEST: &str = "c02bdd4672a4f4ad82f644b16aa2c01258b88a66ade328ea21db40ac6c336e8d";
+///
+/// Re-pinned on 2026-12-29, from c02bdd46..., when bodies came to follow age
+/// and the week's hunger (D65), and people to learn only the ground they
+/// stand on in the dark (D86). Both are saved, so both are in the digest. The
+/// rest of the test passed first, with every figure above unchanged.
+const WEEK_DIGEST: &str = "ed1a4697cd80c3f0a3b8e912e5dfd28102ab1936a63b08c4b869c84245406ac1";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
