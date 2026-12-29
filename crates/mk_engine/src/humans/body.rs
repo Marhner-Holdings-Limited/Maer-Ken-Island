@@ -117,6 +117,11 @@ pub struct BodyEnvironment {
 pub const CORE_SET_POINT_C: f64 = 37.0;
 /// Peak fever at full systemic inflammation (°C above the set-point).
 const MAX_FEVER_C: f64 = 2.5;
+
+/// The inflammation whose fever brings the core to `core_c`.
+pub fn inflammation_for(core_c: f64) -> f64 {
+    ((core_c - CORE_SET_POINT_C) / MAX_FEVER_C).clamp(0.0, 1.0)
+}
 /// Effective ambient range thermoregulation fully compensates for (°C).
 const THERMONEUTRAL_LOW_C: f64 = 10.0;
 const THERMONEUTRAL_HIGH_C: f64 = 32.0;

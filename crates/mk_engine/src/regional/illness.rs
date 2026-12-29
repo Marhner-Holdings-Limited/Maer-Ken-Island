@@ -3,7 +3,7 @@
 //! Nobody comes to the island, so nobody brings a cold: on Tristan da Cunha
 //! they arrived with ships (Shibli et al. 1971, J. Hyg. 69:255). The
 //! bacteria that live on everybody's skin came with the people, though, and
-//! now and then get under it. A skin infection strikes at the cited rate,
+//! now and then get under it, and so did chickenpox (`regional::chickenpox`). A skin infection strikes at the cited rate,
 //! gives pain and fever, and ends after a course of days: most mend, some
 //! drag on, and untreated some die.
 //!
@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use mk_core::human::HumanStatus;
 use serde::{Deserialize, Serialize};
 
+use super::chickenpox::{Chickenpox, ChickenpoxModel};
 use super::embodiment::CognitionProvider;
 use super::housing::SECONDS_PER_YEAR;
 use super::labour::LabourError;
@@ -61,6 +62,8 @@ pub struct Infection {
 pub struct Illness {
     pub infections: BTreeMap<String, Infection>,
     pub capsules_used: u32,
+    #[serde(default, skip_serializing_if = "Chickenpox::is_none")]
+    pub chickenpox: Chickenpox,
 }
 
 impl Illness {
@@ -79,6 +82,7 @@ pub struct IllnessModel {
     course_s: f64,
     pub course_capsules: u32,
     pub clinic_capsules: u32,
+    pub chickenpox: ChickenpoxModel,
 }
 
 impl IllnessModel {
@@ -107,6 +111,7 @@ impl IllnessModel {
             course_s: point("flucloxacillin_course_days")? * 86_400.0,
             course_capsules: point("flucloxacillin_course_capsules")? as u32,
             clinic_capsules: point("flucloxacillin_practice_supply")? as u32,
+            chickenpox: ChickenpoxModel::from_reference(library)?,
         })
     }
 
@@ -176,6 +181,7 @@ impl IslandLife {
     /// `dt_s` of illness: who falls ill, how ill they are, whose course is
     /// over, and who sets out for the doctor.
     pub(super) fn illness_step(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
+        self.chickenpox_step(dt_s);
         let now_s = self.sim_time_s;
         let chance = 1.0 - (-self.illness_model.onset_per_s * dt_s).exp();
         let living: Vec<(String, u32)> = self
@@ -202,12 +208,12 @@ impl IslandLife {
             let level = self.illness_model.level(infection, now_s);
             let over = now_s as f64 >= infection.course_from_s as f64 + self.illness_model.course_s;
             match infection.ends {
-                _ if !over => self.feel_ill(&id, level),
+                _ if !over => self.feel_ill(&id),
                 Ends::Mended => {
                     self.illness.infections.remove(&id);
-                    self.feel_ill(&id, 0.0);
+                    self.feel_ill(&id);
                 }
-                Ends::Dead => self.die_of_infection(&id),
+                Ends::Dead => self.die_of(&id, "skin infection"),
                 Ends::DragsOn => {
                     // What the capsules did not cure they will not.
                     let ends = self.course_ends(&id, false, now_s);
@@ -216,7 +222,7 @@ impl IslandLife {
                     infection.level_then = level;
                     infection.ends = ends;
                     infection.treated = false;
-                    self.feel_ill(&id, level);
+                    self.feel_ill(&id);
                 }
             }
             if self.needs_the_doctor(&id) {
@@ -251,21 +257,35 @@ impl IslandLife {
         }
     }
 
-    /// The body and its fever follow the infection.
-    fn feel_ill(&mut self, id: &str, level: f64) {
+    /// The body and its fever follow the worst of what they have.
+    pub(super) fn feel_ill(&mut self, id: &str) {
+        let now_s = self.sim_time_s;
+        let model = &self.illness_model;
+        let skin = self
+            .illness
+            .infections
+            .get(id)
+            .map_or(0.0, |infection| model.level(infection, now_s));
+        let (pox, fever) = self
+            .illness
+            .chickenpox
+            .cases
+            .get(id)
+            .map_or((0.0, 0.0), |case| model.chickenpox.level(case, now_s));
         if let Some(h) = self.humans.registry.get_human_mut(id) {
-            h.body.infection = level;
-            h.immune.inflammation = level;
+            h.body.infection = skin.max(pox);
+            h.immune.inflammation = skin.max(fever);
         }
     }
 
-    fn die_of_infection(&mut self, id: &str) {
+    pub(super) fn die_of(&mut self, id: &str, illness: &str) {
         let tick = self.tick;
-        self.feel_ill(id, 1.0);
         if let Some(h) = self.humans.registry.get_human_mut(id) {
+            h.body.infection = 1.0;
+            h.immune.inflammation = 1.0;
             h.profile.status = HumanStatus::Dead;
-            h.death_reason = Some("skin infection".to_string());
-            crate::io::global_events::log_human_died(tick, id, h.age(), Some("skin infection"));
+            h.death_reason = Some(illness.to_string());
+            crate::io::global_events::log_human_died(tick, id, h.age(), Some(illness));
         }
         self.actions.cancel_for(id);
     }
@@ -345,7 +365,7 @@ impl IslandLife {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::humans::dying::{sense, Cause};
     use std::path::Path;
@@ -354,13 +374,13 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(p)
     }
 
-    fn canon() -> std::sync::Arc<mk_core::canon::CanonLocked> {
+    pub fn canon() -> std::sync::Arc<mk_core::canon::CanonLocked> {
         std::sync::Arc::new(
             mk_core::canon::CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap(),
         )
     }
 
-    fn island() -> IslandLife {
+    pub fn island() -> IslandLife {
         let mut scenario =
             mk_island::IslandScenario::load(&repo("fixtures/island/default_scenario.json"))
                 .unwrap();
@@ -379,7 +399,7 @@ mod tests {
         life.illness.infections.get_mut(id).unwrap().ends = ends;
     }
 
-    fn alive(life: &IslandLife, id: &str) -> bool {
+    pub fn alive(life: &IslandLife, id: &str) -> bool {
         let h = life.humans.registry.get_human(id).unwrap();
         matches!(h.profile.status, HumanStatus::Alive)
     }

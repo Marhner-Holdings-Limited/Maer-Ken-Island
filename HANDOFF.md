@@ -1,5 +1,17 @@
 # Handoff
 
+## Chickenpox passes from the settlers to children born here — 2026-12-29
+
+- `regional/chickenpox.rs`: most grown-ups carry chickenpox from before they
+  came. Now and then it breaks out as shingles, more often with age, and gives
+  chickenpox to people they live or talk with who never had it: mostly
+  children born here. It brings fever and pain, is over in about a week, and
+  very rarely kills. D88; figures in `fixtures/reference/humans/chickenpox.json`.
+- Expect it to be rare. At New Zealand's rates the 17 people alive after the
+  test year get shingles about once in 25 years between them, and one bout
+  infects one child in seven at home.
+- Older saves load: everybody is looked at for having had it in the first hour.
+
 ## Stone houses are made of stone, by people who can build — 2026-12-29
 
 - `TimedActionRequest::QuarryStone` (`quarry_stone` in the gateway and the

@@ -553,3 +553,7 @@ Human behaviour and biology.
 3. `mk_engine::humans::lifecycle` — `conceive_embryo` uses it. The child's height used to be drawn with no regard to the parents. Weight keeps the child's own build.
 4. `mk_engine::humans` — `Transfer` gives to the closest friend within reach, and to the nearest person only among equals. New `has_given`, what giving does to both, taken out of the step so the island's gifts of food can use it.
 5. `mk_engine::humans::autonomy` — a friend's hunger, `AgentWorldObservation::friend_hunger`, moves people to give, as far as they feel for others. It is always zero in the planetary world.
+
+## The fever of chickenpox (2026-12-29)
+
+1. `mk_engine::humans::body` — new `inflammation_for`, the inflammation whose fever brings the body to a given temperature. It changes nothing by itself; `regional::chickenpox` uses it.
