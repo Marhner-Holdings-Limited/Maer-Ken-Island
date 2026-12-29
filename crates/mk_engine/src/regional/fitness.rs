@@ -13,7 +13,14 @@
 //!   training share of their strength counts as a session; the sessions of
 //!   the last seven days against Narici's four a week give the dose.
 //! - **Lean mass:** follows the strength dose at Narici's rate for muscle
-//!   size.
+//!   size, as far as food allows: muscle is not built out of a shortfall. The
+//!   gain shrinks with the week's mean energy deficit and stops at the
+//!   deficit Murphy and Koehler (2022) found to stop it. Strength still
+//!   rises, as it did in their trials.
+//!
+//! Age moves all three: the untrained baselines are read at the person's
+//! present age, so stamina, strength and the lean share of the body fall as
+//! they grow old, and training lifts them from there.
 //!
 //! A full dose raises a quantity from the person's untrained baseline at
 //! the rate the cited study measured, up to the gain the study ended at;
@@ -80,8 +87,10 @@ pub struct TrainingModels {
     pub vo2max_by_age: [Vec<(f64, f64)>; 2],
     /// Grip strength (kg) by age, men then women.
     pub strength_by_age: [Vec<(f64, f64)>; 2],
-    /// Fat-free share of body mass, men then women.
-    pub lean_fraction: [f64; 2],
+    /// Fat-free share of body mass by age, men then women.
+    pub lean_fraction_by_age: [Vec<(f64, f64)>; 2],
+    /// Energy deficit (kcal a day) at which training adds no lean mass.
+    pub lean_gain_stops_at_deficit_kcal: f64,
 }
 
 fn value(t: &ReferenceTable, row: &str, col: &str) -> Result<f64, String> {
@@ -145,7 +154,6 @@ impl TrainingModels {
         let aerobic = table("aerobic_training")?;
         let strength = table("strength_training")?;
         let lean = table("lean_mass_training")?;
-        let fat_free = table("fat_free_fraction")?;
         Ok(Self {
             met_oxygen_ml_kg_min: value(table("met_oxygen_cost")?, "one_met", "value")?,
             aerobic_intensity_fraction: value(aerobic, "intensity_fraction_of_vo2max", "value")?,
@@ -161,10 +169,12 @@ impl TrainingModels {
             lean: response(lean)?,
             vo2max_by_age: by_age(table("untrained_vo2max")?)?,
             strength_by_age: by_age(table("grip_strength_by_age")?)?,
-            lean_fraction: [
-                value(fat_free, "adult", "male")?,
-                value(fat_free, "adult", "female")?,
-            ],
+            lean_fraction_by_age: by_age(table("fat_free_fraction")?)?,
+            lean_gain_stops_at_deficit_kcal: value(
+                table("lean_gain_energy_deficit")?,
+                "stops_lean_gain",
+                "value",
+            )?,
         })
     }
 
@@ -175,9 +185,26 @@ impl TrainingModels {
         [
             at_age(&self.vo2max_by_age[s], age_years),
             at_age(&self.strength_by_age[s], age_years),
-            self.lean_fraction[s] * mass_kg,
+            at_age(&self.lean_fraction_by_age[s], age_years) * mass_kg,
         ]
     }
+
+    /// Share of the lean mass gain that training still brings at a mean
+    /// energy deficit of `deficit_kcal` a day: all of it at none, nothing at
+    /// or beyond the cited deficit.
+    pub fn lean_gain_share(&self, deficit_kcal: f64) -> f64 {
+        (1.0 - deficit_kcal / self.lean_gain_stops_at_deficit_kcal).clamp(0.0, 1.0)
+    }
+}
+
+/// A living body at the end of a day.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BodyNow {
+    pub female: bool,
+    pub age_years: f64,
+    pub mass_kg: f64,
+    /// Energy burnt and not yet eaten back (kcal).
+    pub energy_owed_kcal: f64,
 }
 
 /// What a person did in a day that trains them.
@@ -204,6 +231,10 @@ pub struct Fitness {
     /// hours and whether strength was trained.
     pub week_aerobic_hours: Vec<f64>,
     pub week_strength_sessions: Vec<bool>,
+    /// Energy burnt and not yet eaten back (kcal) at the end of each of the
+    /// last eight days, oldest first: a week's rise is a week's deficit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub week_energy_owed_kcal: Vec<f64>,
     /// Today's work so far.
     pub today: DayWork,
     /// What this person's genome and early environment make of the
@@ -236,6 +267,7 @@ impl Fitness {
             lean_kg: base[2],
             week_aerobic_hours: Vec::new(),
             week_strength_sessions: Vec::new(),
+            week_energy_owed_kcal: Vec::new(),
             today: DayWork::default(),
             inherited,
         }
@@ -250,12 +282,24 @@ impl Fitness {
         self.today.heaviest_lift_kg = self.today.heaviest_lift_kg.max(load_kg);
     }
 
-    /// Close one day for a body now of this age and mass: the untrained
-    /// baselines follow the body (a child's grow, an old person's fall),
-    /// today's work joins the week, and the week's dose trains or detrains
-    /// each quantity for the day.
-    pub fn end_day(&mut self, models: &TrainingModels, female: bool, age_years: f64, mass_kg: f64) {
-        let n = models.norms(female, age_years, mass_kg);
+    /// The mean daily energy deficit (kcal) over the days on record: what
+    /// they burnt beyond what they ate. None when they ate enough.
+    pub fn energy_deficit_kcal(&self) -> f64 {
+        match self.week_energy_owed_kcal.as_slice() {
+            [first, .., last] => {
+                let days = (self.week_energy_owed_kcal.len() - 1) as f64;
+                ((last - first) / days).max(0.0)
+            }
+            _ => 0.0,
+        }
+    }
+
+    /// Close one day for the body as it now is: the untrained baselines
+    /// follow it (a child's grow, an old person's fall), today's work and
+    /// hunger join the week, and the week's dose trains or detrains each
+    /// quantity for the day.
+    pub fn end_day(&mut self, models: &TrainingModels, body: &BodyNow) {
+        let n = models.norms(body.female, body.age_years, body.mass_kg);
         self.baseline_vo2max = n[0] * self.inherited[0];
         self.baseline_strength_kg = n[1] * self.inherited[1];
         self.baseline_lean_kg = n[2] * self.inherited[2];
@@ -269,6 +313,10 @@ impl Fitness {
         }
         while self.week_strength_sessions.len() > 7 {
             self.week_strength_sessions.remove(0);
+        }
+        self.week_energy_owed_kcal.push(body.energy_owed_kcal);
+        while self.week_energy_owed_kcal.len() > 8 {
+            self.week_energy_owed_kcal.remove(0);
         }
         let aerobic_dose =
             self.week_aerobic_hours.iter().sum::<f64>() / models.aerobic_reference_hours_per_week;
@@ -286,9 +334,12 @@ impl Fitness {
             strength_dose,
             1.0,
         );
-        self.lean_kg = models
+        let lean = models
             .lean
             .step(self.lean_kg, self.baseline_lean_kg, strength_dose, 1.0);
+        let gained = (lean - self.lean_kg).max(0.0);
+        let fed = models.lean_gain_share(self.energy_deficit_kcal());
+        self.lean_kg = lean - gained * (1.0 - fed);
     }
 
     /// Fat (kg) in a body of `mass_kg`: what is not lean.
@@ -310,6 +361,16 @@ mod tests {
 
     const ADULT: f64 = 30.0;
 
+    /// A body that eats back what it burns.
+    fn fed_body(female: bool, age_years: f64, mass_kg: f64) -> BodyNow {
+        BodyNow {
+            female,
+            age_years,
+            mass_kg,
+            energy_owed_kcal: 0.0,
+        }
+    }
+
     /// A body of fixed sex, age and mass doing the same each day.
     fn train_days(
         f: &mut Fitness,
@@ -329,7 +390,7 @@ mod tests {
                 aerobic_hours: aerobic_h,
                 heaviest_lift_kg: lift_kg,
             };
-            f.end_day(m, female, ADULT, mass);
+            f.end_day(m, &fed_body(female, ADULT, mass));
         }
     }
 
@@ -444,7 +505,7 @@ mod tests {
         for _ in 0..90 {
             let light = 0.3 * m.strength_load_fraction * f.strength_kg;
             f.record(&m, easy_met, 3_600.0, light);
-            f.end_day(&m, false, ADULT, 80.0);
+            f.end_day(&m, &fed_body(false, ADULT, 80.0));
         }
         assert!((f.strength_kg - f.baseline_strength_kg).abs() < 1e-9);
         assert!(f.week_aerobic_hours.iter().all(|h| *h == 0.0));
@@ -464,6 +525,61 @@ mod tests {
         assert_eq!(a.today.aerobic_hours, 0.0);
         assert!((b.today.aerobic_hours - 0.5).abs() < 1e-12);
         assert_eq!(b.today.heaviest_lift_kg, 25.0);
+    }
+
+    /// Lift hard for sixty days, burning `deficit` kcal a day more than eaten.
+    fn lift_for_two_months(m: &TrainingModels, deficit: f64) -> Fitness {
+        let mut f = Fitness::untrained(m, false, ADULT, 80.0, [1.0; 3]);
+        for day in 0..60 {
+            f.today.heaviest_lift_kg = f.strength_kg * m.strength_load_fraction;
+            let mut body = fed_body(false, ADULT, 80.0);
+            body.energy_owed_kcal = deficit * f64::from(day);
+            f.end_day(m, &body);
+        }
+        f
+    }
+
+    #[test]
+    fn muscle_is_not_built_out_of_a_shortfall_but_strength_is() {
+        let m = models();
+        let stop = m.lean_gain_stops_at_deficit_kcal;
+        let gain = |f: &Fitness| f.lean_kg / f.baseline_lean_kg - 1.0;
+        let fed = lift_for_two_months(&m, 0.0);
+        let short = lift_for_two_months(&m, stop / 2.0);
+        let hungry = lift_for_two_months(&m, stop);
+        assert!(gain(&fed) > 0.05, "{}", gain(&fed));
+        assert!(gain(&short) > 0.4 * gain(&fed) && gain(&short) < 0.6 * gain(&fed));
+        // Only the first day, before a deficit can be known, built any.
+        assert!(gain(&hungry) < 0.05 * gain(&fed), "{}", gain(&hungry));
+        assert_eq!(hungry.strength_kg, fed.strength_kg);
+        // A debt that stands still is not a deficit: they eat what they burn.
+        let mut steady = fed.clone();
+        for _ in 0..8 {
+            let mut body = fed_body(false, ADULT, 80.0);
+            body.energy_owed_kcal = 900.0;
+            steady.end_day(&m, &body);
+        }
+        assert_eq!(steady.energy_deficit_kcal(), 0.0);
+    }
+
+    #[test]
+    fn the_old_have_less_stamina_strength_and_muscle_and_can_still_train() {
+        let m = models();
+        for female in [false, true] {
+            let at = |age: f64| m.norms(female, age, 70.0);
+            for (young, old) in [(45.0, 55.0), (55.0, 65.0), (65.0, 75.0)] {
+                assert!(at(old)[0] < at(young)[0], "stamina {young}-{old}");
+                assert!(at(old)[1] < at(young)[1], "strength {young}-{old}");
+            }
+            assert!(at(65.0)[2] < at(25.0)[2], "lean share");
+            let mut f = Fitness::untrained(&m, female, 70.0, 70.0, [1.0; 3]);
+            let start = f.vo2max_ml_kg_min;
+            for _ in 0..200 {
+                f.today.aerobic_hours = reference_daily_hours(&m);
+                f.end_day(&m, &fed_body(female, 70.0, 70.0));
+            }
+            assert!(f.vo2max_ml_kg_min > start * 1.1);
+        }
     }
 
     #[test]

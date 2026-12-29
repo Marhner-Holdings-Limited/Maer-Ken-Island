@@ -1,0 +1,46 @@
+{
+  "id": "senses",
+  "domain": "humans",
+  "title": "Light people need to see by",
+  "retrieved": "2026-12-29",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "green_twilight",
+      "citation": "Green, M. Illuminance as a visibility criterion: the twilight envelope (3.2 lux). Visual Expert, https://visualexpert.com/Resources/twilightcriterion.html, after Owens, Francis and Leibowitz (1989) and the US Naval Observatory's definition of civil twilight; the brightest full moon from the illuminance table of Wikipedia, Lux, retrieved 2026-12-29",
+      "licence": "Facts cited with attribution"
+    }
+  ],
+  "items": [
+    {
+      "key": "light_to_see_by",
+      "description": "Ground illuminance in good weather at the end of civil twilight, until when things on the ground can be clearly distinguished, and under the brightest full moon",
+      "unit": "lux",
+      "source": "green_twilight",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "light",
+          "columns": [
+            "lux"
+          ],
+          "rows": [
+            {
+              "label": "end_of_civil_twilight",
+              "values": [
+                3.2
+              ]
+            },
+            {
+              "label": "full_moon_brightest",
+              "values": [
+                0.3
+              ]
+            }
+          ]
+        }
+      },
+      "note": "What can be seen depends on contrast and the task as well as on light, which the source itself stresses; one level for every task is a simplification."
+    }
+  ]
+}

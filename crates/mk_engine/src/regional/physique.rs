@@ -14,7 +14,7 @@
 //! chooses what anyone does. It keeps the consequences their own choices
 //! have for their body.
 
-use super::fitness::{Fitness, TrainingModels};
+use super::fitness::{BodyNow, Fitness, TrainingModels};
 use super::genome::{Genome, GenomeMap, Stream};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -99,18 +99,13 @@ impl Physiques {
     }
 
     /// Close every local day that has ended by `day`: each living person's
-    /// recorded work trains them. `bodies` gives each person's sex, age
-    /// (years) and present body mass (kg).
-    pub fn close_days(
-        &mut self,
-        models: &PhysiqueModels,
-        day: u64,
-        bodies: &[(String, bool, f64, f64)],
-    ) {
+    /// recorded work trains them. `bodies` gives each person's body as it is
+    /// now.
+    pub fn close_days(&mut self, models: &PhysiqueModels, day: u64, bodies: &[(String, BodyNow)]) {
         while self.day < day {
-            for (id, male, age_years, mass_kg) in bodies {
+            for (id, body) in bodies {
                 if let Some(f) = self.fitness.get_mut(id) {
-                    f.end_day(&models.training, !male, *age_years, *mass_kg);
+                    f.end_day(&models.training, body);
                 }
             }
             self.day += 1;
@@ -181,10 +176,13 @@ mod tests {
         let t = &m.training;
         let hard_met = 1.1 * t.aerobic_intensity_fraction * p.fitness["worker"].vo2max_ml_kg_min
             / t.met_oxygen_ml_kg_min;
-        let bodies = vec![
-            ("worker".to_string(), true, 30.0, 80.0),
-            ("sitter".to_string(), true, 30.0, 80.0),
-        ];
+        let body = BodyNow {
+            female: false,
+            age_years: 30.0,
+            mass_kg: 80.0,
+            energy_owed_kcal: 0.0,
+        };
+        let bodies = vec![("worker".to_string(), body), ("sitter".to_string(), body)];
         for day in 1..=60 {
             // Four hours of hard work and a heavy lift, three days in seven.
             if day % 7 < 3 {

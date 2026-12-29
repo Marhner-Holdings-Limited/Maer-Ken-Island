@@ -1,5 +1,26 @@
 # Handoff
 
+## Bodies age and need food to grow, and people cannot see in the dark — 2026-12-29
+
+- `regional/fitness.rs`: stamina now goes on falling after 50 (FRIEND, to
+  70-79; it used to be held at the forties' value for life) and the lean share
+  of the body follows age from 8 to 85 (Kelly et al. 2009; it used to be a
+  25-year-old's at every age). Muscle is not built out of a shortfall: the gain
+  shrinks with the week's energy deficit and stops at 500 kcal a day, and
+  strength still rises (Murphy and Koehler 2022). D65.
+- `regional/sight.rs`: once it is darker than the end of civil twilight
+  (3.2 lux), people make out only the ground they stand on. They used to spot
+  food and water kilometres off at midnight. They can still walk to places they
+  know. D86.
+  `tests/island_night_arrivals.rs`: eight people put ashore alone after dark,
+  knowing nothing, are all alive and fed two weeks later. The full-year test
+  says little about this: the town eats from its stores.
+- Older saves load: the week's hunger starts empty.
+- `WEEK_DIGEST` moved to
+  `ed1a4697cd80c3f0a3b8e912e5dfd28102ab1936a63b08c4b869c84245406ac1`:
+  what people know of the ground and what their bodies are is in it. No other
+  figure of the week changed.
+
 ## People teach, share food, and take after their parents — 2026-12-29
 
 - `regional/skills.rs`, `Skills::show`: when two people talk, whoever does a
@@ -847,7 +868,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`c02bdd4672a4f4ad82f644b16aa2c01258b88a66ade328ea21db40ac6c336e8d`) pins one simulated week. Any change to what the founders or their world do
+  (`ed1a4697cd80c3f0a3b8e912e5dfd28102ab1936a63b08c4b869c84245406ac1`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move
