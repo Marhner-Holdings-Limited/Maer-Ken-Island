@@ -17,6 +17,7 @@ use super::at_sea::{Mooring, Swimmer, ANCHOR_S};
 use super::economy::enterprise::PayReference;
 use super::embodiment::{CognitionProvider, EmbodimentError, MINIMUM_ADULT_CONSENT_AGE_YEARS};
 use super::estate_layout::Space;
+use super::geology::Lithology;
 use super::geophysics::{is_buildable_cell, RegionalGeophysics};
 use super::humans::{medium_cell_of, EstatePosition};
 use super::industry::fishery::{FishStock, FisheryError, FisheryModel, Resilience};
@@ -30,7 +31,7 @@ use super::skills::Task;
 use crate::agents::{ActionKind, AgentAction, GridPosition};
 use crate::humans::lifecycle::WALKING_MET;
 use crate::humans::{HumanBeing, HumanSystem};
-use crate::resource_economy::{recipe_unlocked, RecipeId};
+use crate::resource_economy::RecipeId;
 
 /// Timber required to build one coastal wooden rowboat/dory (kg air-dry wood).
 pub const VESSEL_WOOD_KG: f64 = 120.0;
@@ -49,6 +50,9 @@ pub const FISH_CATCH_RATE_KG_PER_HOUR: f64 = 12.0;
 pub const REFERENCE_30CM_TREE_WOOD_KG: f64 = 350.0;
 /// Maximum wood mass requested in a single forest harvest action (kg).
 pub const MAX_HARVEST_WOOD_KG: f64 = 500.0;
+/// The most stone somebody sets out to break in one go: eight hours of it at
+/// the packs' pace.
+pub const MAX_QUARRY_STONE_KG: f64 = 7_200.0;
 /// Charcoal kiln batch processing throughput (kg wood/h).
 pub const CHARCOAL_PROCESS_KG_PER_HOUR: f64 = 40.0;
 
@@ -107,6 +111,10 @@ pub enum TimedActionRequest {
     },
     MinePlacer {
         site_id: u32,
+    },
+    /// Break rubble out of the rock where one stands, to build with.
+    QuarryStone {
+        kg_wanted: f64,
     },
     ProcessCharcoal {
         wood_kg: f64,
@@ -258,6 +266,9 @@ pub enum ActiveTimedActionKind {
     MinePlacer {
         site_id: u32,
     },
+    QuarryStone {
+        kg_wanted: f64,
+    },
     ProcessCharcoal {
         wood_kg: f64,
     },
@@ -311,6 +322,7 @@ impl ActiveTimedActionKind {
             Self::SwimToVessel { .. } => "SwimToVessel",
             Self::HarvestForest { .. } => "HarvestForest",
             Self::MinePlacer { .. } => "MinePlacer",
+            Self::QuarryStone { .. } => "QuarryStone",
             Self::ProcessCharcoal { .. } => "ProcessCharcoal",
             Self::ConstructStructure { .. } => "ConstructStructure",
             Self::ConsumeFood { .. } => "ConsumeFood",
@@ -372,6 +384,13 @@ pub struct TimedActionState {
     /// Everyone in the water.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub in_the_sea: BTreeMap<String, Swimmer>,
+    /// Stone broken out of the island's rock so far (kg).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub quarried_kg: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 impl TimedActionState {
@@ -384,6 +403,7 @@ impl TimedActionState {
             && self.reserved_wood_by_actor.is_empty()
             && self.completed.is_empty()
             && self.in_the_sea.is_empty()
+            && self.quarried_kg == 0.0
     }
 
     /// The boat `inhabitant_id` is in.
@@ -657,6 +677,10 @@ pub enum TimedActionError {
         action: String,
     },
     ActionAlreadyActive(String),
+    /// The rock here is no good for building, or is carbonate.
+    NoBuildingStoneHere,
+    /// They have not built enough yet to know how to build this.
+    NotYetSkilled(RecipeId),
     InvalidCell {
         row: usize,
         col: usize,
@@ -787,6 +811,11 @@ impl std::fmt::Display for TimedActionError {
             Self::ActionAlreadyActive(id) => {
                 write!(f, "inhabitant '{id}' already has an active timed action")
             }
+            Self::NoBuildingStoneHere => write!(f, "the rock here is not building stone"),
+            Self::NotYetSkilled(recipe) => write!(
+                f,
+                "not practised enough at building for {recipe:?}: build more, or learn from somebody practised"
+            ),
             Self::InvalidCell { row, col } => {
                 write!(f, "cell ({row}, {col}) is outside island bounds")
             }
@@ -935,6 +964,24 @@ pub(super) fn is_adjacent(a: (usize, usize), b: (usize, usize)) -> bool {
     a != b && a.0.abs_diff(b.0) <= 1 && a.1.abs_diff(b.1) <= 1
 }
 
+/// Whether rubble broken out of `rock` is sound to build with and carries no
+/// carbon. Limestone and marble build well, but their carbon would have to be
+/// booked out of the ground; mudstone, coal and salt do not stand.
+fn gives_building_stone(rock: Lithology) -> bool {
+    matches!(
+        rock,
+        Lithology::OceanicBasalt
+            | Lithology::ArcAndesite
+            | Lithology::Rhyolite
+            | Lithology::Granite
+            | Lithology::Greywacke
+            | Lithology::Schist
+            | Lithology::Gneiss
+            | Lithology::Sandstone
+            | Lithology::CratonicGneiss
+    )
+}
+
 fn structure_floor_m2(id: RecipeId) -> f64 {
     match id {
         RecipeId::WoodenShelter => 4.0,
@@ -1055,7 +1102,6 @@ impl IslandLife {
         );
         let cur_cell = self.standing_cell(inhabitant_id, rows, cols);
         let body = LabourBody::from_human(human);
-        let knowledge = human.technology.accumulated_knowledge;
         let carried_kg = self
             .inventories
             .get(inhabitant_id)
@@ -1572,6 +1618,34 @@ impl IslandLife {
                     0.0,
                 )
             }
+            TimedActionRequest::QuarryStone { kg_wanted } => {
+                if !on_land {
+                    return Err(TimedActionError::LandRequired);
+                }
+                if !kg_wanted.is_finite() || kg_wanted <= 0.0 || kg_wanted > MAX_QUARRY_STONE_KG {
+                    return Err(TimedActionError::InvalidAmount(format!(
+                        "kg_wanted must be in (0, {MAX_QUARRY_STONE_KG:.1}]"
+                    )));
+                }
+                let rock = *self
+                    .physical
+                    .geophysics
+                    .lithology
+                    .get(cur_cell.0, cur_cell.1);
+                if !gives_building_stone(rock) {
+                    return Err(TimedActionError::NoBuildingStoneHere);
+                }
+                let task = self.labour.quarry_rubble(kg_wanted)?;
+                let skill =
+                    self.skills
+                        .time_factor(&self.learning, inhabitant_id, Task::Quarrying, now_s);
+                (
+                    ActiveTimedActionKind::QuarryStone { kg_wanted },
+                    (task.duration_s * skill).max(60.0),
+                    task.met,
+                    0.0,
+                )
+            }
             TimedActionRequest::ProcessCharcoal { wood_kg } => {
                 if !on_land {
                     return Err(TimedActionError::LandRequired);
@@ -1622,10 +1696,18 @@ impl IslandLife {
                         "recipe does not produce a structure".to_string(),
                     ));
                 }
-                if !recipe_unlocked(recipe_id, knowledge) {
-                    return Err(TimedActionError::InvalidRecipe(format!(
-                        "{recipe_id:?} is not unlocked at knowledge {knowledge:.1}"
-                    )));
+                // Somebody learns to build in stone by building, and sooner
+                // for having been shown how (R7).
+                let stone_house = recipe_id == RecipeId::StoneHouse;
+                if stone_house
+                    && !self.skills.is_practised(
+                        &self.learning,
+                        inhabitant_id,
+                        Task::Building,
+                        now_s,
+                    )
+                {
+                    return Err(TimedActionError::NotYetSkilled(recipe_id));
                 }
                 if !is_buildable_cell(
                     &self.physical.geophysics.elevation_m,
@@ -1674,9 +1756,28 @@ impl IslandLife {
                         available_kg: unreserved_wood,
                     });
                 }
+                let floor_m2 = structure_floor_m2(recipe_id);
+                let stone_kg = if stone_house {
+                    self.labour.stone_house_walls(floor_m2)?.1
+                } else {
+                    0.0
+                };
+                let stone_here = self.available_material_for(inhabitant_id, Material::Stone);
+                if stone_here < stone_kg {
+                    return Err(TimedActionError::InsufficientStock {
+                        material: Material::Stone,
+                        needed_kg: stone_kg,
+                        available_kg: stone_here,
+                    });
+                }
                 let mut built_id = None;
                 self.audited(|life, _| {
                     built_id = life.materials.build(Material::Wood, wood_kg).ok();
+                    if built_id.is_some() && stone_kg > 0.0 {
+                        life.materials
+                            .build(Material::Stone, stone_kg)
+                            .expect("the stone was there a moment ago");
+                    }
                 })
                 .map_err(|e| TimedActionError::Audit(e.to_string()))?;
                 let structure_id = built_id.ok_or(TimedActionError::InsufficientStock {
@@ -1685,12 +1786,9 @@ impl IslandLife {
                     available_kg: unreserved_wood,
                 })?;
                 self.consume_actor_material_attribution(inhabitant_id, Material::Wood, wood_kg);
+                self.consume_actor_material_attribution(inhabitant_id, Material::Stone, stone_kg);
                 let (task, share) = match recipe_id {
-                    RecipeId::StoneHouse => (
-                        self.labour
-                            .build_timber_frame(structure_floor_m2(recipe_id), false)?,
-                        1.0,
-                    ),
+                    RecipeId::StoneHouse => (self.labour.build_stone_house(floor_m2)?, 1.0),
                     _ => (
                         self.labour
                             .build_timber_frame(structure_floor_m2(recipe_id), true)?,
@@ -2211,6 +2309,24 @@ impl IslandLife {
                     }
                     self.skills
                         .practise(&self.learning, &id, Task::Panning, 1.0, now_s);
+                }
+                ActiveTimedActionKind::QuarryStone { kg_wanted } => {
+                    if self
+                        .materials
+                        .bank_mined(Material::Stone, kg_wanted)
+                        .is_ok()
+                    {
+                        self.actions.quarried_kg += kg_wanted;
+                        self.society.credit_holding(&id, Material::Stone, kg_wanted);
+                        amount = kg_wanted;
+                    }
+                    self.skills.practise(
+                        &self.learning,
+                        &id,
+                        Task::Quarrying,
+                        kg_wanted / MAX_QUARRY_STONE_KG,
+                        now_s,
+                    );
                 }
                 ActiveTimedActionKind::ProcessCharcoal { wood_kg } => {
                     self.actions.release_wood_for(&id, wood_kg);

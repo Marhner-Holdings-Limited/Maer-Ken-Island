@@ -76,6 +76,7 @@ TimedActionName = Literal[
     "swim_to_vessel",
     "harvest_forest",
     "mine_placer",
+    "quarry_stone",
     "process_charcoal",
     "construct_structure",
     "consume_food",
@@ -99,6 +100,7 @@ _TIMED_ACTION_SPEC: dict[str, tuple[dict[str, str], set[str]]] = {
     "swim_to_vessel": ({"vessel_id": "uint"}, set()),
     "harvest_forest": ({"kg_wanted": "pos_float"}, set()),
     "mine_placer": ({"site_id": "uint"}, set()),
+    "quarry_stone": ({"kg_wanted": "pos_float"}, set()),
     "process_charcoal": ({"wood_kg": "pos_float"}, set()),
     "construct_structure": (
         {"recipe": "str", "row": "uint", "col": "uint", "wood_kg": "pos_float"},

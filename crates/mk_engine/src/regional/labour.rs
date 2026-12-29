@@ -124,6 +124,12 @@ pub enum LabourAction {
     BuildTimberFrame {
         floor_m2: f64,
     },
+    QuarryRubble {
+        kg: f64,
+    },
+    BuildStoneHouse {
+        floor_m2: f64,
+    },
 }
 
 /// One kind of work with its tool: how long, what it yields, what it costs.
@@ -469,6 +475,53 @@ impl LabourTable {
             tool: LabourTool::PickAndShovel,
             duration_s: floor_m2 * hours_per_m2 * 3_600.0,
             met: self.met("carpentry_general")?,
+            output: floor_m2,
+            output_unit: "m2",
+        })
+    }
+
+    /// A cited figure given as one number.
+    fn figure(&self, key: &str) -> Result<f64, LabourError> {
+        self.set
+            .item(ReferenceDomain::Labour, key)
+            .and_then(|item| item.point())
+            .ok_or_else(|| LabourError::MissingReference(key.into()))
+    }
+
+    /// Breaking `kg` of rubble out of the rock by hand.
+    pub fn quarry_rubble(&self, kg: f64) -> Result<TaskSpec, LabourError> {
+        Ok(TaskSpec {
+            action: LabourAction::QuarryRubble { kg },
+            tool: LabourTool::PickAndShovel,
+            duration_s: kg / self.figure("rubble_quarrying_rate")? * 3_600.0,
+            met: self.met("hand_mining")?,
+            output: kg,
+            output_unit: "kg",
+        })
+    }
+
+    /// The rubble walls of a square, one-storey house of `floor_m2`, and the
+    /// stone in them (m3, kg). Doorways are not taken off.
+    pub fn stone_house_walls(&self, floor_m2: f64) -> Result<(f64, f64), LabourError> {
+        let m3 = 4.0
+            * floor_m2.max(0.0).sqrt()
+            * self.figure("stone_house_wall_thickness")?
+            * self.figure("stone_house_wall_height")?;
+        let (density, _) = self.range(ReferenceDomain::Labour, "rubble_bulk_density")?;
+        Ok((m3, m3 * density.mid()))
+    }
+
+    /// Building a house of `floor_m2` with rubble walls and a timber roof,
+    /// from stone and timber already there.
+    pub fn build_stone_house(&self, floor_m2: f64) -> Result<TaskSpec, LabourError> {
+        let (walls_m3, _) = self.stone_house_walls(floor_m2)?;
+        let hours = walls_m3 / self.figure("rubble_walling_rate")?
+            + floor_m2 / self.figure("timber_roofing_rate")?;
+        Ok(TaskSpec {
+            action: LabourAction::BuildStoneHouse { floor_m2 },
+            tool: LabourTool::PickAndShovel,
+            duration_s: hours * 3_600.0,
+            met: self.met("masonry")?,
             output: floor_m2,
             output_unit: "m2",
         })

@@ -81,7 +81,8 @@ impl Trade {
             ActiveTimedActionKind::Fish { .. } => Self::Farming,
             ActiveTimedActionKind::HarvestForest { .. }
             | ActiveTimedActionKind::ProcessCharcoal { .. } => Self::Forestry,
-            ActiveTimedActionKind::MinePlacer { .. } => Self::Mining,
+            ActiveTimedActionKind::MinePlacer { .. }
+            | ActiveTimedActionKind::QuarryStone { .. } => Self::Mining,
             ActiveTimedActionKind::WorkEnterpriseShift { enterprise, .. } => {
                 Self::of_business(enterprise, false)
             }

@@ -25,13 +25,15 @@ use mk_engine::regional::embodiment::{
     AdmitExternalAccountRequest, DisconnectFallbackPolicy, EmbodimentError,
     ExternalAccountLifecycleCommand,
 };
+use mk_engine::regional::geology::Lithology;
 use mk_engine::regional::geophysics::is_buildable_cell;
 use mk_engine::regional::industry::fishery::Resilience;
+use mk_engine::regional::labour::LabourTable;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::materials::{Material, SOIL_DRINKABLE_FRACTION};
 use mk_engine::regional::replay::replay_island;
 use mk_engine::regional::resources::SiteKind;
-use mk_engine::regional::skills::Task;
+use mk_engine::regional::skills::{LearningRates, Task};
 use mk_engine::resource_economy::RecipeId;
 use mk_island::{DomainLevel, IslandProfile, IslandScenario};
 
@@ -873,7 +875,7 @@ fn slope_checked_knowledge_gated_timed_construction_and_provider_guards() {
     .expect("harvest");
     advance_until_idle(&mut life, &builder_id, 12_000);
 
-    // 1. StoneHouse is gated by accumulated_knowledge >= 30.0.
+    // 1. A stone house is beyond somebody who has never built (R7).
     assert!(matches!(
         life.apply_command(IslandCommand::ExternalTimedAction(
             ExternalTimedActionCommand {
@@ -887,8 +889,8 @@ fn slope_checked_knowledge_gated_timed_construction_and_provider_guards() {
                 },
             },
         )),
-        Err(CommandError::TimedAction(TimedActionError::InvalidRecipe(
-            _
+        Err(CommandError::TimedAction(TimedActionError::NotYetSkilled(
+            RecipeId::StoneHouse
         )))
     ));
 
@@ -1160,4 +1162,162 @@ fn mixed_provider_timed_actions_replay_snapshot_and_native_digest_invariance() {
     let replayed = replay_island(canon(), scenario(), live.replay_log(), live.tick)
         .expect("replay mixed timed actions");
     assert_eq!(replayed.state_digest(), live.state_digest());
+}
+
+#[test]
+fn a_stone_house_takes_real_stone_and_somebody_who_can_build() {
+    let mut life = island();
+    let labour = LabourTable::load_default().unwrap();
+    let rates = LearningRates::from_library(labour.library()).unwrap();
+    let medium = DomainLevel::Medium;
+    let (rows, cols) = (life.domain.rows(medium), life.domain.cols(medium));
+    let geo = &life.physical.geophysics;
+    let find = |good: &dyn Fn(Lithology) -> bool| {
+        (0..rows)
+            .flat_map(|r| (0..cols).map(move |c| (r, c)))
+            .find(|&(r, c)| {
+                *geo.land_mask.get(r, c)
+                    && good(*geo.lithology.get(r, c))
+                    // Somewhere they can eat while they work.
+                    && life.ecology.edible_kgc_m2((r, c)) > 0.0
+                    && is_buildable_cell(
+                        &geo.elevation_m,
+                        &geo.land_mask,
+                        life.domain.cell_size_m(medium),
+                        r,
+                        c,
+                    )
+            })
+    };
+    let site = find(&|rock| matches!(rock, Lithology::Greywacke | Lithology::Schist))
+        .expect("hard rock to build on");
+    let soft = find(&|rock| matches!(rock, Lithology::Mudstone | Lithology::Limestone));
+    let mut admit = |account: &str, cell: (usize, usize)| {
+        let request = external_request(
+            account,
+            "Mason",
+            BiologicalSex::Female,
+            CreateLocation::IslandCell {
+                row: cell.0,
+                col: cell.1,
+            },
+        );
+        match life
+            .apply_command(IslandCommand::AdmitExternalAccount(Box::new(request)))
+            .expect("admitted")
+        {
+            Applied::ExternalAdmitted(a) => a.created.agent_id,
+            other => panic!("unexpected: {other:?}"),
+        }
+    };
+    let mason = admit("acct-mason", site);
+    let quarrier = admit("acct-quarry", site);
+    let on_soft = soft.map(|cell| admit("acct-soft", cell));
+    let act = |life: &mut IslandLife, account: &str, n: &str, request| {
+        life.apply_command(IslandCommand::ExternalTimedAction(
+            ExternalTimedActionCommand {
+                account_id: account.to_string(),
+                command_id: format!("{account}-{n}"),
+                request,
+            },
+        ))
+    };
+    if on_soft.is_some() {
+        assert!(matches!(
+            act(
+                &mut life,
+                "acct-soft",
+                "quarry",
+                TimedActionRequest::QuarryStone { kg_wanted: 900.0 }
+            ),
+            Err(CommandError::TimedAction(
+                TimedActionError::NoBuildingStoneHere
+            ))
+        ));
+    }
+
+    let house = TimedActionRequest::ConstructStructure {
+        recipe: RecipeId::StoneHouse,
+        row: site.0,
+        col: site.1,
+        wood_kg: 150.0,
+    };
+    // Shown how, but with nothing built yet, they are not ready; the same
+    // lesson makes a few buildings enough where a beginner needs more.
+    let now_s = life.sim_time_s as f64;
+    let ready =
+        |life: &IslandLife, who: &str| life.skills.is_practised(&rates, who, Task::Building, now_s);
+    let practised = rates.practised_units().ceil();
+    life.skills
+        .practise(&rates, "teacher", Task::Building, practised, now_s);
+    life.skills
+        .show(&rates, "teacher", &mason, now_s, rates.lesson_s);
+    let too_soon = act(&mut life, "acct-mason", "too-soon", house.clone()).map(drop);
+    assert!(
+        matches!(
+            too_soon,
+            Err(CommandError::TimedAction(TimedActionError::NotYetSkilled(
+                RecipeId::StoneHouse
+            )))
+        ),
+        "{too_soon:?}"
+    );
+    let mut built = 0;
+    while !ready(&life, &mason) {
+        for who in [mason.as_str(), "untaught"] {
+            life.skills
+                .practise(&rates, who, Task::Building, 1.0, now_s);
+        }
+        built += 1;
+    }
+    assert!((1..=4).contains(&built), "{built}");
+    assert!(!ready(&life, "untaught"));
+
+    // They can build it now, but not out of nothing.
+    let (_, stone_kg) = labour.stone_house_walls(30.0).unwrap();
+    assert!((60_000.0..64_000.0).contains(&stone_kg), "{stone_kg}");
+    life.materials
+        .inject(Material::Wood, 200.0, &mut Default::default())
+        .unwrap();
+    life.society.credit_holding(&mason, Material::Wood, 200.0);
+    assert!(matches!(
+        act(&mut life, "acct-mason", "no-stone", house.clone()),
+        Err(CommandError::TimedAction(
+            TimedActionError::InsufficientStock {
+                material: Material::Stone,
+                ..
+            }
+        ))
+    ));
+    life.materials
+        .bank_mined(Material::Stone, stone_kg)
+        .unwrap();
+    life.society
+        .credit_holding(&mason, Material::Stone, stone_kg);
+    let started = act(&mut life, "acct-mason", "house", house).expect("starts the house");
+    drop(started);
+    assert_eq!(life.materials.stock_kg(Material::Stone), 0.0);
+    let work_s = life.actions.active[&mason].duration_s;
+    // Walls at 0.159 m3 an hour and a roof at 0.4 m2 an hour.
+    assert!((290.0..315.0).contains(&(work_s / 3_600.0)), "{work_s}");
+    let digest = life.state_digest();
+    let restored = IslandLife::restore(canon(), life.snapshot()).expect("restores");
+    assert_eq!(restored.state_digest(), digest);
+
+    // Nothing to be had for nothing: an hour's stone takes a beginner more
+    // than an hour, and is counted out of the ground.
+    let began = life.sim_time_s;
+    act(
+        &mut life,
+        "acct-quarry",
+        "quarry",
+        TimedActionRequest::QuarryStone { kg_wanted: 900.0 },
+    )
+    .expect("breaks out stone");
+    assert_eq!(life.materials.stock_kg(Material::Stone), 0.0);
+    advance_until_idle(&mut life, &quarrier, 12_000);
+    assert!(life.sim_time_s - began > 3_600);
+    assert_eq!(life.materials.stock_kg(Material::Stone), 900.0);
+    assert_eq!(life.actions.quarried_kg, 900.0);
+    assert!(life.skills.0[&quarrier].contains_key(&Task::Quarrying));
 }

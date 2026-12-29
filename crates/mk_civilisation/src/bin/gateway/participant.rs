@@ -110,6 +110,7 @@ fn translate(
                     "swim_to_vessel" => "SwimToVessel",
                     "harvest_forest" => "HarvestForest",
                     "mine_placer" => "MinePlacer",
+                    "quarry_stone" => "QuarryStone",
                     "process_charcoal" => "ProcessCharcoal",
                     "construct_structure" => "ConstructStructure",
                     "consume_food" => "ConsumeFood",

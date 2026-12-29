@@ -109,6 +109,7 @@ class Phase7ClosedAlphaSdkTests(unittest.TestCase):
             ("swim_to_vessel", {"vessel_id": 1}),
             ("harvest_forest", {"kg_wanted": 12.0}),
             ("mine_placer", {"site_id": 7}),
+            ("quarry_stone", {"kg_wanted": 900.0}),
             ("process_charcoal", {"wood_kg": 25.0}),
             ("construct_structure", {"recipe": "Cabin", "row": 4, "col": 4, "wood_kg": 100.0}),
             ("consume_food", {"material": "Grain", "kg_wanted": 0.5}),
