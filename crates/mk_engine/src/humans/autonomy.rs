@@ -661,7 +661,12 @@ fn drive_for(
         ActionKind::Craft => observation.shelter_quality * 0.2 + material_readiness(carrying) * 0.4,
         ActionKind::Build => observation.shelter_quality * 0.2 + building_readiness(carrying) * 0.6,
         ActionKind::Move => observation.social_density * 0.2,
-        ActionKind::Transfer => observation.social_density * 0.2,
+        // A friend's hunger is felt as one's own would be, as far as somebody
+        // feels for others at all.
+        ActionKind::Transfer => {
+            observation.social_density * 0.2
+                + observation.friend_hunger * (1.0 - dark_triad.narcissism_empathy_deficit)
+        }
         ActionKind::Idle => 0.05,
         // Driven by this human's own real-time malice/vengeance (dark_triad.rs
         // couples both to hate/anger/resentment/humiliation, gated by
@@ -986,6 +991,49 @@ mod tests {
         let (saved, broke) = (worked(0.05, 0.25), worked(1.0, 0.25));
         assert!(saved > 0 && saved < broke, "{saved} then {broke}");
         assert_eq!(worked(1.0, 0.8), 0, "nobody is made to work tired");
+    }
+
+    /// A hungry friend moves people to give, the callous less.
+    #[test]
+    fn a_friends_hunger_moves_people_to_give() {
+        let profile = HumanProfile::from_canonical_schema(
+            HumanId::new(1),
+            HumanSchema::canonical_minimal("giving_test"),
+        );
+        let gave = |friend_hunger: f64, empathy_deficit: f64| {
+            let observation = AgentWorldObservation {
+                friend_hunger,
+                ..Default::default()
+            };
+            let mut dark_triad = DarkTriadSnapshot::from_profile(&profile);
+            dark_triad.narcissism_empathy_deficit = empathy_deficit;
+            let registry = RngRegistry::new([7; 32]);
+            (0..500)
+                .filter(|tick| {
+                    AutonomousMind::default()
+                        .choose_action(
+                            &NeedsSnapshot::from_profile(&profile),
+                            &observation,
+                            &GeneticsSnapshot::from_profile(&profile),
+                            &CarryingState::new(),
+                            &dark_triad,
+                            &CoreSystemsSnapshot::from_profile(&profile),
+                            &ReproductiveSystemSnapshot::from_profile(&profile),
+                            &NeurochemistrySnapshot::from_profile(&profile),
+                            None,
+                            None,
+                            1,
+                            *tick,
+                            &registry,
+                        )
+                        .kind
+                        == ActionKind::Transfer
+                })
+                .count()
+        };
+        let (fed, hungry, cold) = (gave(0.0, 0.2), gave(0.8, 0.2), gave(0.8, 1.0));
+        assert!(hungry > 250 && fed < 50, "{fed} then {hungry}");
+        assert_eq!(cold, fed, "nothing is felt without empathy");
     }
 
     /// However well somebody has learned to like it, they go for less company

@@ -98,5 +98,6 @@ pub fn build_observation(f: &ObservationFacts) -> AgentWorldObservation {
         way_to_work: None,
         meals_are_counted: false,
         at_a_meal: false,
+        friend_hunger: 0.0,
     }
 }

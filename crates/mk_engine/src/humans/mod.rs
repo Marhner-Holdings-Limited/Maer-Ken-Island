@@ -979,6 +979,19 @@ impl HumanSystem {
         std::mem::take(&mut self.talking)
     }
 
+    /// `giver` has just given `to` something: both are the happier for it,
+    /// and it goes some way to make up any wrong between them.
+    pub fn has_given(&mut self, giver: &str, to: &str) {
+        if let Some(human) = self.registry.get_human_mut(giver) {
+            human.last_action_success = true;
+            human.moved_by(feelings::GAVE_SOMETHING, 1.0);
+        }
+        if let Some(human) = self.registry.get_human_mut(to) {
+            human.moved_by(feelings::GIVEN_SOMETHING, 1.0);
+            human.settles_with(giver, feelings::A_GIFT_MAKES_UP);
+        }
+    }
+
     /// `a` and `b` are a couple.
     pub fn make_partners(&mut self, a: &str, b: &str) {
         for (one, other) in [(a, b), (b, a)] {
@@ -1321,7 +1334,10 @@ impl HumanSystem {
                             <= 1
                 })
                 .min_by_key(|(index, human)| {
+                    let giver = &self.registry.get_all_humans()[source_index];
                     (
+                        // The closest friend within reach.
+                        std::cmp::Reverse(giver.closeness_to(human.agent_id())),
                         (human.position.row - source_position.row).abs()
                             + (human.position.col - source_position.col).abs(),
                         *index,
@@ -1344,11 +1360,10 @@ impl HumanSystem {
             });
             self.registry.get_all_humans_mut()[source_index].last_action_success = success;
             if let Some(target_index) = target_index.filter(|_| success) {
-                let humans = self.registry.get_all_humans_mut();
+                let humans = self.registry.get_all_humans();
                 let giver = humans[source_index].agent_id().to_string();
-                humans[source_index].moved_by(feelings::GAVE_SOMETHING, 1.0);
-                humans[target_index].moved_by(feelings::GIVEN_SOMETHING, 1.0);
-                humans[target_index].settles_with(&giver, feelings::A_GIFT_MAKES_UP);
+                let given = humans[target_index].agent_id().to_string();
+                self.has_given(&giver, &given);
             }
         }
 

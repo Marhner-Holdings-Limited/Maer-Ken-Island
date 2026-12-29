@@ -411,6 +411,9 @@ pub struct AgentWorldObservation {
     pub meals_are_counted: bool,
     /// Whether they are in the middle of a meal.
     pub at_a_meal: bool,
+    /// How hungry a friend is whom they could feed, 0 to 1.
+    #[serde(default)]
+    pub friend_hunger: f64,
 }
 
 fn full_daylight() -> f64 {
@@ -439,6 +442,7 @@ impl Default for AgentWorldObservation {
             way_to_work: None,
             meals_are_counted: false,
             at_a_meal: false,
+            friend_hunger: 0.0,
         }
     }
 }

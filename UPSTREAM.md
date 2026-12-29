@@ -543,3 +543,13 @@ Human behaviour and biology.
 2. `mk_engine::humans::needs` — new `spend`, what a nursing mother gives away.
 3. `mk_engine::humans::spawn` — somebody spawned under 18 gets a child's body and development for their age. They used to get the body of the adult they would become, and then grow.
 4. `mk_engine::humans::autonomy` — a brain in the `Fatigued` state no longer settles the choice for somebody who is awake and dying: they can still go for water or food. Asleep, or in no danger, they rest as before.
+
+## Taking after their parents, and giving to friends (2026-12-29)
+
+Human behaviour and biology.
+
+1. `mk_core::human::individual` — new `adult_height_cm`, the means and spreads that were already used, so that others can read them.
+2. `mk_engine::humans::growth` — new `inherited_height_cm`: a child's adult height from both parents' and what is their own.
+3. `mk_engine::humans::lifecycle` — `conceive_embryo` uses it. The child's height used to be drawn with no regard to the parents. Weight keeps the child's own build.
+4. `mk_engine::humans` — `Transfer` gives to the closest friend within reach, and to the nearest person only among equals. New `has_given`, what giving does to both, taken out of the step so the island's gifts of food can use it.
+5. `mk_engine::humans::autonomy` — a friend's hunger, `AgentWorldObservation::friend_hunger`, moves people to give, as far as they feel for others. It is always zero in the planetary world.

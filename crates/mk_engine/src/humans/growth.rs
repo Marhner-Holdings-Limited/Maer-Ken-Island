@@ -79,6 +79,37 @@ pub fn adult_reference_weight_kg(sex: BiologicalSex) -> f64 {
     tables(sex).adult_weight_kg
 }
 
+/// Share of the differences in adult height, among men and among women, that
+/// is genetic: the middle of the ranges found in 143,390 pairs of twins, 0.69
+/// to 0.84 and 0.53 to 0.78 (Jelenkovic et al. 2016, *eLife* 5:e20320;
+/// `fixtures/reference/humans/genome.json`).
+const HEIGHT_HERITABILITY_MEN: f64 = 0.765;
+const HEIGHT_HERITABILITY_WOMEN: f64 = 0.655;
+
+/// The adult height (cm) of a child of two parents of adult heights
+/// `mother_cm` and `father_cm`, given the height `drawn_cm` they would have
+/// had as nobody's child in particular.
+///
+/// A child is expected to be as far from the mean of their own sex, in
+/// standard deviations, as their parents are between them, times the
+/// heritability; the rest of the spread is their own.
+pub fn inherited_height_cm(male: bool, mother_cm: f64, father_cm: f64, drawn_cm: f64) -> f64 {
+    let from_mean = |male: bool, cm: f64| {
+        let (mean, sd) = mk_core::human::individual::adult_height_cm(male);
+        (cm - mean) / sd
+    };
+    let heritability = if male {
+        HEIGHT_HERITABILITY_MEN
+    } else {
+        HEIGHT_HERITABILITY_WOMEN
+    };
+    let parents = (from_mean(false, mother_cm) + from_mean(true, father_cm)) / 2.0;
+    let own = (1.0 - heritability.powi(2) / 2.0).sqrt() * from_mean(male, drawn_cm);
+    let (mean, sd) = mk_core::human::individual::adult_height_cm(male);
+    // Within the heights people are sampled at.
+    (mean + sd * (heritability * parents + own)).clamp(135.0, 215.0)
+}
+
 /// Height at `age_years` as a fraction of adult height (1 from 18 years).
 pub fn height_fraction(sex: BiologicalSex, age_years: f64) -> f64 {
     if age_years >= ADULT_AGE_YEARS {
@@ -125,6 +156,46 @@ pub fn growth_ratio(sex: BiologicalSex, from_years: f64, to_years: f64) -> (f64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tall_parents_have_tall_children_nearer_the_mean() {
+        let average = inherited_height_cm(true, 159.0, 171.0, 171.0);
+        assert!((average - 171.0).abs() < 1e-9);
+        // Both parents two standard deviations up.
+        let tall = inherited_height_cm(true, 172.6, 185.8, 171.0);
+        assert!((tall - (171.0 + 2.0 * 0.765 * 7.4)).abs() < 1e-9, "{tall}");
+        let daughter = inherited_height_cm(false, 172.6, 185.8, 159.0);
+        assert!((daughter - (159.0 + 2.0 * 0.655 * 6.8)).abs() < 1e-9);
+        // Brothers and sisters still differ.
+        assert!(inherited_height_cm(true, 172.6, 185.8, 180.0) > tall);
+    }
+
+    #[test]
+    fn heights_vary_no_more_from_one_generation_to_the_next() {
+        // The parents' part and the child's own add back to the whole.
+        for h in [HEIGHT_HERITABILITY_MEN, HEIGHT_HERITABILITY_WOMEN] {
+            let parents = h * h / 2.0;
+            let own = 1.0 - h * h / 2.0;
+            assert!((parents + own - 1.0).abs() < 1e-12);
+        }
+        let library =
+            crate::validation::ReferenceLibrary::load(&crate::validation::default_reference_dir())
+                .unwrap();
+        let table = library
+            .item(
+                crate::validation::ReferenceDomain::Humans,
+                "height_heritability",
+            )
+            .and_then(|i| i.table())
+            .unwrap();
+        for (row, h) in [
+            ("men", HEIGHT_HERITABILITY_MEN),
+            ("women", HEIGHT_HERITABILITY_WOMEN),
+        ] {
+            let middle = (table.get(row, "low").unwrap() + table.get(row, "high").unwrap()) / 2.0;
+            assert!((h - middle).abs() < 1e-9, "{row}");
+        }
+    }
 
     #[test]
     fn fractions_reproduce_the_who_tables_for_a_median_adult() {
