@@ -34,7 +34,9 @@ was remembered as home. They then went "home" to open ground, looked for
 shelter there and got hungry, and work such as the pay went undone. A room now
 shelters only somebody who is on its cell (`regional/humans.rs`). In saves from
 before this, a wrong home puts itself right the next time that person is under
-their own roof. Test:
+their own roof. `WEEK_DIGEST` moved to
+`d7dcc501777a80bfb4b7f76724a8f12dd3edbb684c6c38ff4be70381b7887aba`;
+with this change alone taken out the week still gives the old value. Test:
 `where_somebody_has_walked_to_does_not_become_their_home` in
 `crates/mk_engine/tests/hybrid_society.rs`.
 
@@ -755,7 +757,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`716c4a01a234b684f24a5ff4695efa0c4b1c7d309ccc3c3aa60514e70d06dec7`) pins one simulated week. Any change to what the founders or their world do
+  (`d7dcc501777a80bfb4b7f76724a8f12dd3edbb684c6c38ff4be70381b7887aba`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move
