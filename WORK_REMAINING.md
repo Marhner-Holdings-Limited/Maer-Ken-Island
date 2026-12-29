@@ -771,7 +771,8 @@ sources: [`docs/research/2026-10-13/`](docs/research/2026-10-13/) (`humans.md`, 
   (`humans/autonomy.rs`) picks from needs and a few cell averages. Senses, memory, emotion,
   learning, culture and language are computed every tick and nothing reads them to act. There
   is no smell or taste; pain does not follow injury; skill never improves with practice;
-  "invention" is a timer.
+  "invention" is a timer. (As researched in October 2026. Pain, practice, mood and memory of
+  places have since been built: D45, D64, D48, D47.)
 - **Most actions do nothing on the island.** The resource economy starts empty and the founders
   hold no tools or containers, so Gather, Mine, Craft and Build fail; only felling and hauling
   run, through `life.rs` `work`. The real labour models in `labour.rs` (dig, mine, pan, build a
@@ -802,8 +803,8 @@ Ordered by what most changes the founders' daily life:
 | R9 | Thermoregulation from sources, clothing and shelter; injury, accident and illness by mechanism; sleep stages | humans ranks 7-9 | Open; accidents at work (D51) and one illness with treatment (D84) done |
 | R10 | Disturbance and succession, fire, predators, pollinators, disease of plants and animals | earth Steps 5-7 | Open |
 | R11 | Everything is learnt (owner, 2026-10-23): no one is born able to do a task; each skill rises with every repetition (a learning curve), making the task faster and its result better, and fades with disuse; free will picks what to do from what a person needs and wants. Takes over R5's "skill improves with practice". Distinct from Task 6's `TradeQualification` (a credential, not a skill) | Needs sources: learning-curve exponents per kind of task (only crosscut felling found), quality with skill, teaching | Started 2026-10-23 (D64): everyone learns felling, splitting, panning, foraging and building by doing, from one sourced curve, and forgets with disuse. Open: per-task curves, quality, teaching, other tasks |
-| R12 | The body trains (owner, 2026-10-23): physical work builds stamina (aerobic capacity) and muscle; lifting raises the load a person can lift; inactivity and eating beyond need do the opposite (detraining, fat gain); body composition changes how a person looks. R2's load limits then follow each person's own strength | Needs sources: VO2max and strength gains with training load, detraining rates, muscle protein accretion and loss, energy surplus to fat mass | Open. Upstream first (human runtime) |
-| R13 | Genetics (owner, 2026-10-23): a DNA-like genome, half from each parent, sets each person's starting point and limits (height, build, trainability, predispositions) | Needs sources: heritabilities of the traits modelled; touches birth (`reproduction.rs`) and how the population is stored | Open. Upstream first |
+| R12 | The body trains (owner, 2026-10-23): physical work builds stamina (aerobic capacity) and muscle; lifting raises the load a person can lift; inactivity and eating beyond need do the opposite (detraining, fat gain); body composition changes how a person looks. R2's load limits then follow each person's own strength | Needs sources: VO2max and strength gains with training load, detraining rates, muscle protein accretion and loss, energy surplus to fat mass | Started (D65): everyone's VO2max, strength and lean mass follow what they do. Open: protein and energy limits, age, muscle groups |
+| R13 | Genetics (owner, 2026-10-23): a DNA-like genome, half from each parent, sets each person's starting point and limits (height, build, trainability, predispositions) | Needs sources: heritabilities of the traits modelled; touches birth (`reproduction.rs`) and how the population is stored | Started (D66): everyone carries two copies of each chromosome, half from each parent, which set VO2max and strength. Open: height, looks and other traits |
 | R14 | Free will: each person chooses for themselves who to be and what to do (owner, 2026-10-23, below) | humans ranks 1, 3 | Open |
 
 **Owner decision (2026-10-23), in the owner's words:** "the humans in this need to learn to do
