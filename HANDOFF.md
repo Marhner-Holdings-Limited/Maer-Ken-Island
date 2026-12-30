@@ -92,7 +92,7 @@ weeks and had no money, and most of the potatoes stayed on the stall unsold.
 Gem-D does not decide for himself to hire a manager.
 
 `WEEK_DIGEST` moved to
-`9873df57f9c318ac5f7d8da59c0ce41b4f0419401fed7c98af5efb513cbbf4ff`.
+`b5062b51815a8a76e4d97ca8f05f6f5c790569b5ee61299513c793ecf558bb5d`.
 
 Evidence: `island_attendance` (7 tests), `island_feelings`, `island_character` and
 the unit tests beside the code. `island_payday`: one test now funds the clinic
@@ -705,7 +705,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`9873df57f9c318ac5f7d8da59c0ce41b4f0419401fed7c98af5efb513cbbf4ff`) pins one simulated week. Any change to what the founders or their world do
+  (`b5062b51815a8a76e4d97ca8f05f6f5c790569b5ee61299513c793ecf558bb5d`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move
