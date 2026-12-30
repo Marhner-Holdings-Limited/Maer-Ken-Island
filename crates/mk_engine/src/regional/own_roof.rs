@@ -4,7 +4,8 @@
 //! live with, on the cell where it stands. It keeps the rain, the wind and
 //! the sun off; nothing heats it.
 //!
-//! Somebody from the town with nowhere to live, who has had enough of being
+//! A close friend with a home takes in people who were put out of theirs.
+//! Somebody from the town with nobody to do that, who has had enough of being
 //! out in the weather, builds one: they walk to the nearest ground nobody
 //! has taken where there are trees, cut the wood, and put up a hut. Each of
 //! those is a job of its own that takes its real time, and they take up the
@@ -24,7 +25,8 @@ use super::embodiment::{CognitionProvider, MINIMUM_ADULT_CONSENT_AGE_YEARS};
 use super::geophysics::is_buildable_cell;
 use super::life::IslandLife;
 use super::materials::Material;
-use crate::humans::ActionKind;
+use crate::humans::bonds::Closeness;
+use crate::humans::{feelings, ActionKind};
 use crate::resource_economy::{structure_shelter_quality, RecipeId};
 
 type Cell = (usize, usize);
@@ -93,8 +95,8 @@ impl IslandLife {
         roofs
     }
 
-    /// The grown townspeople who have no home in the town and no hut of
-    /// their household's.
+    /// The grown townspeople who have no home in the town, their own or a
+    /// friend's, and no hut of their household's.
     fn without_a_roof(&self) -> Vec<String> {
         let housed = self.housed_in_town();
         let huts: BTreeSet<String> = self
@@ -117,6 +119,77 @@ impl IslandLife {
             .filter(|id| !huts.contains(&self.lives_with(id)))
             .cloned()
             .collect()
+    }
+
+    /// Close friends take in people who were put out of their home. Once a
+    /// day whoever is staying with somebody moves on if they have a home of
+    /// their own again or their hosts have none, and a household with no
+    /// roof is asked in by the closest friend one of its grown-ups has among
+    /// those with a home and no other guests.
+    pub(super) fn take_people_in(&mut self) {
+        let Some(housing) = self.housing.as_ref() else {
+            return;
+        };
+        if housing.homes.iter().all(|h| !h.tenancy.evicted) && housing.guests.is_empty() {
+            return;
+        }
+        let households = self.town_households();
+        let has_home: BTreeSet<&str> = housing
+            .homes
+            .iter()
+            .filter(|h| !h.tenancy.evicted && households.contains_key(&h.household))
+            .map(|h| h.household.as_str())
+            .collect();
+        let mut guests = housing.guests.clone();
+        guests.retain(|guest, host| {
+            households.contains_key(guest)
+                && !has_home.contains(guest.as_str())
+                && has_home.contains(host.as_str())
+        });
+        let has_home: BTreeSet<String> = has_home.into_iter().map(String::from).collect();
+        let staying = |guests: &BTreeMap<String, String>| guests.values().cloned().collect();
+        let mut asked_in = Vec::new();
+        for person in self.without_a_roof() {
+            let Some(household) = self.town_household(&person) else {
+                continue;
+            };
+            if guests.contains_key(&household) {
+                continue;
+            }
+            let full: BTreeSet<String> = staying(&guests);
+            let friend = has_home
+                .iter()
+                .filter(|home| !full.contains(*home))
+                .flat_map(|home| households[home].iter().map(move |id| (home, id)))
+                .filter_map(|(home, id)| Some((home, self.would_take_in(id, &person)?)))
+                .max_by(|(a, x), (b, y)| x.1.total_cmp(&y.1).then_with(|| b.cmp(a)));
+            if let Some((home, (host, _))) = friend {
+                guests.insert(household.clone(), home.clone());
+                asked_in.push((household, host));
+            }
+        }
+        if let Some(housing) = self.housing.as_mut() {
+            housing.guests = guests;
+        }
+        for (household, host) in asked_in {
+            self.moves(&host, feelings::GAVE_SOMETHING);
+            for guest in &households[&household] {
+                self.moves(guest, feelings::TAKEN_IN);
+            }
+        }
+    }
+
+    /// `host`, and how long they have known `person`, if they would take
+    /// them into their home: a grown-up of their own mind and a close friend
+    /// who does not hold much against them.
+    fn would_take_in(&self, host: &str, person: &str) -> Option<(String, f64)> {
+        let human = self.humans.registry.get_human(host)?;
+        let willing = human.development.age_years >= MINIMUM_ADULT_CONSENT_AGE_YEARS
+            && matches!(self.cognition_provider(host), CognitionProvider::Native)
+            && human.closeness_to(person) == Closeness::CloseFriend
+            && human.grudge_against(person) < feelings::KEEPS_AWAY;
+        let hours = human.time_together.get(person).copied().unwrap_or(0.0);
+        willing.then(|| (host.to_string(), hours))
     }
 
     /// Whoever has no roof and has just chosen shelter or building takes up

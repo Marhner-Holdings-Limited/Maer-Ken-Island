@@ -5338,6 +5338,7 @@ impl IslandLife {
         if now_s.is_multiple_of(86_400) {
             self.fill_vacancies().map_err(IslandLifeError::Society)?;
             self.cash_in_the_leave_of_the_dead();
+            self.take_people_in();
         }
         self.bill_homes()?;
         self.take_up_arrears()?;

@@ -504,3 +504,48 @@ fn whoever_clears_the_rent_and_earns_again_goes_home() {
     let person = life.humans.registry.get_human(&tenant).unwrap();
     assert!(person.emotion.stirred(Feeling::Relief) > 0.3);
 }
+
+/// Somebody put out of their home whose close friend has one stays there,
+/// rather than build a hut, until they have their own again.
+#[test]
+fn a_close_friend_takes_in_whoever_is_put_out() {
+    let mut life = island();
+    let (_, tenant) = first_home(&life);
+    let household = |id: &str| {
+        mk_engine::regional::town::household_of(id)
+            .unwrap()
+            .to_string()
+    };
+    let friend = life
+        .housing
+        .as_ref()
+        .unwrap()
+        .homes
+        .iter()
+        .map(|h| h.tenancy.tenant.clone())
+        .find(|id| household(id) != household(&tenant))
+        .expect("another home");
+    let put_out = |life: &mut IslandLife, out: bool| {
+        let homes = &mut life.housing.as_mut().unwrap().homes;
+        homes[0].tenancy.evicted = out;
+    };
+    let guests = |life: &IslandLife| life.housing.as_ref().unwrap().guests.clone();
+    put_out(&mut life, true);
+    let mut strangers = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    strangers.advance(DAY).unwrap();
+    assert!(guests(&strangers).is_empty(), "strangers do not");
+
+    life.humans.spend_time_together(&tenant, &friend, 300.0);
+    life.advance(DAY).unwrap();
+    assert_eq!(guests(&life)[&household(&tenant)], household(&friend));
+    let person = life.humans.registry.get_human(&tenant).unwrap();
+    assert!(person.emotion.stirred(Feeling::Gratitude) > 0.1);
+    let restored = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    assert_eq!(restored.state_digest(), life.state_digest());
+    life.advance(4 * DAY).unwrap();
+    assert!(life.builders.is_empty(), "they have a roof");
+
+    put_out(&mut life, false);
+    life.advance(DAY).unwrap();
+    assert!(guests(&life).is_empty(), "home again");
+}

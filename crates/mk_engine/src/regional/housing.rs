@@ -221,9 +221,19 @@ pub struct TownHousing {
     pub power: Option<TownPower>,
     /// Hours taught at the school since the last bills.
     pub taught_h: f64,
+    /// Households put out of their home that friends have taken in, by whose
+    /// home they are staying in.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub guests: BTreeMap<String, String>,
 }
 
 impl TownHousing {
+    /// Whose home `household` lives in: the friends' who took it in, or its
+    /// own.
+    pub(super) fn under_whose_roof<'a>(&'a self, household: &'a str) -> &'a str {
+        self.guests.get(household).map_or(household, String::as_str)
+    }
+
     pub fn home(&self, label: &str) -> Option<&TownHome> {
         self.homes.iter().find(|h| h.tenancy.house_label == label)
     }
@@ -358,6 +368,7 @@ impl IslandLife {
             homes,
             power,
             taught_h: 0.0,
+            guests: BTreeMap::new(),
         });
         Ok(())
     }
@@ -477,7 +488,7 @@ impl IslandLife {
             .collect();
         self.town_households()
             .into_iter()
-            .filter(|(household, _)| let_to.contains(household.as_str()))
+            .filter(|(household, _)| let_to.contains(housing.under_whose_roof(household)))
             .flat_map(|(_, members)| members)
             .collect()
     }
@@ -493,13 +504,16 @@ impl IslandLife {
         let Some(housing) = self.housing.as_ref().filter(|h| h.power.is_some()) else {
             return BTreeSet::new();
         };
-        let mut households = self.town_households();
-        housing
+        let powered: BTreeSet<&str> = housing
             .homes
             .iter()
             .filter(|h| h.power_bill.connected && !h.tenancy.evicted)
-            .filter_map(|h| households.remove(&h.household))
-            .flatten()
+            .map(|h| h.household.as_str())
+            .collect();
+        self.town_households()
+            .into_iter()
+            .filter(|(household, _)| powered.contains(housing.under_whose_roof(household)))
+            .flat_map(|(_, members)| members)
             .collect()
     }
 
@@ -515,10 +529,13 @@ impl IslandLife {
     ) -> Result<f64, IslandLifeError> {
         let household = self.town_household(id);
         let Some(index) = self.housing.as_ref().and_then(|housing| {
-            housing
-                .homes
-                .iter()
-                .position(|h| Some(&h.household) == household.as_ref() && h.can_cook())
+            let household = household.as_deref()?;
+            let roof = housing.under_whose_roof(household);
+            let mut homes = housing.homes.iter();
+            homes
+                .any(|h| h.household == roof && h.can_cook())
+                .then(|| housing.homes.iter().position(|h| h.household == household))
+                .flatten()
         }) else {
             return Ok(f64::INFINITY);
         };

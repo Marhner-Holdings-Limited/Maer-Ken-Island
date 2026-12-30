@@ -136,6 +136,12 @@ pub const GIVEN_SOMETHING: Stirs = &[
     (Feeling::Gratitude, 0.4),
     (Feeling::Admiration, 0.2),
 ];
+/// A friend took them in when they had nowhere to live.
+pub const TAKEN_IN: Stirs = &[
+    (Feeling::Relief, 0.5),
+    (Feeling::Gratitude, 0.5),
+    (Feeling::Shame, 0.1),
+];
 /// They gave someone something.
 pub const GAVE_SOMETHING: Stirs = &[
     (Feeling::Joy, 0.05),
@@ -201,7 +207,7 @@ pub(super) const GETTING_EVEN: f64 = 1.0;
 /// A grudge weaker than this is forgotten.
 const FORGOTTEN: f64 = 0.01;
 /// People keep away from those they hold this much against. A choice.
-const KEEPS_AWAY: f64 = 0.3;
+pub(crate) const KEEPS_AWAY: f64 = 0.3;
 
 /// Share of married people who have sex with somebody else in a year
 /// (Whisman, Gordon & Chatav 2007).
