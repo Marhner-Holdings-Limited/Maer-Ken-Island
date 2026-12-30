@@ -1,0 +1,39 @@
+{
+  "id": "growth_energy",
+  "domain": "humans",
+  "title": "What growing takes out of a child's food",
+  "retrieved": "2026-12-30",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "fao2004",
+      "citation": "FAO/WHO/UNU (2004). Human energy requirements: report of a joint expert consultation, Rome, 17-24 October 2001. FAO Food and Nutrition Technical Report Series 1, section 4.3 and table 3.1 (after Butte et al. 2000). https://www.fao.org/4/y5686e/y5686e06.htm",
+      "licence": "cited facts"
+    }
+  ],
+  "items": [
+    {
+      "key": "energy_in_new_tissue",
+      "description": "Energy stored in each gram a child of 1 to 18 gains: 10% fat and 20% protein. Making the tissue is counted in what a child burns, not here",
+      "unit": "kJ/g",
+      "source": "fao2004",
+      "confidence": "high",
+      "value": {
+        "point": 8.6
+      }
+    },
+    {
+      "key": "energy_in_new_tissue_newborn",
+      "description": "The same in the first three months, boys and girls, when most of what is put on is fat",
+      "unit": "kJ/g",
+      "source": "fao2004",
+      "confidence": "high",
+      "value": {
+        "range": [
+          25.1,
+          26.2
+        ]
+      }
+    }
+  ]
+}

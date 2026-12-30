@@ -1969,6 +1969,7 @@ impl IslandLife {
                 if let Ok(kgc) = life.materials.respire(id, kcal, ledger) {
                     *life.respired_since_meal.entry(id.clone()).or_insert(0.0) += kgc;
                 }
+                life.grow(id, body, dt_physical as f64);
             }
         })?;
         self.audit_water()
@@ -3797,6 +3798,29 @@ impl IslandLife {
             .energy_kcal(&LabourBody::from_human(human), met, 86_400.0)
             .map_err(IslandLifeError::Labour)?;
         Ok(kcal * super::materials::respired_carbon_kg_per_kcal())
+    }
+
+    /// A child has to eat what it grows by as well as what it burns: it owes
+    /// the carbon `body` has gained in the last `dt_s`. That is what stays
+    /// in it once eaten, so the ledger's body gains the weight too.
+    fn grow(&mut self, id: &str, body: &LabourBody, dt_s: f64) {
+        let before = (body.age_years - dt_s / (365.25 * 86_400.0)).max(0.0);
+        let (_, ratio) = crate::humans::growth::growth_ratio(body.sex, before, body.age_years);
+        let gained_kg = body.weight_kg * (1.0 - 1.0 / ratio);
+        if gained_kg <= 0.0 {
+            return;
+        }
+        let kgc = gained_kg * super::materials::BODY_CARBON_PER_KG;
+        *self
+            .respired_since_meal
+            .entry(id.to_string())
+            .or_insert(0.0) += kgc;
+        let day_kgc = self.quiet_day_kgc(id).unwrap_or(0.0);
+        if day_kgc > 0.0 {
+            if let Some(human) = self.humans.registry.get_human_mut(id) {
+                human.needs.spend(kgc / day_kgc, 0.0);
+            }
+        }
     }
 
     /// Plant carbon `id` gets through in `dt_s` of eating (kg C), at the
