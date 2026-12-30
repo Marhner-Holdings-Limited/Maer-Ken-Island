@@ -74,6 +74,7 @@ pub mod timber;
 pub mod town;
 pub mod volcanism;
 pub mod weather;
+pub mod wildfire;
 pub mod wood_burner;
 pub mod world;
 pub mod zonal;

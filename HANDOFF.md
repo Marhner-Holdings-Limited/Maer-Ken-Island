@@ -1,5 +1,19 @@
 # Handoff
 
+## Fires in the wild — 2026-12-30
+
+- `regional/wildfire.rs`: lightning and people light fires as often as in New
+  Zealand. A fire needs fuel, runs downwind, slows on damp ground, stops at
+  water and goes out by itself. What burns goes to the air and what dies goes
+  to the soil, through the ledger. Figures in
+  `fixtures/reference/ecology/wildfire.json`. D90.
+- Lightning should light about four a year. Most burn next to nothing; the
+  biggest of 12,000 tried burnt 208 km2.
+- Not matched, and not tuned: the land burns about once in 52,000 years, where
+  New Zealand's sites burnt every 1,000 to 2,000 before people.
+- Not yet: fires that reach homes, people or animals, or anyone fighting one.
+- The week's digest did not move: no fire started that week.
+
 ## Temperament is inherited, and people change as they age — 2026-12-30
 
 - `humans/character.rs`: a child takes 40% of how far its parents stand from
