@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v4
       # Installs the toolchain pinned in rust-toolchain.toml.
       - name: Install pinned toolchain
-        run: rustup show
+        run: rustup toolchain install && cargo --version
       - uses: Swatinem/rust-cache@v2
       - name: Format
         run: cargo fmt --all -- --check
@@ -80,7 +80,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned toolchain
-        run: rustup show
+        run: rustup toolchain install && cargo --version
       - uses: Swatinem/rust-cache@v2
       # Nothing is installed to *build* this. Bevy's default features
       # need alsa and libudev; this crate turns both off -- there is no
@@ -286,7 +286,7 @@ jobs:
       # throwaway repositories, and the import manifest against this tree.
       - name: Workspace and documentation contracts
         run: |
-          rustup show
+          rustup toolchain install && cargo --version
           .venv/bin/python scripts/check-repository.py
       - name: Upstream sync script
         run: .venv/bin/python -m unittest discover -s scripts/tests -v
@@ -326,7 +326,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned toolchain
-        run: rustup show
+        run: rustup toolchain install && cargo --version
       - uses: Swatinem/rust-cache@v2
       - name: Build dist/
         run: deploy/build-release.sh
@@ -377,7 +377,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned toolchain
-        run: rustup show
+        run: rustup toolchain install && cargo --version
       - uses: Swatinem/rust-cache@v2
       - name: Slow tests
         run: cargo test --locked --workspace --release --no-fail-fast -- --ignored slow_
@@ -397,7 +397,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Install pinned toolchain
-        run: rustup show
+        run: rustup toolchain install && cargo --version
       - uses: Swatinem/rust-cache@v2
       - name: Detect simulation or reference-data changes
         id: scope
