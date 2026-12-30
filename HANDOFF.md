@@ -27,9 +27,12 @@
   (`regional/apprentices.rs`; `fixtures/reference/humans/professions.json`),
   and can then follow them. D91.
 - Not yet: sick leave, public holidays, and power that rises at dinner time.
-- The week's digest has not moved from
-  `cbfb6c072f72b27b78b7c9267dacfe897e36141f1f3812d1b36e9064ec30be06`: nobody in
-  the town cooked in that week.
+- A business of the founders' that everybody has left unpaid is settled by them
+  on payday, so it can hire again (`IslandLife::pay_staff`). The estate farm,
+  the only shop with food, shut for good in its third week without it. D82.
+- The week's digest is
+  `93af7bd9479752aaddc55b9863e058fa2521353f119a1eaa34737aa3065bc7f3`: some of
+  the town spend their time learning a profession. Nobody there cooked in it.
 
 ## Hurt at home, and drawn to a calling — 2026-12-30
 
@@ -1107,7 +1110,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`cbfb6c072f72b27b78b7c9267dacfe897e36141f1f3812d1b36e9064ec30be06`) pins one simulated week. Any change to what the founders or their world do
+  (`93af7bd9479752aaddc55b9863e058fa2521353f119a1eaa34737aa3065bc7f3`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

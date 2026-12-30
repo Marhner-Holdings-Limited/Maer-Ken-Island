@@ -5512,7 +5512,12 @@ impl IslandLife {
                 .record_hours(&pay, processor, worked_s / 3_600.0)
                 .map_err(|e| IslandLifeError::Economy(e.into()))?;
         }
-        if super::town::OWNERS_COVER_PAY.contains(&name) {
+        // A business of theirs that everybody has left unpaid can neither earn
+        // nor take anybody on until it has settled with them.
+        let shut = money
+            .enterprise(name)
+            .is_some_and(|e| e.staff.is_empty() && !e.vacancies.is_empty());
+        if shut || super::town::OWNERS_COVER_PAY.contains(&name) {
             // An external agent's money is spent only when it chooses.
             let embodiments = &self.embodiments;
             money

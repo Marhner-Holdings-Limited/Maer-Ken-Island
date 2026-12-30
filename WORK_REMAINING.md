@@ -10,6 +10,7 @@
 - **Release, Slow, Render, Benchmark & Audit Verification (2026-12-03, `48c1798` + `WEEK_DIGEST` re-pin):**
   - `--release` `slow_a_year_of_island_weather_matches_the_reference_packs`: **1/1 passed** (`62.78s`).
   - `--release` `slow_a_week_on_the_island_matches_the_reference_packs`: **1/1 passed** (`92.70s`), owner-approved re-pin to `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5` (`28,563` audits, `0` shortfalls, `108` economy events, `200,000` trees, `471 g C/m²/yr`).
+  - Re-pinned 2026-12-30 to `93af7bd9479752aaddc55b9863e058fa2521353f119a1eaa34737aa3065bc7f3`: some of the town spend their time learning to doctor, nurse or teach (D91).
   - Re-pinned 2026-12-30 to `cbfb6c072f72b27b78b7c9267dacfe897e36141f1f3812d1b36e9064ec30be06`: people are hurt at home too (D51), and callings turn the founders to one work or another (D47).
   - Re-pinned 2026-12-30 to `47dcbc1d27e672adb8e584327e5aac024165a80a7a76b96ad6da5a9e357ae0f4`: meals are cooked for however many are at home (D59), and whoever is attacked shouts (D53).
   - Re-pinned 2026-12-30 to `4c7f190979e0cd1a5355e0141286377c0f0637cf4ae127bdab65dc6703fe438a`: children take their looks from their parents (D66), and babies learn to move and speak (D50).

@@ -939,3 +939,41 @@ fn a_profession_is_learnt_beside_whoever_practises_it() {
     assert_eq!(teaches(&life), Some(pupil));
     life.audit_society().unwrap();
 }
+
+/// The farm is short, its grower has walked out, and it can neither earn nor
+/// hire while it owes them. The founders settle it, and it opens again.
+#[test]
+fn a_farm_its_grower_left_unpaid_opens_again() {
+    let mut life = island();
+    let farm = |life: &IslandLife| {
+        let money = life.money.as_ref().unwrap();
+        money.enterprise(town::ESTATE_FARM).unwrap().clone()
+    };
+    let grower = farm(&life).staff[0].person.clone();
+    let till = balance(&life, &farm(&life).holder());
+    if till > 0 {
+        let holder = farm(&life).holder();
+        move_money(&mut life, &holder, &Holder::Bank, till);
+    }
+    let books = life.money.as_mut().unwrap();
+    let books = books.register_enterprise(town::ESTATE_FARM);
+    books.record_hours(&pay(), &grower, 10.0).unwrap();
+    books.resign(&grower).unwrap();
+    assert!(farm(&life).is_behind_on_pay() || farm(&life).former[0].is_owed());
+
+    call_payday(&mut life);
+    for _ in 0..3 * 86_400 / STEP {
+        life.advance(STEP).unwrap();
+        if !farm(&life).staff.is_empty() {
+            break;
+        }
+    }
+    let slip = farm(&life).payslips.last().cloned();
+    let slip = slip.expect("the grower's pay was processed");
+    assert!(
+        slip.person == grower && slip.paid > 0 && slip.owed == 0,
+        "{slip:?}"
+    );
+    assert_eq!(farm(&life).staff.len(), 1, "somebody takes it on");
+    life.audit_society().unwrap();
+}
