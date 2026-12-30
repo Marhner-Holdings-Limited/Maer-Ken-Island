@@ -3042,7 +3042,7 @@ impl IslandLife {
                 _ => Material::PlantFood,
             };
             let store_kg = if at_home && store_kg > 0.0 && !shopping_only {
-                let ready_kg = self.cook_or_serve(dt_s)?;
+                let ready_kg = self.cook_or_serve(id, dt_s)?;
                 if ready_kg <= 0.0 {
                     // Dinner is on the stove.
                     self.at_table.insert(id.clone());
@@ -4802,11 +4802,44 @@ impl IslandLife {
         burned
     }
 
-    /// What somebody sitting down at home can eat now (kg): what is cooked, or
+    /// `id`'s body pays for `worked_s` at the stove out of `dt_s`.
+    fn stands_cooking(
+        &mut self,
+        id: &str,
+        worked_s: f64,
+        dt_s: f64,
+    ) -> Result<(), IslandLifeError> {
+        let Some(human) = self.humans.registry.get_human(id) else {
+            return Ok(());
+        };
+        let body = LabourBody::from_human(human);
+        let awake_met = self
+            .labour
+            .met(AWAKE_AT_HOME_ACTIVITY)
+            .map_err(IslandLifeError::Labour)?;
+        let cooking_met = self
+            .wood_burner
+            .as_ref()
+            .map_or(awake_met, |b| b.spec.cooking_met)
+            .max(awake_met);
+        let share = (worked_s / dt_s.max(f64::MIN_POSITIVE)).min(1.0);
+        let met = awake_met + (cooking_met - awake_met) * share;
+        let extra = self
+            .labour
+            .energy_kcal(&body, met - awake_met, dt_s)
+            .map_err(IslandLifeError::Labour)?;
+        *self.labour_kcal.entry(id.to_string()).or_insert(0.0) += extra;
+        if let Some(h) = self.humans.registry.get_human_mut(id) {
+            h.labour_met = Some(met);
+        }
+        Ok(())
+    }
+
+    /// What `id`, sitting down at home, can eat now (kg): what is cooked, or
     /// everything in the pantry as it is when there is no wood to cook on.
     /// While there is none, they spend `dt_s` cooking for everyone at home
     /// (D59), unless somebody else is at the stove.
-    fn cook_or_serve(&mut self, dt_s: f64) -> Result<f64, IslandLifeError> {
+    fn cook_or_serve(&mut self, id: &str, dt_s: f64) -> Result<f64, IslandLifeError> {
         let pantry_kg = self.pantry_kg();
         let Some(burner) = self.wood_burner.as_ref() else {
             return Ok(pantry_kg);
@@ -4830,11 +4863,16 @@ impl IslandLife {
                 }
             }
         };
-        let part = if dish.left_s > dt_s {
-            dt_s / dish.left_s
+        // The figures are for people who have cooked for years (R11).
+        let slowness = self
+            .skills
+            .time_factor(&self.learning, id, Task::Cooking, now as f64);
+        let part = if dish.left_s * slowness > dt_s {
+            dt_s / (dish.left_s * slowness)
         } else {
             1.0
         };
+        let worked_s = dish.left_s * part;
         let wood_kg = dish.wood_left_kg * part;
         if self.wood_to_burn_kg() < wood_kg {
             // Out of split wood: they eat it as it is.
@@ -4846,9 +4884,14 @@ impl IslandLife {
         self.audited(|life, ledger| {
             life.burn_split_wood(wood_kg, ledger);
         })?;
-        dish.left_s -= dish.left_s * part;
+        self.stands_cooking(id, worked_s * slowness, dt_s)?;
+        dish.left_s -= worked_s;
         dish.wood_left_kg -= wood_kg;
         dish.tended_at_s = now;
+        if part >= 1.0 {
+            self.skills
+                .practise(&self.learning, id, Task::Cooking, 1.0, now as f64);
+        }
         if let Some(burner) = self.wood_burner.as_mut() {
             burner.wood_burned_kg += wood_kg;
             if part >= 1.0 {
@@ -8984,21 +9027,26 @@ mod tests {
             owed_kg += third / composition(Material::PlantFood).carbon_per_kg;
         }
         let wood = life.split_wood_kg;
+        life.labour_kcal.clear();
+        practise_everyone(&mut life, Task::Cooking);
         let mut minutes = 0;
         let ready = loop {
             life.sim_time_s += 60;
-            let ready = life.cook_or_serve(60.0).unwrap();
+            let ready = life.cook_or_serve("Gem-K", 60.0).unwrap();
             // A second pair of hands makes it no quicker.
             if ready > 0.0 {
                 break ready;
             }
-            assert_eq!(life.cook_or_serve(60.0).unwrap() > 0.0, {
+            assert_eq!(life.cook_or_serve("Gem-D", 60.0).unwrap() > 0.0, {
                 let kitchen = &life.wood_burner.as_ref().unwrap().kitchen;
                 kitchen.on_the_stove.is_none()
             });
             minutes += 1;
             assert!(minutes < 120, "dinner never comes");
         };
+        // The cook was on their feet and the other was not.
+        assert!(life.labour_kcal["Gem-K"] > 0.0);
+        assert!(!life.labour_kcal.contains_key("Gem-D"));
         // Two thirds of a person's day: 26 minutes, and a little over for
         // what they burn meanwhile.
         assert!((26..32).contains(&minutes), "{minutes} minutes");
@@ -9018,10 +9066,32 @@ mod tests {
             .unwrap();
         assert!(life.wood_burner.as_ref().unwrap().kitchen.cooked_kg < ready);
 
+        // Somebody who has never cooked takes nearly twice as long over the
+        // same dinner, and is a little quicker at the next.
+        let takes = |life: &mut IslandLife| {
+            for id in ["Gem-D", "Gem-K"] {
+                let third = life.quiet_day_kgc(id).unwrap() / 3.0;
+                life.respired_since_meal.insert(id.into(), third);
+            }
+            life.wood_burner.as_mut().unwrap().kitchen.cooked_kg = 0.0;
+            let mut minutes = 0;
+            loop {
+                life.sim_time_s += 60;
+                minutes += 1;
+                if life.cook_or_serve("Gem-K", 60.0).unwrap() > 0.0 {
+                    break minutes - 1;
+                }
+            }
+        };
+        life.skills.0.clear();
+        let (first, second) = (takes(&mut life), takes(&mut life));
+        assert!(f64::from(first) > 1.6 * f64::from(minutes), "{first}");
+        assert!(second < first && second > minutes, "{second} {first}");
+
         life.wood_burner.as_mut().unwrap().kitchen.cooked_kg = 0.0;
         life.split_wood_kg = 0.0;
         assert_eq!(
-            life.cook_or_serve(60.0).unwrap(),
+            life.cook_or_serve("Gem-D", 60.0).unwrap(),
             life.pantry_kg(),
             "eaten as it is"
         );

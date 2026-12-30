@@ -22,7 +22,7 @@
 //!   practice takes them the rest of the way.
 //!
 //! The numbers for practice come from one manual task, crosscut felling; applying them
-//! to splitting, panning, foraging and building is a stand-in (DEVIATIONS D64). Skill only sets
+//! to splitting, panning, foraging, building and cooking is a stand-in (DEVIATIONS D64). Skill only sets
 //! how long a task takes: what a person does is their own choice.
 
 use std::collections::BTreeMap;
@@ -50,6 +50,8 @@ pub enum Task {
     Building,
     /// Breaking out stone (one unit per eight-hour day's rubble).
     Quarrying,
+    /// Cooking (one unit per meal, for however many).
+    Cooking,
 }
 
 /// One person's experience at one task.

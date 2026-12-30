@@ -44,6 +44,9 @@ pub struct WoodBurnerSpec {
     /// Time it takes somebody to prepare it (s).
     #[serde(default)]
     pub cooking_s_per_person_day: f64,
+    /// Effort of doing so (MET).
+    #[serde(default)]
+    pub cooking_met: f64,
     /// Gross wood energy a year for the wetback (kWh).
     pub wetback_kwh_per_year: f64,
     /// Net calorific value of air-dry wood (kWh/kg).
@@ -97,6 +100,10 @@ impl WoodBurnerSpec {
         Ok(Self {
             cooking_kwh_per_person_day: use_kwh("range")? / DAYS_PER_YEAR / occupants,
             cooking_s_per_person_day: preparation_h * 3_600.0,
+            cooking_met: library
+                .item(d, "cooking_met")
+                .and_then(|i| i.point())
+                .ok_or("cooking_met")?,
             wetback_kwh_per_year: use_kwh("wetback")?,
             wood_kwh_per_kg,
             loss_w_m2_k: heating("heat_loss_w_per_m2_k")?,

@@ -14,6 +14,11 @@
       "key": "atus2023",
       "citation": "U.S. Bureau of Labor Statistics (2024). American Time Use Survey: 2023 results, Table 1. News release USDL-24-1208, 27 June 2024. https://www.bls.gov/news.release/archives/atus_06272024.htm",
       "licence": "US government work; facts cited with attribution"
+    },
+    {
+      "key": "compendium2024",
+      "citation": "Herrmann, S. D. et al. (2024). 2024 Adult Compendium of Physical Activities. Journal of Sport and Health Science 13(1), 6-12. Home activities, code 05050. https://pacompendium.com/home-activities/",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -56,6 +61,16 @@
             }
           ]
         }
+      }
+    },
+    {
+      "key": "cooking_met",
+      "description": "Effort of cooking or preparing food, standing or sitting, light effort",
+      "unit": "MET",
+      "source": "compendium2024",
+      "confidence": "high",
+      "value": {
+        "point": 2.0
       }
     }
   ]
