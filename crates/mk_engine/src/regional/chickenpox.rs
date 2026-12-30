@@ -251,7 +251,7 @@ impl IslandLife {
             .collect();
         self.illness.chickenpox.known_of += new.len();
         for (id, age) in &new {
-            if self.chance(&id, HAD_IT_EPOCH, 0) >= model.had_it_by(*age) {
+            if self.chance(id, HAD_IT_EPOCH, 0) >= model.had_it_by(*age) {
                 self.illness.chickenpox.never_had.insert(id.clone());
             }
         }
