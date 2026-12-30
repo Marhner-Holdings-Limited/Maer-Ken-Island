@@ -549,3 +549,80 @@ fn a_close_friend_takes_in_whoever_is_put_out() {
     life.advance(DAY).unwrap();
     assert!(guests(&life).is_empty(), "home again");
 }
+
+/// Two at a job get it done in half the time, each doing their own share of
+/// the work, and both learn from it.
+#[test]
+fn two_people_build_faster_than_one() {
+    use mk_engine::regional::actions::{NativeTimedActionCommand, TimedActionRequest};
+    let start = |life: &mut IslandLife, id: &str, request: TimedActionRequest| {
+        life.submit_native_timed_action(NativeTimedActionCommand {
+            inhabitant_id: id.to_string(),
+            request,
+        })
+    };
+    let felled_in = |with_help: bool| {
+        let mut life = island();
+        let (_, tenant) = first_home(&life);
+        let friend = life
+            .townsfolk
+            .iter()
+            .find(|id| {
+                let human = life.humans.registry.get_human(id).unwrap();
+                **id != tenant && human.development.age_years >= 18.0
+            })
+            .unwrap()
+            .clone();
+        // Out where trees grow, rested and fed.
+        let biomass = &life.ecology.biomass_kgc_m2;
+        let cell = (0..500)
+            .flat_map(|r| (0..500).map(move |c| (r, c)))
+            .find(|(r, c)| biomass.get_safe(*r, *c).is_some_and(|kgc| *kgc > 5.0))
+            .expect("a wood");
+        let keep = |life: &mut IslandLife| {
+            for id in [&tenant, &friend] {
+                let human = life.humans.registry.get_human_mut(id).unwrap();
+                human.position.row = cell.0 as i32;
+                human.position.col = cell.1 as i32;
+                human.needs.hunger = 0.0;
+                human.needs.thirst = 0.0;
+                human.needs.fatigue = 0.0;
+                human.circadian.asleep = false;
+            }
+        };
+        keep(&mut life);
+        let help = TimedActionRequest::LendAHand { to: tenant.clone() };
+        assert!(
+            start(&mut life, &friend, help.clone()).is_err(),
+            "nothing to help with yet"
+        );
+        let job = TimedActionRequest::HarvestForest { kg_wanted: 160.0 };
+        let alone_s = start(&mut life, &tenant, job).unwrap().duration_s;
+        if with_help {
+            let started = start(&mut life, &friend, help).unwrap();
+            assert!((started.duration_s - alone_s / 2.0).abs() < 60.0);
+            let restored = IslandLife::restore(canon(), life.snapshot()).unwrap();
+            assert_eq!(restored.state_digest(), life.state_digest());
+        }
+        let mut took_s = 0;
+        while life.actions.has_active(&tenant) {
+            assert!(took_s < DAY);
+            life.advance(60).unwrap();
+            keep(&mut life);
+            took_s += 60;
+        }
+        life.advance(60).unwrap();
+        assert!(!life.actions.has_active(&friend), "their job is over too");
+        let wood =
+            life.available_material_for(&tenant, mk_engine::regional::materials::Material::Wood);
+        (took_s, wood)
+    };
+    let (alone_s, alone_kg) = felled_in(false);
+    let (together_s, together_kg) = felled_in(true);
+    assert!((alone_kg - together_kg).abs() < 1e-6, "the same wood");
+    let ratio = together_s as f64 / alone_s as f64;
+    assert!(
+        (0.45..0.65).contains(&ratio),
+        "{together_s} s for {alone_s} s"
+    );
+}

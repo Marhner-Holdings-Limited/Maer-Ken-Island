@@ -193,7 +193,8 @@ impl IslandLife {
     }
 
     /// Whoever has no roof and has just chosen shelter or building takes up
-    /// the next job towards a hut. One of a household does it.
+    /// the next job towards a hut. One of a household does it, and the
+    /// others who want one lend them a hand (R7).
     pub(super) fn take_up_a_roof(&mut self) {
         // Without the town's homes nobody has been put out of one.
         if self.housing.is_none() {
@@ -203,18 +204,18 @@ impl IslandLife {
         if homeless.is_empty() {
             return;
         }
-        let mut building: BTreeSet<String> = self
+        let mut building: BTreeMap<String, String> = self
             .actions
             .active
             .iter()
-            .filter(|(_, a)| {
-                matches!(
-                    a.kind,
-                    ActiveTimedActionKind::HarvestForest { .. }
-                        | ActiveTimedActionKind::ConstructStructure { .. }
-                )
-            })
-            .map(|(id, _)| self.lives_with(id))
+            .filter(|(_, a)| a.kind.shared_task().is_some())
+            .map(|(id, _)| (self.lives_with(id), id.clone()))
+            .collect();
+        let hut_kg = min_structure_wood_kg(RecipeId::WoodenShelter);
+        let has_the_wood: BTreeMap<String, String> = homeless
+            .iter()
+            .filter(|id| self.available_material_for(id, Material::Wood) >= hut_kg)
+            .map(|id| (self.lives_with(id), id.clone()))
             .collect();
         for id in homeless {
             let household = self.lives_with(&id);
@@ -227,21 +228,56 @@ impl IslandLife {
                             ActionKind::SeekShelter | ActionKind::Build
                         )
                 });
-            if !willing || building.contains(&household) {
+            if !willing {
                 continue;
             }
-            let Some(request) = self.next_towards_a_hut(&id) else {
+            // Whoever has cut the wood is the one to build with it.
+            let leader = building
+                .get(&household)
+                .or_else(|| has_the_wood.get(&household))
+                .filter(|leader| **leader != id);
+            let request = match leader {
+                Some(leader) => self.go_and_help(&id, leader),
+                None => self.next_towards_a_hut(&id),
+            };
+            let Some(request) = request else {
                 continue;
             };
-            let started = self.submit_native_timed_action(NativeTimedActionCommand {
-                inhabitant_id: id,
+            // Refused, they try again when they next want to.
+            let _ = self.submit_native_timed_action(NativeTimedActionCommand {
+                inhabitant_id: id.clone(),
                 request,
             });
-            // Refused, they try again when they next want to.
-            if started.is_ok() {
-                building.insert(household);
+            let job = self.actions.active.get(&id);
+            if job.is_some_and(|a| a.kind.shared_task().is_some()) {
+                building.insert(household, id);
             }
         }
+    }
+
+    /// What `id` does to help `leader`: lend them a hand if they are at it
+    /// here, or walk to where they are.
+    fn go_and_help(&self, id: &str, leader: &str) -> Option<TimedActionRequest> {
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
+        let here = self.standing_cell(id, rows, cols);
+        let there = self.standing_cell(leader, rows, cols);
+        if self.is_dark_at(here) {
+            return None;
+        }
+        if here == there {
+            let to = leader.to_string();
+            return self
+                .job_to_share(id, leader)
+                .map(|_| TimedActionRequest::LendAHand { to });
+        }
+        let (row, col) = self.way_to(here, |cell| cell == there)?;
+        Some(TimedActionRequest::TravelLand {
+            dest_row: row,
+            dest_col: col,
+        })
     }
 
     /// What `id` has to do next to get a hut up: walk to ground that will
@@ -275,7 +311,7 @@ impl IslandLife {
                 }
             });
         }
-        let (row, col) = self.way_to_ground(id, here)?;
+        let (row, col) = self.way_to(here, |cell| self.may_build_on(id, cell))?;
         Some(TimedActionRequest::TravelLand {
             dest_row: row,
             dest_col: col,
@@ -283,8 +319,8 @@ impl IslandLife {
     }
 
     /// The first cell to walk to from `here` on the shortest way over land
-    /// to ground `id` may build on.
-    fn way_to_ground(&self, id: &str, here: Cell) -> Option<Cell> {
+    /// to one that will do.
+    fn way_to(&self, here: Cell, will_do: impl Fn(Cell) -> bool) -> Option<Cell> {
         let land = &self.physical.geophysics.land_mask;
         let mut first_step: BTreeMap<Cell, Cell> = BTreeMap::from([(here, here)]);
         let mut edge = vec![here];
@@ -301,7 +337,7 @@ impl IslandLife {
                             continue;
                         }
                         let first = if at == here { to } else { first_step[&at] };
-                        if self.may_build_on(id, to) {
+                        if will_do(to) {
                             return Some(first);
                         }
                         first_step.insert(to, first);

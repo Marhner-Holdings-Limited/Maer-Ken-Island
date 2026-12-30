@@ -113,6 +113,7 @@ fn translate(
                     "quarry_stone" => "QuarryStone",
                     "process_charcoal" => "ProcessCharcoal",
                     "construct_structure" => "ConstructStructure",
+                    "lend_a_hand" => "LendAHand",
                     "consume_food" => "ConsumeFood",
                     "consume_water" => "ConsumeWater",
                     "work_enterprise_shift" => "WorkEnterpriseShift",
