@@ -12,7 +12,11 @@
 //! 109,836 noises found ([`Slumber::stirred_by`]). Every figure is in
 //! `fixtures/reference/humans/sleep.json`.
 
+use mk_core::human::BiologicalSex;
 use serde::{Deserialize, Serialize};
+
+/// Boys shout as children did in the study until about this age. A choice.
+const SHOUTS_AS_A_CHILD_UNTIL: f64 = 13.0;
 
 /// Mean length of a visit to light sleep (min).
 const LIGHT_MIN: f64 = 0.9;
@@ -254,6 +258,17 @@ impl Slumber {
     }
 }
 
+/// Level (dB(A)) of a shout this far (m) from whoever shouts: Pearsons,
+/// Bennett & Fidell (1977), `fixtures/reference/humans/voice.json`.
+pub fn shout_db(away_m: f64, sex: BiologicalSex, age_years: f64) -> f64 {
+    let at_1_m = if age_years >= SHOUTS_AS_A_CHILD_UNTIL && sex == BiologicalSex::Male {
+        89.0
+    } else {
+        82.0
+    };
+    at_1_m - 20.0 * away_m.max(1.0).log10()
+}
+
 /// Level (dB(A)) of a baby's cry this far from its mouth (m).
 pub fn cry_db(away_m: f64) -> f64 {
     const LEVEL_DB: f64 = 90.0;
@@ -346,6 +361,18 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(point("stage_1_visit_min"), LIGHT_MIN);
+        let voice = |who: &str| {
+            library
+                .item(ReferenceDomain::Humans, "voice_level_at_1_m")
+                .and_then(|i| i.table())
+                .and_then(|t| t.get("shout", who))
+                .unwrap()
+        };
+        use mk_core::human::BiologicalSex::{Female, Male};
+        assert_eq!(shout_db(1.0, Male, 30.0), voice("men"));
+        assert_eq!(shout_db(1.0, Female, 30.0), voice("women"));
+        assert_eq!(shout_db(1.0, Male, 8.0), voice("children"));
+        assert!((shout_db(1.0, Male, 30.0) - shout_db(2.0, Male, 30.0) - 6.02).abs() < 0.01);
         assert!((cry_db(0.3) - point("infant_cry_db_at_30_cm")).abs() < 1e-9);
         assert!((cry_db(0.6) - cry_db(0.3) + 6.02).abs() < 0.01);
     }

@@ -346,6 +346,10 @@ pub struct HumanSystem {
     /// step, so it is not state and is never saved.
     #[serde(skip)]
     talking: Vec<(String, String)>,
+    /// Who was attacked and lived in the step just taken, until whoever owns
+    /// this system takes it. Not state, and never saved.
+    #[serde(skip)]
+    attacked: Vec<String>,
     /// Whether every step rewrites every human's full-state files.
     ///
     /// Upstream does, and `true` keeps that behaviour for the planetary
@@ -510,6 +514,7 @@ impl HumanSystem {
             registry: HumanRegistry::new(),
             conversation_log: VecDeque::new(),
             talking: Vec::new(),
+            attacked: Vec::new(),
             auto_sync: true,
         }
     }
@@ -527,6 +532,7 @@ impl HumanSystem {
             registry: HumanRegistry::with_storage(storage)?,
             conversation_log: VecDeque::new(),
             talking: Vec::new(),
+            attacked: Vec::new(),
             auto_sync: true,
         };
         let seed_errors = system.registry.seed_founders().err().unwrap_or_default();
@@ -989,6 +995,17 @@ impl HumanSystem {
         }
     }
 
+    /// Who was attacked and lived in the step just taken, once.
+    pub fn take_attacked(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.attacked)
+    }
+
+    /// As if somebody had just attacked `id`.
+    #[cfg(test)]
+    pub(crate) fn attack_for_test(&mut self, id: &str) {
+        self.attacked.push(id.to_string());
+    }
+
     /// Who talked to whom in the step just taken, once.
     pub fn take_talking(&mut self) -> Vec<(String, String)> {
         std::mem::take(&mut self.talking)
@@ -1397,6 +1414,7 @@ impl HumanSystem {
 
         let mut killers: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
+        self.attacked.clear();
         for (source_index, source_position, severity) in harm_requests {
             let humans = self.registry.get_all_humans();
             let draw = rng_registry.gen_f64_01(mk_core::rng::RngKey::new(
@@ -1421,6 +1439,9 @@ impl HumanSystem {
                     );
                     crate::io::global_events::log_human_died(tick, &agent_id, age, Some("assault"));
                     newly_dead.push((agent_id, age, "assault".to_string()));
+                } else {
+                    let victim = self.registry.get_all_humans()[target_index].agent_id();
+                    self.attacked.push(victim.to_string());
                 }
             }
         }

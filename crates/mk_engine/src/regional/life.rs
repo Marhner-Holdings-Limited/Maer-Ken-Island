@@ -6796,6 +6796,7 @@ impl IslandLife {
             self.sleep_seconds = spent;
             self.human_store = store;
             self.sweat_and_shiver(human_s as f64)?;
+            self.the_attacked_shout();
             for id in forget {
                 // The dead respire nothing and are owed no meal. Dropping
                 // these moves no carbon: the ledger sent their body's carbon
