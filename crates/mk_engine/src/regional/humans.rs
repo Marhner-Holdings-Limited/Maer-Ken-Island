@@ -116,6 +116,8 @@ pub struct RegionalHumanContext<'a> {
     /// The fires burning in the wild.
     pub wildfires: &'a super::wildfire::Wildfires,
     pub canon: &'a mk_core::canon::CanonLocked,
+    /// What walking costs (MET) those with a small child in their arms.
+    pub laden: &'a BTreeMap<String, f64>,
 }
 
 /// The rooms that are heated now.
@@ -596,6 +598,7 @@ fn observe_under(
     if ctx.wildfires.burns_at((r, c)) {
         observation.hazard_index = 1.0;
     }
+    observation.laden_walking_met = ctx.laden.get(agent_id).copied();
     observation.wage_need = job.map_or(0.0, |j| j.wage_need);
     observation.way_to_work = job
         .map(|j| j.workplace)

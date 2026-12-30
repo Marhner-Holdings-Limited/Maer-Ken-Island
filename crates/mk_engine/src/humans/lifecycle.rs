@@ -50,7 +50,7 @@ const MALE_DECLINE_HALF_LIFE_YEARS: f64 = 20.0;
 /// standard-normal quantile of a uniform keyed by their genome and by what
 /// is being drawn, so the same genome always matures on the same schedule
 /// and different traits are drawn independently.
-fn genome_normal_quantile(genetics: &GeneticsSnapshot, trait_name: &str) -> f64 {
+pub(super) fn genome_normal_quantile(genetics: &GeneticsSnapshot, trait_name: &str) -> f64 {
     standard_normal_quantile(genome_uniform(genetics, trait_name))
 }
 
@@ -353,6 +353,8 @@ pub fn step_lifecycle(
     let activity_met = human
         .labour_met
         .or_else(|| activity_met_for(human.economy_action.kind, observation));
+    let on_foot = activity_met == Some(WALKING_MET);
+    let activity_met = laden(activity_met, observation.laden_walking_met);
     let met = activity_met.unwrap_or(if human.circadian.asleep {
         SLEEPING_MET
     } else {
@@ -387,7 +389,7 @@ pub fn step_lifecycle(
             air,
             met + shivering_met,
             // Nobody sees how fast somebody walks at other work.
-            (activity_met == Some(WALKING_MET)).then_some(WALKING_M_S),
+            on_foot.then_some(WALKING_M_S),
             warmth.worn_clo,
             size,
             dt_years.max(0.0) / super::rates::HOUR_YEARS * 3_600.0,
@@ -793,6 +795,15 @@ fn air_on(human: &HumanBeing, air: super::warmth::Air) -> super::warmth::Air {
     }
 }
 
+/// What an activity costs (MET) somebody whom walking costs `walking_met`
+/// with what is in their arms: walking more, anything else the same.
+fn laden(activity_met: Option<f64>, walking_met: Option<f64>) -> Option<f64> {
+    match (activity_met, walking_met) {
+        (Some(met), Some(with_load)) if met == WALKING_MET => Some(with_load.max(met)),
+        _ => activity_met,
+    }
+}
+
 /// The metabolic equivalent of `action` where the packs give one, given what
 /// this human can see (`observation`), or `None` for the resting baseline.
 fn activity_met_for(action: ActionKind, observation: &super::AgentWorldObservation) -> Option<f64> {
@@ -1040,6 +1051,8 @@ pub fn conceive_embryo(
             child.attractor_control.settle(&child.profile);
 
             inherit_height(&mut child, mother, father);
+            inherit_build(&mut child, mother, father);
+            inherit_skin(&mut child, mother, father, || mutation_rng.gen_f64_01());
 
             // Write real lineage history into the child's own canonical
             // schema (previously always empty regardless of how many
@@ -1121,7 +1134,7 @@ fn inherit_parent_traits(
 
 /// Give a newly conceived child an adult height that follows its parents'
 /// ([`super::growth::inherited_height_cm`]), and the weight that keeps its
-/// own build. Its body is the adult's until it is born.
+/// build. Its body is the adult's until it is born.
 fn inherit_height(child: &mut HumanBeing, mother: &HumanBeing, father: &HumanBeing) {
     let grown_cm = |parent: &HumanBeing| {
         let age = parent.development.age_years;
@@ -1137,6 +1150,55 @@ fn inherit_height(child: &mut HumanBeing, mother: &HumanBeing, father: &HumanBei
         schema.body.appearance.height = child.body.height_cm as f32;
         schema.body.appearance.weight = child.body.weight_kg as f32;
     }
+}
+
+/// Give a newly conceived child a build that follows its parents'
+/// ([`super::growth::inherited_bmi`]): the one each grew to, which neither
+/// hunger nor work on the island changes.
+fn inherit_build(child: &mut HumanBeing, mother: &HumanBeing, father: &HumanBeing) {
+    let bmi = |kg: f64, cm: f64| kg / (cm / 100.0).powi(2);
+    let grown = |parent: &HumanBeing| {
+        let (sex, age) = (*parent.biological_sex(), parent.development.age_years);
+        bmi(
+            parent.body.weight_kg / super::growth::weight_fraction(sex, age),
+            parent.body.height_cm / super::growth::height_fraction(sex, age),
+        )
+    };
+    let drawn = bmi(child.body.weight_kg, child.body.height_cm);
+    let own = super::growth::inherited_bmi(grown(mother), grown(father), drawn);
+    child.body.weight_kg *= own / drawn;
+    child.body.build = mk_core::human::individual::build_of_bmi(own).to_string();
+    if let Some(schema) = child.profile.canonical_schema.as_mut() {
+        schema.body.appearance.weight = child.body.weight_kg as f32;
+        schema.body.appearance.build = child.body.build.clone();
+    }
+}
+
+/// The tones skin is described by, light to dark.
+const SKIN_TONES: [&str; 5] = ["fair", "light", "medium", "olive", "dark"];
+
+/// Give a newly conceived child skin between its parents', as a trait of
+/// many genes adding up is passed on (Frisancho et al. 1981,
+/// doi:10.1002/ajpa.1330550207; D66). Halfway between two tones is either;
+/// a tone not on the scale is passed on as it is.
+fn inherit_skin(
+    child: &mut HumanBeing,
+    mother: &HumanBeing,
+    father: &HumanBeing,
+    mut uniform: impl FnMut() -> f64,
+) {
+    let (m, f) = (&mother.body.skin_tone, &father.body.skin_tone);
+    if m == f {
+        child.body.skin_tone = m.clone();
+        return;
+    }
+    let first = uniform() < 0.5;
+    let on_scale = |tone: &str| SKIN_TONES.iter().position(|t| *t == tone);
+    child.body.skin_tone = match (on_scale(m), on_scale(f)) {
+        (Some(m), Some(f)) => SKIN_TONES[(m + f + usize::from(first)) / 2].to_string(),
+        _ if first => m.clone(),
+        _ => f.clone(),
+    };
 }
 
 /// Compute and store the newborn's birth chart, birth timestamp and
@@ -1747,6 +1809,14 @@ mod tests {
     }
 
     #[test]
+    fn a_load_makes_walking_harder_and_nothing_else() {
+        assert_eq!(laden(Some(WALKING_MET), Some(3.9)), Some(3.9));
+        assert_eq!(laden(Some(WALKING_MET), None), Some(WALKING_MET));
+        assert_eq!(laden(Some(CARPENTRY_MET), Some(3.9)), Some(CARPENTRY_MET));
+        assert_eq!(laden(None, Some(3.9)), None);
+    }
+
+    #[test]
     fn only_a_human_who_chooses_to_eat_or_drink_does_so_on_a_short_step() {
         use super::super::needs::Meals;
         use super::super::ActionKind::*;
@@ -2223,6 +2293,48 @@ mod tests {
             child.body.weight_kg > 2.0 * 3.3,
             "a one-year-old is not a newborn"
         );
+    }
+
+    #[test]
+    fn children_take_after_their_parents_in_build_and_skin() {
+        let registry_rng = rng();
+        let family = |bmi: f64, skins: [&str; 2]| {
+            let mut mother = adult("bd_mother", BiologicalSex::Female);
+            let mut father = adult("bd_father", BiologicalSex::Male);
+            for (parent, skin) in [&mut mother, &mut father].into_iter().zip(skins) {
+                parent.body.weight_kg = bmi * (parent.body.height_cm / 100.0).powi(2);
+                parent.body.skin_tone = skin.to_string();
+            }
+            (0..60)
+                .map(|tick| born(&mother, &father, &registry_rng, tick))
+                .collect::<Vec<_>>()
+        };
+        let mean_bmi = |children: &[HumanBeing]| {
+            children
+                .iter()
+                .map(|c| {
+                    let a = &c.profile.canonical_schema.as_ref().unwrap().body.appearance;
+                    let bmi = f64::from(a.weight) / (f64::from(a.height) / 100.0).powi(2);
+                    assert_eq!(a.build, c.body.build);
+                    assert_eq!(a.build, mk_core::human::individual::build_of_bmi(bmi));
+                    bmi
+                })
+                .sum::<f64>()
+                / children.len() as f64
+        };
+        let (thin, heavy) = (family(19.0, ["fair", "dark"]), family(33.0, ["olive"; 2]));
+        // Fourteen between the parents, times 0.75.
+        let apart = mean_bmi(&heavy) - mean_bmi(&thin);
+        assert!((9.0..12.0).contains(&apart), "{apart}");
+        assert!(thin.iter().all(|c| c.body.skin_tone == "medium"));
+        assert!(heavy.iter().all(|c| c.body.skin_tone == "olive"));
+        let either = family(24.0, ["light", "medium"]);
+        for tone in ["light", "medium"] {
+            assert!(either.iter().any(|c| c.body.skin_tone == tone), "{tone}");
+        }
+        assert!(either
+            .iter()
+            .all(|c| ["light", "medium"].contains(&c.body.skin_tone.as_str())));
     }
 
     #[test]

@@ -35,6 +35,7 @@ pub mod learning;
 pub mod lifecycle;
 pub mod memory;
 pub mod mesoscale_brain;
+pub mod milestones;
 pub mod needs;
 pub mod neurochemistry;
 pub mod observation;
@@ -1179,6 +1180,12 @@ impl HumanSystem {
             // A child does not do an adult's work or the mature actions.
             if let Some(kind) =
                 autonomy::age_substitute(human.economy_action.kind, human.development.age_years)
+            {
+                human.economy_action.kind = kind;
+                human.autonomous_mind.last_action.kind = kind;
+            }
+            // Nor does a baby do what it has not yet learnt to.
+            if let Some(kind) = milestones::Moving::of(human).substitute(human.economy_action.kind)
             {
                 human.economy_action.kind = kind;
                 human.autonomous_mind.last_action.kind = kind;

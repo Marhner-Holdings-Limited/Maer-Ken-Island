@@ -418,6 +418,10 @@ pub struct AgentWorldObservation {
     /// back on `ambient_temperature_c` and the shelter about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub air: Option<crate::humans::warmth::Air>,
+    /// What walking costs them (MET) with what they have in their arms, where
+    /// that is more than walking with nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laden_walking_met: Option<f64>,
 }
 
 fn full_daylight() -> f64 {
@@ -448,6 +452,7 @@ impl Default for AgentWorldObservation {
             at_a_meal: false,
             friend_hunger: 0.0,
             air: None,
+            laden_walking_met: None,
         }
     }
 }

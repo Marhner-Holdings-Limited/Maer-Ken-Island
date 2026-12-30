@@ -104,10 +104,31 @@ pub fn inherited_height_cm(male: bool, mother_cm: f64, father_cm: f64, drawn_cm:
         HEIGHT_HERITABILITY_WOMEN
     };
     let parents = (from_mean(false, mother_cm) + from_mean(true, father_cm)) / 2.0;
-    let own = (1.0 - heritability.powi(2) / 2.0).sqrt() * from_mean(male, drawn_cm);
     let (mean, sd) = mk_core::human::individual::adult_height_cm(male);
     // Within the heights people are sampled at.
-    (mean + sd * (heritability * parents + own)).clamp(135.0, 215.0)
+    (mean + sd * inherited(heritability, parents, from_mean(male, drawn_cm))).clamp(135.0, 215.0)
+}
+
+/// How far a child is from the mean, given how far their parents are between
+/// them and how far the child was drawn, all in standard deviations.
+fn inherited(heritability: f64, parents: f64, drawn: f64) -> f64 {
+    heritability * parents + (1.0 - heritability.powi(2) / 2.0).sqrt() * drawn
+}
+
+/// Share of the differences in body-mass index that is genetic, men and
+/// women alike: 87,782 pairs of twins, at 19 years (Silventoinen et al. 2016,
+/// doi:10.3945/ajcn.116.130252; `fixtures/reference/humans/looks.json`).
+const BMI_HERITABILITY: f64 = 0.75;
+
+/// The adult body-mass index of a child of two parents who grew to
+/// `mother` and `father`, given the one they were `drawn`. Inherited as
+/// height is ([`inherited_height_cm`]).
+pub fn inherited_bmi(mother: f64, father: f64, drawn: f64) -> f64 {
+    let (mean, sd) = mk_core::human::individual::ADULT_BMI;
+    let from_mean = |bmi: f64| (bmi - mean) / sd;
+    let parents = (from_mean(mother) + from_mean(father)) / 2.0;
+    // Within the range people are sampled at.
+    (mean + sd * inherited(BMI_HERITABILITY, parents, from_mean(drawn))).clamp(16.0, 40.0)
 }
 
 /// Height at `age_years` as a fraction of adult height (1 from 18 years).
@@ -168,6 +189,25 @@ mod tests {
         assert!((daughter - (159.0 + 2.0 * 0.655 * 6.8)).abs() < 1e-9);
         // Brothers and sisters still differ.
         assert!(inherited_height_cm(true, 172.6, 185.8, 180.0) > tall);
+    }
+
+    #[test]
+    fn heavy_parents_have_heavier_children_nearer_the_mean() {
+        assert!((inherited_bmi(24.0, 24.0, 24.0) - 24.0).abs() < 1e-9);
+        let heavy = inherited_bmi(31.0, 31.0, 24.0);
+        assert!((heavy - (24.0 + 0.75 * 7.0)).abs() < 1e-9, "{heavy}");
+        assert!(inherited_bmi(31.0, 31.0, 28.0) > heavy);
+        let library =
+            crate::validation::ReferenceLibrary::load(&crate::validation::default_reference_dir())
+                .unwrap();
+        let cited = library
+            .item(
+                crate::validation::ReferenceDomain::Humans,
+                "bmi_heritability",
+            )
+            .and_then(|i| i.point())
+            .unwrap();
+        assert_eq!(cited, BMI_HERITABILITY);
     }
 
     #[test]

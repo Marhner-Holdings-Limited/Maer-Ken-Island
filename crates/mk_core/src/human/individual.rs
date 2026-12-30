@@ -76,6 +76,19 @@ pub fn adult_height_cm(male: bool) -> (f64, f64) {
     }
 }
 
+/// Mean and spread (standard deviation) of adult body-mass index (kg/m2).
+pub const ADULT_BMI: (f64, f64) = (24.0, 3.5);
+
+/// The word for the build a body-mass index gives.
+pub fn build_of_bmi(bmi: f64) -> &'static str {
+    match bmi {
+        b if b < 18.5 => "slim",
+        b if b < 25.0 => "average",
+        b if b < 30.0 => "stocky",
+        _ => "heavy",
+    }
+}
+
 fn unit(value: f64) -> f32 {
     value.clamp(0.0, 1.0) as f32
 }
@@ -358,18 +371,12 @@ impl HumanSchema {
         let (height_mean_cm, height_sd_cm) =
             adult_height_cm(matches!(sex, BiologicalSexSchema::Male));
         let height_cm = normal(rng, height_mean_cm, height_sd_cm).clamp(135.0, 215.0);
-        let bmi = normal(rng, 24.0, 3.5).clamp(16.0, 40.0);
+        let bmi = normal(rng, ADULT_BMI.0, ADULT_BMI.1).clamp(16.0, 40.0);
         let height_m = height_cm / 100.0;
         let a = &mut schema.body.appearance;
         a.height = height_cm as f32;
         a.weight = (bmi * height_m * height_m) as f32;
-        a.build = match bmi {
-            b if b < 18.5 => "slim",
-            b if b < 25.0 => "average",
-            b if b < 30.0 => "stocky",
-            _ => "heavy",
-        }
-        .to_string();
+        a.build = build_of_bmi(bmi).to_string();
         a.hair_color = weighted_pick(rng, &HAIR_COLORS).to_string();
         a.eye_color = weighted_pick(rng, &EYE_COLORS).to_string();
 

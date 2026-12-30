@@ -334,7 +334,14 @@ const DAY: u64 = 86_400;
 /// carbon 12.9/13.0 kg, Gem-K 10.4/10.4 kg, 73 and 75 minutes a day eating,
 /// 2.51 and 2.24 L a day drunk, asleep at home 54 of 54 and 53 of 53 hours,
 /// 7.4 and 8.2 kg sweated in the week.
-const WEEK_DIGEST: &str = "655f369f9d87db0a46a69172fc325928088e9a4c7bee3b40d9570ddc8105c987";
+///
+/// Re-pinned again on 2026-12-30, from 655f369f..., when children came to
+/// take their looks from their parents (D66) and babies to learn to move and
+/// speak (D50). The rest of the test passed first: 55,051 ledger audits (167
+/// of them of the water), no shortfall of food or water, body carbon 12.9 of
+/// 13.0 and 10.4 of 10.4 kg, eating 73 and 75 minutes a day, asleep at home
+/// 54 of 54 and 53 of 53 hours, and 623 trades.
+const WEEK_DIGEST: &str = "4c7f190979e0cd1a5355e0141286377c0f0637cf4ae127bdab65dc6703fe438a";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

@@ -586,3 +586,8 @@ Human biology, in every world.
 2. `mk_engine::humans` — `HumanBeing::sampled` moves people to what they would be like at their age.
 3. `mk_engine::humans::lifecycle` — temperament is no longer the average of the parents', and `step_lifecycle` moves it on at each birthday.
 4. `mk_engine::humans::attractor_control` — new `settle`, which takes the basins' places from the traits as they are now.
+5. `mk_engine::humans::growth` (2026-12-30) — new `inherited` and `inherited_bmi`: build follows the parents'.
+6. `mk_core::human::individual` — `ADULT_BMI` and `build_of_bmi` are public, so that a child's build is named as an adult's is.
+7. `mk_engine::humans::lifecycle` — newborns take build and skin from their parents instead of a fresh draw.
+8. `mk_engine::humans::milestones` (2026-12-30) — new: the ages at which each child learns to move about and to speak. `HumanSystem::step_on` swaps what a baby cannot do yet, and `dialogue` gives small children the words they have.
+9. `mk_engine::agents::AgentWorldObservation::laden_walking_met` — what walking costs somebody with a child in their arms; `lifecycle` charges it. Only the island sets it.

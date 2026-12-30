@@ -1,5 +1,25 @@
 # Handoff
 
+## Babies are babies, and look like their parents — 2026-12-30
+
+- `humans/milestones.rs`: a baby lies where it is put, sits, stands, crawls and
+  walks at the ages the World Health Organization measured, some early and some
+  late. It cries, babbles, says mama, then words, then two together, then
+  sentences, as American parents reported. Before this a newborn held grown-up
+  conversations. The People page shows how far each has got. D50.
+- A baby who cannot crawl does not wander, and one who cannot walk does not
+  fetch and carry. Whoever is its mother has its weight in her arms, and walking
+  costs her more for it.
+- `regional/looks.rs`: hair and eye colour come from genes carried on the
+  chromosomes, one copy from each parent. Skin and build follow the parents
+  too. People already on the island keep how they look. Figures in
+  `fixtures/reference/humans/looks.json` and `milestones.json`. D66.
+- Not yet: words learnt from being talked to, or a child who is carried by
+  anyone but its mother, or whose weight tells while she works.
+- The week's digest is now
+  `4c7f190979e0cd1a5355e0141286377c0f0637cf4ae127bdab65dc6703fe438a`.
+  Every other check of the week passed first.
+
 ## The sun warms people, and the hot sit in the shade — 2026-12-30
 
 - `humans/sunshine.rs`: light straight from the sun, from the sky and off the
@@ -1017,7 +1037,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`655f369f9d87db0a46a69172fc325928088e9a4c7bee3b40d9570ddc8105c987`) pins one simulated week. Any change to what the founders or their world do
+  (`4c7f190979e0cd1a5355e0141286377c0f0637cf4ae127bdab65dc6703fe438a`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

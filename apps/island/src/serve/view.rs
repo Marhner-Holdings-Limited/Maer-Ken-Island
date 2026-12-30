@@ -748,6 +748,14 @@ pub fn sections(human: &HumanBeing, summary: &HumanSummary, folder: Option<&str>
         "Growing up",
         "How far along this person is, by the development curves.",
         vec![
+            text(
+                "Gets about",
+                mk_engine::humans::milestones::Moving::of(human).in_words(),
+            ),
+            text(
+                "Speaks",
+                mk_engine::humans::milestones::Speaking::of(human).in_words(),
+            ),
             scale("Maturity", development.maturity_index, ""),
             scale(
                 "Cognitive development",

@@ -1,0 +1,544 @@
+{
+  "id": "looks",
+  "domain": "humans",
+  "title": "What children's hair, eyes, skin and build take from their parents",
+  "retrieved": "2026-12-30",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "branicki_2011",
+      "citation": "Branicki, W. et al. (2011). Model-based prediction of human hair color using DNA variants. Human Genetics 129, 443-454. doi:10.1007/s00439-010-0939-8. Tables 1 and 2, and Subjects and hair color phenotyping (385 people of southern Poland, red hair over-sampled).",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "sturm_2008",
+      "citation": "Sturm, R. A. et al. (2008). A single SNP in an evolutionary conserved region within intron 86 of the HERC2 gene determines human blue-brown eye color. American Journal of Human Genetics 82, 424-431. doi:10.1016/j.ajhg.2007.11.005. Table 4.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "walsh_2017",
+      "citation": "Walsh, S. et al. (2017). Global skin colour prediction from DNA. Human Genetics 136, 847-863. doi:10.1007/s00439-017-1808-5. Table 1 (GRCh38 positions).",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "silventoinen_2016",
+      "citation": "Silventoinen, K. et al. (2016). Genetic and environmental effects on body mass index from infancy to the onset of adulthood: an individual-based pooled analysis of 45 twin cohorts (CODATwins). American Journal of Clinical Nutrition 104, 371-379. doi:10.3945/ajcn.116.130252. Abstract.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "frisancho_1981",
+      "citation": "Frisancho, A. R., Wainwright, R. and Way, A. (1981). Heritability and components of phenotypic expression in skin reflectance of Mestizos from the Peruvian lowlands. American Journal of Physical Anthropology 55, 203-208. doi:10.1002/ajpa.1330550207. Abstract.",
+      "licence": "Facts cited with attribution"
+    }
+  ],
+  "items": [
+    {
+      "key": "pigment_loci",
+      "description": "Where each gene of hair and eye colour lies on GRCh38, and the share of copies carrying the allele the hair model counts",
+      "unit": "see columns",
+      "source": "branicki_2011",
+      "confidence": "medium",
+      "note": "Frequencies from Branicki et al., Table 1; positions from Walsh et al. 2017, Table 1. MC1R_R and MC1R_r are the strong and weak red-hair alleles of the one gene MC1R, placed at rs1805008; a copy carries one, the other or neither.",
+      "value": {
+        "table": {
+          "row_label": "allele",
+          "columns": [
+            "chromosome",
+            "bp",
+            "share"
+          ],
+          "rows": [
+            {
+              "label": "MC1R_R",
+              "values": [
+                16.0,
+                89919735.0,
+                0.31
+              ]
+            },
+            {
+              "label": "MC1R_r",
+              "values": [
+                16.0,
+                89919735.0,
+                0.2
+              ]
+            },
+            {
+              "label": "rs12913832",
+              "values": [
+                15.0,
+                28120471.0,
+                0.22
+              ]
+            },
+            {
+              "label": "rs12203592",
+              "values": [
+                6.0,
+                396320.0,
+                0.08
+              ]
+            },
+            {
+              "label": "rs1042602",
+              "values": [
+                11.0,
+                89178527.0,
+                0.28
+              ]
+            },
+            {
+              "label": "rs4959270",
+              "values": [
+                6.0,
+                457747.0,
+                0.46
+              ]
+            },
+            {
+              "label": "rs28777",
+              "values": [
+                5.0,
+                33958853.0,
+                0.02
+              ]
+            },
+            {
+              "label": "rs683",
+              "values": [
+                9.0,
+                12709304.0,
+                0.34
+              ]
+            },
+            {
+              "label": "rs1800407",
+              "values": [
+                15.0,
+                27985171.0,
+                0.07
+              ]
+            },
+            {
+              "label": "rs2402130",
+              "values": [
+                14.0,
+                92334858.0,
+                0.16
+              ]
+            },
+            {
+              "label": "rs12821256",
+              "values": [
+                12.0,
+                88934557.0,
+                0.09
+              ]
+            },
+            {
+              "label": "rs16891982",
+              "values": [
+                5.0,
+                33951587.0,
+                0.02
+              ]
+            },
+            {
+              "label": "rs2378249",
+              "values": [
+                20.0,
+                34630285.0,
+                0.18
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "hair_colour_model",
+      "description": "Multinomial logistic model of hair colour: log odds against black for each copy of the allele",
+      "unit": "log odds",
+      "source": "branicki_2011",
+      "confidence": "high",
+      "note": "Table 2, seven colours; black is the reference.",
+      "value": {
+        "table": {
+          "row_label": "allele",
+          "columns": [
+            "blond",
+            "dark_blond",
+            "brown",
+            "auburn",
+            "blond_red",
+            "red"
+          ],
+          "rows": [
+            {
+              "label": "constant",
+              "values": [
+                0.5,
+                1.29,
+                -1.26,
+                -1.93,
+                -4.31,
+                -6.96
+              ]
+            },
+            {
+              "label": "MC1R_R",
+              "values": [
+                1.7,
+                0.98,
+                0.54,
+                1.84,
+                5.41,
+                6.02
+              ]
+            },
+            {
+              "label": "MC1R_r",
+              "values": [
+                0.74,
+                0.4,
+                0.55,
+                -0.53,
+                1.22,
+                1.69
+              ]
+            },
+            {
+              "label": "rs12913832",
+              "values": [
+                -2.58,
+                -1.55,
+                0.1,
+                -0.89,
+                -4.68,
+                -3.21
+              ]
+            },
+            {
+              "label": "rs12203592",
+              "values": [
+                -1.43,
+                -1.24,
+                -1.14,
+                -1.03,
+                -1.16,
+                -1.19
+              ]
+            },
+            {
+              "label": "rs1042602",
+              "values": [
+                0.53,
+                0.35,
+                0.3,
+                1.07,
+                1.08,
+                1.67
+              ]
+            },
+            {
+              "label": "rs4959270",
+              "values": [
+                0.56,
+                0.81,
+                0.84,
+                1.24,
+                0.92,
+                1.11
+              ]
+            },
+            {
+              "label": "rs28777",
+              "values": [
+                -13.78,
+                -1.31,
+                -11.09,
+                -7.84,
+                2.02,
+                -2.91
+              ]
+            },
+            {
+              "label": "rs683",
+              "values": [
+                -0.21,
+                0.21,
+                0.57,
+                -0.49,
+                -0.09,
+                0.24
+              ]
+            },
+            {
+              "label": "rs1800407",
+              "values": [
+                1.01,
+                0.44,
+                -1.12,
+                -10.32,
+                1.02,
+                1.26
+              ]
+            },
+            {
+              "label": "rs2402130",
+              "values": [
+                -0.22,
+                -0.57,
+                -0.09,
+                -0.61,
+                -0.61,
+                -0.73
+              ]
+            },
+            {
+              "label": "rs12821256",
+              "values": [
+                0.45,
+                0.72,
+                -0.02,
+                0.71,
+                0.3,
+                0.94
+              ]
+            },
+            {
+              "label": "rs16891982",
+              "values": [
+                -0.62,
+                -0.84,
+                -9.09,
+                -9.55,
+                -6.77,
+                -0.97
+              ]
+            },
+            {
+              "label": "rs2378249",
+              "values": [
+                0.17,
+                -0.29,
+                -0.16,
+                -0.54,
+                0.43,
+                1.03
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "hair_colour_counted",
+      "description": "Hair colours counted in the people the model was fitted to",
+      "unit": "fraction",
+      "source": "branicki_2011",
+      "confidence": "high",
+      "value": {
+        "table": {
+          "row_label": "colour",
+          "columns": [
+            "share"
+          ],
+          "rows": [
+            {
+              "label": "blond",
+              "values": [
+                0.164
+              ]
+            },
+            {
+              "label": "dark_blond",
+              "values": [
+                0.377
+              ]
+            },
+            {
+              "label": "brown",
+              "values": [
+                0.094
+              ]
+            },
+            {
+              "label": "auburn",
+              "values": [
+                0.031
+              ]
+            },
+            {
+              "label": "blond_red",
+              "values": [
+                0.112
+              ]
+            },
+            {
+              "label": "red",
+              "values": [
+                0.106
+              ]
+            },
+            {
+              "label": "black",
+              "values": [
+                0.117
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "eye_colour_by_genes",
+      "description": "People with blue, green or hazel, and brown eyes by their genes at rs12913832 (C or T) and rs1800407 (R or Q)",
+      "unit": "people",
+      "source": "sturm_2008",
+      "confidence": "high",
+      "note": "C at rs12913832 is the blue allele; its T is the T of the hair model. Q at rs1800407 (Arg419Gln) is the hair model's T.",
+      "value": {
+        "table": {
+          "row_label": "genes",
+          "columns": [
+            "blue",
+            "green_or_hazel",
+            "brown"
+          ],
+          "rows": [
+            {
+              "label": "CC_RR",
+              "values": [
+                1268.0,
+                499.0,
+                13.0
+              ]
+            },
+            {
+              "label": "CC_RQ",
+              "values": [
+                125.0,
+                25.0,
+                1.0
+              ]
+            },
+            {
+              "label": "CC_QQ",
+              "values": [
+                1.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "label": "CT_RR",
+              "values": [
+                38.0,
+                214.0,
+                496.0
+              ]
+            },
+            {
+              "label": "CT_RQ",
+              "values": [
+                36.0,
+                176.0,
+                91.0
+              ]
+            },
+            {
+              "label": "CT_QQ",
+              "values": [
+                0.0,
+                9.0,
+                3.0
+              ]
+            },
+            {
+              "label": "TT_RR",
+              "values": [
+                2.0,
+                7.0,
+                100.0
+              ]
+            },
+            {
+              "label": "TT_RQ",
+              "values": [
+                0.0,
+                12.0,
+                42.0
+              ]
+            },
+            {
+              "label": "TT_QQ",
+              "values": [
+                0.0,
+                5.0,
+                5.0
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "eye_colour_counted",
+      "description": "Eye colours in the whole sample",
+      "unit": "fraction",
+      "source": "sturm_2008",
+      "confidence": "high",
+      "value": {
+        "table": {
+          "row_label": "colour",
+          "columns": [
+            "share"
+          ],
+          "rows": [
+            {
+              "label": "blue",
+              "values": [
+                0.461
+              ]
+            },
+            {
+              "label": "green_or_hazel",
+              "values": [
+                0.277
+              ]
+            },
+            {
+              "label": "brown",
+              "values": [
+                0.263
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "bmi_heritability",
+      "description": "Share of the differences in body-mass index that is additive genetic at 19 years, men and women",
+      "unit": "fraction",
+      "source": "silventoinen_2016",
+      "confidence": "high",
+      "value": {
+        "point": 0.75
+      }
+    },
+    {
+      "key": "skin_heritability",
+      "description": "Share of the differences in skin reflectance that is additive genetic; parents and children correlated as polygenic inheritance expects",
+      "unit": "fraction",
+      "source": "frisancho_1981",
+      "confidence": "medium",
+      "note": "Evidence that skin colour is inherited additively from both parents. The size is not used: the island holds five named tones, not a reflectance.",
+      "value": {
+        "point": 0.55
+      }
+    }
+  ]
+}
