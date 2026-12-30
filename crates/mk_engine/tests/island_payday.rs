@@ -827,3 +827,55 @@ fn a_dead_workers_holiday_pay_goes_to_their_estate() {
     );
     assert_eq!(owed(&life, &nurse), None, "paid up, off the staff");
 }
+
+/// Somebody with a job leaves it for an open one they would sooner have, and
+/// stays where they are if they like it.
+#[test]
+fn people_leave_a_job_for_one_they_would_sooner_have() {
+    use mk_engine::regional::choice::Work;
+    let at = |life: &IslandLife, name: &str, id: &str| {
+        let business = life.money.as_ref().unwrap().enterprise(name).unwrap();
+        business.staff.iter().any(|s| s.person == id)
+    };
+    let a_day_with_a_post_open = |liking_farming: f64, liking_serving: f64| {
+        let mut life = island();
+        let worker = native_staff(&life);
+        fund(&mut life, 1_000_000).unwrap();
+        // Everybody else in town has seen enough of farming.
+        for id in life.townsfolk.clone() {
+            let (farm, serve) = if id == worker {
+                (liking_farming, liking_serving)
+            } else {
+                (-1.0, 1.0)
+            };
+            let mut will = life.what_they_want(&id);
+            will.liking.insert(Work::Farm, farm);
+            will.liking.insert(Work::ServeTown, serve);
+            life.wills.0.insert(id, will);
+        }
+        let farm = life
+            .money
+            .as_mut()
+            .unwrap()
+            .register_enterprise(town::ESTATE_FARM);
+        let farmer = farm.staff[0].person.clone();
+        assert_ne!(farmer, worker);
+        farm.resign(&farmer).unwrap();
+        for _ in 0..2 * 86_400 / STEP {
+            life.advance(STEP).unwrap();
+            if at(&life, town::ESTATE_FARM, &worker) {
+                break;
+            }
+        }
+        (life, worker)
+    };
+
+    let (life, worker) = a_day_with_a_post_open(1.0, -1.0);
+    assert!(at(&life, town::ESTATE_FARM, &worker), "they go");
+    assert!(!at(&life, town::HEALTH, &worker));
+    assert!(clinic(&life).vacancies.iter().any(|v| v.left_by == worker));
+    life.audit_society().unwrap();
+
+    let (life, worker) = a_day_with_a_post_open(-1.0, 1.0);
+    assert!(at(&life, town::HEALTH, &worker), "they stay");
+}
