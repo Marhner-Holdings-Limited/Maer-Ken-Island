@@ -94,6 +94,7 @@ fn gem_d_makes_a_will_of_their_own() {
     // Somebody this careful sees to it within days, not a month.
     let gem_d = life.humans.registry.get_human_mut("Gem-D").unwrap();
     gem_d.profile.temperament_matrix.conscientiousness = 1.0;
+    gem_d.profile.neurocognitive_profile.task_initiation_cost = 0.0;
     for _ in 0..14 * DAY / STEP {
         if life.society.wills.contains_key("Gem-D") {
             break;

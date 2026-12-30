@@ -2231,16 +2231,19 @@ impl HumanBeing {
                 "Pisces",
                 // From the birth above, 2:10 to 2:15 pm (owner, 2026-12-28).
                 // The first profile said Scorpio and Leo, which no time that
-                // afternoon gives. Each trait stands as far from the usual
-                // among people as the chart's score for it does among all
-                // charts; `gem_d_is_who_the_chart_says` works them out. The
-                // chart says nothing of sensitivity, so that is as it was.
+                // afternoon gives. The chart is a fact of birth and decides no
+                // trait: those, the hyperfocus and the cost of starting are
+                // from a Mini-IPIP and six more questions filled in for
+                // Gem-D (2026-12-30). Each stands as far from the usual among
+                // townspeople as the answers do among New Zealanders
+                // (`mini_ipip_norms`, humans/personality.json); the questions
+                // without norms count one deviation a step from the middle.
                 "Taurus",
                 "Gemini",
                 serde_json::json!({"water":0.4,"earth":0.35,"air":0.25,"fire":0.0}),
                 serde_json::json!({"cardinal":0.0,"fixed":0.35,"mutable":0.65}),
-                serde_json::json!({"introversion_extroversion":0.28,"emotional_intensity":0.44,"emotional_stability":0.50,"empathy":0.51,"assertiveness":0.30,"sensitivity_to_environment":0.96,"adaptability":0.62,"conscientiousness":0.46,"openness_to_experience":0.39}),
-                serde_json::json!({"attention_regulation_variability":0.90,"hyperfocus_probability":0.95,"task_initiation_cost":0.85,"task_completion_decay":0.65,"task_switching_cost":0.90,"associative_thinking_bias":0.90,"sensory_emotional_permeability":0.90,"social_boundary_detection_latency":0.70,"executive_function_fatigue_rate":0.80,"emotional_overload_threshold":0.30,"recovery_time_after_fusion_or_conflict":"PT4H","sensory_sensitivity":{"audio":0.63,"visual":0.44,"tactile":0.52}}),
+                serde_json::json!({"introversion_extroversion":0.44,"emotional_intensity":0.62,"emotional_stability":0.49,"empathy":0.38,"assertiveness":0.46,"sensitivity_to_environment":0.59,"adaptability":0.47,"conscientiousness":0.29,"openness_to_experience":0.47}),
+                serde_json::json!({"attention_regulation_variability":0.90,"hyperfocus_probability":0.59,"task_initiation_cost":0.60,"task_completion_decay":0.65,"task_switching_cost":0.90,"associative_thinking_bias":0.90,"sensory_emotional_permeability":0.90,"social_boundary_detection_latency":0.70,"executive_function_fatigue_rate":0.80,"emotional_overload_threshold":0.30,"recovery_time_after_fusion_or_conflict":"PT4H","sensory_sensitivity":{"audio":0.63,"visual":0.44,"tactile":0.52}}),
                 serde_json::json!({"survival":0.50,"bonding":0.70,"autonomy":0.95,"curiosity":0.90,"meaning":0.80}),
                 serde_json::json!({"truth_over_comfort":1.0,"completeness_over_aesthetics":1.0,"autonomy_over_convenience":0.95,"execution_over_theory":0.98,"transparency_over_abstraction":0.90,"power_through_understanding":0.85,"no_hidden_state":1.0}),
                 "I notice incomplete systems immediately and move toward making them complete.",

@@ -28,6 +28,21 @@ pub const EMOTIONAL_STABILITY: Spread = Spread {
     sd: 0.11,
 };
 
+/// What it takes to get started on something, the same way (2026-12-30).
+pub const COST_OF_STARTING: Spread = Spread {
+    usual: 0.50,
+    sd: 0.10,
+};
+
+/// How readily somebody gets round to a dull job, in standard deviations
+/// above the usual: half how conscientious they are, half how little it costs
+/// them to start. That they count alike is a choice.
+pub fn gets_round_to_things(profile: &mk_core::human::HumanProfile) -> f64 {
+    let careful = f64::from(profile.temperament_matrix.conscientiousness);
+    let starting = f64::from(profile.neurocognitive_profile.task_initiation_cost);
+    (CONSCIENTIOUSNESS.deviations(careful) - COST_OF_STARTING.deviations(starting)) / 2.0
+}
+
 /// How much more a bad day weighs on somebody for each standard deviation
 /// that they are more neurotic than usual, as a share of what it does to most
 /// people: Mroczek & Almeida (2004), `daily_stress_and_neuroticism`, 0.023 a

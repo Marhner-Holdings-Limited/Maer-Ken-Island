@@ -16,7 +16,7 @@ use super::economy::money::{split, Cents, Holder, CENTS_PER_DOLLAR};
 use super::embodiment::CognitionProvider;
 use super::life::{IslandLife, IslandLifeError};
 use crate::humans::bonds::CLOSE_FRIEND_H;
-use crate::humans::character::CONSCIENTIOUSNESS;
+use crate::humans::character::gets_round_to_things;
 
 /// What a partner gets before the rest is divided, where there is no will and
 /// there are children or parents.
@@ -30,9 +30,9 @@ pub const SHARED_OUT_AFTER_S: u64 = 6 * 365 * 86_400 / 12;
 /// not go to the High Court. That it is where people start to is a choice.
 pub const SOMETHING_TO_LEAVE_CENTS: Cents = 40_000 * CENTS_PER_DOLLAR;
 
-/// Making a will takes an hour, somebody of usual conscientiousness who needs
-/// one gets round to it in about a month, twice as fast for each standard
-/// deviation above that, and looks at it again after a year. All choices.
+/// Making a will takes an hour, somebody who gets round to dull jobs as
+/// people usually do has one in about a month, twice as fast for each standard
+/// deviation above that (`gets_round_to_things`), and looks at it again after a year. All choices.
 pub const WRITING_S: f64 = 3_600.0;
 const GETS_ROUND_TO_IT_A_DAY: f64 = 1.0 / 30.0;
 /// Hours a day somebody is awake and not seeing to their body or out on an
@@ -338,16 +338,14 @@ impl IslandLife {
             if will.is_some_and(|will| !self.will_is_out_of_date(id, will)) {
                 continue;
             }
-            let careful = CONSCIENTIOUSNESS.deviations(f64::from(
-                human.profile.temperament_matrix.conscientiousness,
-            ));
+            let ready_to = gets_round_to_things(&human.profile);
             let draw = self.rng.gen_f64_01(mk_core::rng::RngKey::new(
                 mk_core::rng::SubsystemId::Humans,
                 human.profile.human_id.0 as u32,
                 WILL_EPOCH,
                 self.tick,
             ));
-            if draw < GETS_ROUND_TO_IT_A_DAY * careful.exp2() / FREE_HOURS_A_DAY {
+            if draw < GETS_ROUND_TO_IT_A_DAY * ready_to.exp2() / FREE_HOURS_A_DAY {
                 if let Some(wishes) = self.own_wishes(id) {
                     ready.push((id.to_string(), wishes));
                 }

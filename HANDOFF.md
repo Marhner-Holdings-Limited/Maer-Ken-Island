@@ -1,17 +1,20 @@
 # Handoff
 
-## Gem-D's personality is worked out from the birth time — 2026-12-28
+## Gem-D's birth chart, and a personality from questions — 2026-12-30
 
-The owner gave 3 March 1998, 2:10 to 2:15 pm, Pukekohe. That is Pisces sun,
-**Taurus** moon and **Gemini** rising (the island's engine and Swiss Ephemeris
-agree); the first profile said Scorpio and Leo and its traits followed no
-working. Eight traits are now as far from the usual among people as the chart's
-scores are among all charts (`tests/founder_chart.rs`). Conscientiousness went
-from 0.20 to 0.46, so Gem-D is no longer slow to a will: about a month.
+The birth the owner gave (3 March 1998, 2:10 to 2:15 pm, Pukekohe) is Pisces sun,
+**Taurus** moon and **Gemini** rising; the first profile said Scorpio and Leo.
+The chart is a fact of birth only. For two days the traits were worked out from it
+as well; the owner wants Gem-D like a particular person, so they now come from a
+Mini-IPIP and six more questions, scored against New Zealand norms
+(`mini_ipip_norms`). The answers are **not in the repository, which is public**.
 
-Not touched: sensitivity, drives, values, attention and the words Gem-D is told
-they are, none of which the engine reads from a chart. **Gem-K's rising sign is
-wrong too:** born 11:40 pm in Auckland it is Cancer, not Scorpio.
+Getting round to a will now counts what it costs somebody to start as well as
+their conscientiousness (`gets_round_to_things`). Gem-D's takes about ten weeks.
+
+Not touched: drives, values, the rest of attention and the words Gem-D is told
+they are. **Gem-K's rising sign is wrong:** born 11:40 pm in Auckland it is
+Cancer, not Scorpio.
 
 ## People make wills, and what the dead leave is inherited — 2026-12-28
 
@@ -28,8 +31,7 @@ businesses: the executor, or else the first grown heir. Then
 who has the estate and the unsold businesses, Gem-D until somebody inherits.
 With several owners each pays their share, or nobody does.
 
-Somebody of usual conscientiousness, as Gem-D is, takes about a month, and the law
-stands in meanwhile.
+Most people take about a month, and the law stands in meanwhile.
 
 **Changed:** estates used to be divided equally between partner and children, and
 only on command.

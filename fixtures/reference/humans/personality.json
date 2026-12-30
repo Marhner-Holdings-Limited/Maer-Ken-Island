@@ -9,6 +9,11 @@
       "key": "mroczek2004",
       "citation": "Mroczek, D. K. & Almeida, D. M. (2004). The effect of daily stress, personality, and age on daily negative affect. Journal of Personality 72(2), 355-378. doi:10.1111/j.0022-3506.2004.00265.x",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "sibley_norms",
+      "citation": "Sibley, C. G. & Pirie, D. J. (2013). Personality in New Zealand: scale norms and demographic differences in the Mini-IPIP6. New Zealand Journal of Psychology 42(1), 13-30, Table 2.",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -47,6 +52,60 @@
         }
       },
       "note": "1,012 adults in the United States, eight evenings each. Neuroticism is the mean of four items scored 0 to 3."
+    },
+    {
+      "key": "mini_ipip_norms",
+      "description": "What New Zealanders score on the Mini-IPIP scales",
+      "unit": "mean of four items, 1 to 7",
+      "source": "sibley_norms",
+      "confidence": "high",
+      "value": {
+        "table": {
+          "row_label": "scale",
+          "columns": [
+            "mean",
+            "sd"
+          ],
+          "rows": [
+            {
+              "label": "extraversion",
+              "values": [
+                4.05,
+                1.16
+              ]
+            },
+            {
+              "label": "agreeableness",
+              "values": [
+                5.251,
+                0.992
+              ]
+            },
+            {
+              "label": "conscientiousness",
+              "values": [
+                5.107,
+                1.071
+              ]
+            },
+            {
+              "label": "neuroticism",
+              "values": [
+                3.442,
+                1.095
+              ]
+            },
+            {
+              "label": "openness",
+              "values": [
+                4.771,
+                1.123
+              ]
+            }
+          ]
+        }
+      },
+      "note": "5,981 adults, New Zealand Attitudes and Values Study. An answer x from 1 to 5 is taken as 1 + 1.5(x - 1)."
     }
   ]
 }
