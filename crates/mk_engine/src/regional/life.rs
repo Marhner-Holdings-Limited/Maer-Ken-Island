@@ -3094,8 +3094,13 @@ impl IslandLife {
                 Some((_, food)) if !at_home => *food,
                 _ => Material::PlantFood,
             };
-            let store_kg = if at_home && store_kg > 0.0 && !shopping_only {
-                let ready_kg = self.cook_or_serve(id, dt_s)?;
+            let store_kg = if (at_home || in_town) && store_kg > 0.0 && !shopping_only {
+                let ready_kg = if at_home {
+                    self.cook_or_serve(id, dt_s)?
+                } else {
+                    let ready_kgc = self.cook_or_serve_in_town(id, dt_s)?;
+                    store_kg.min(ready_kgc / composition(food).carbon_per_kg)
+                };
                 if ready_kg <= 0.0 {
                     // Dinner is on the stove.
                     self.at_table.insert(id.clone());
@@ -3230,6 +3235,7 @@ impl IslandLife {
             self.society
                 .debit_holding(owner, food, eaten)
                 .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
+            self.off_the_table(id, eaten * carbon_per_kg);
         }
         self.feed_body(id, eaten * carbon_per_kg, owed_kgc);
         self.water_from_food(id, food, eaten);
@@ -4857,9 +4863,10 @@ impl IslandLife {
     }
 
     /// `id`'s body pays for `worked_s` at the stove out of `dt_s`.
-    fn stands_cooking(
+    pub(super) fn stands_cooking(
         &mut self,
         id: &str,
+        cooking_met: f64,
         worked_s: f64,
         dt_s: f64,
     ) -> Result<(), IslandLifeError> {
@@ -4871,11 +4878,7 @@ impl IslandLife {
             .labour
             .met(AWAKE_AT_HOME_ACTIVITY)
             .map_err(IslandLifeError::Labour)?;
-        let cooking_met = self
-            .wood_burner
-            .as_ref()
-            .map_or(awake_met, |b| b.spec.cooking_met)
-            .max(awake_met);
+        let cooking_met = cooking_met.max(awake_met);
         let share = (worked_s / dt_s.max(f64::MIN_POSITIVE)).min(1.0);
         let met = awake_met + (cooking_met - awake_met) * share;
         let extra = self
@@ -4889,11 +4892,34 @@ impl IslandLife {
         Ok(())
     }
 
+    /// How much of `left_s` of cooking, as somebody who has cooked for years
+    /// would do it, `id` gets through in `dt_s`, and how long they are at it
+    /// (R11).
+    pub(super) fn cooks_for(&self, id: &str, left_s: f64, dt_s: f64) -> (f64, f64) {
+        let now_s = self.sim_time_s as f64;
+        let slowness = self
+            .skills
+            .time_factor(&self.learning, id, Task::Cooking, now_s);
+        if left_s * slowness > dt_s {
+            (dt_s / slowness, dt_s)
+        } else {
+            (left_s, left_s * slowness)
+        }
+    }
+
+    /// `id` has cooked a meal, and is the better at it.
+    pub(super) fn has_cooked(&mut self, id: &str) {
+        let now_s = self.sim_time_s as f64;
+        self.skills
+            .practise(&self.learning, id, Task::Cooking, 1.0, now_s);
+        self.came_of(id, super::choice::Work::Cook, WORK_DONE);
+    }
+
     /// What `id`, sitting down at home, can eat now (kg): what is cooked, or
     /// everything in the pantry as it is when there is no wood to cook on.
     /// While there is none, they spend `dt_s` cooking for everyone at home
     /// (D59), unless somebody else is at the stove.
-    fn cook_or_serve(&mut self, id: &str, dt_s: f64) -> Result<f64, IslandLifeError> {
+    pub(super) fn cook_or_serve(&mut self, id: &str, dt_s: f64) -> Result<f64, IslandLifeError> {
         let pantry_kg = self.pantry_kg();
         let Some(burner) = self.wood_burner.as_ref() else {
             return Ok(pantry_kg);
@@ -4917,16 +4943,13 @@ impl IslandLife {
                 }
             }
         };
-        // The figures are for people who have cooked for years (R11).
-        let slowness = self
-            .skills
-            .time_factor(&self.learning, id, Task::Cooking, now as f64);
-        let part = if dish.left_s * slowness > dt_s {
-            dt_s / (dish.left_s * slowness)
-        } else {
+        let cooking_met = burner.spec.cooking_met;
+        let (worked_s, spent_s) = self.cooks_for(id, dish.left_s, dt_s);
+        let part = if worked_s >= dish.left_s {
             1.0
+        } else {
+            worked_s / dish.left_s
         };
-        let worked_s = dish.left_s * part;
         let wood_kg = dish.wood_left_kg * part;
         if self.wood_to_burn_kg() < wood_kg {
             // Out of split wood: they eat it as it is.
@@ -4938,14 +4961,12 @@ impl IslandLife {
         self.audited(|life, ledger| {
             life.burn_split_wood(wood_kg, ledger);
         })?;
-        self.stands_cooking(id, worked_s * slowness, dt_s)?;
+        self.stands_cooking(id, cooking_met, spent_s, dt_s)?;
         dish.left_s -= worked_s;
         dish.wood_left_kg -= wood_kg;
         dish.tended_at_s = now;
         if part >= 1.0 {
-            self.skills
-                .practise(&self.learning, id, Task::Cooking, 1.0, now as f64);
-            self.came_of(id, super::choice::Work::Cook, WORK_DONE);
+            self.has_cooked(id);
         }
         if let Some(burner) = self.wood_burner.as_mut() {
             burner.wood_burned_kg += wood_kg;
@@ -5237,7 +5258,7 @@ impl IslandLife {
     /// for the next pay run. Nobody is rostered: an hour counts only when
     /// the person chose to spend it working. Being at work without working
     /// earns nothing (owner, 2026-12-24), nor does a minute already spent out
-    /// for food or water.
+    /// for food or water, or cooking and eating at home.
     fn town_work(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
         let Some(cell) = self.town_cell else {
             return Ok(());
@@ -5267,6 +5288,7 @@ impl IslandLife {
             .filter(|h| {
                 !self.foraging.contains_key(h.agent_id())
                     && !self.water_trips.contains_key(h.agent_id())
+                    && !self.at_table.contains(h.agent_id())
             })
             .map(|h| h.agent_id().to_string())
             .collect();

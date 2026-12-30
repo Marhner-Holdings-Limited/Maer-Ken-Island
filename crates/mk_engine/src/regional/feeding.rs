@@ -430,8 +430,20 @@ impl IslandLife {
         let giver = giver.clone();
         let stands = self.stands_at(child);
         let owed = self.respired_since_meal.get(child).copied().unwrap_or(0.0);
+        // They cook for the child as they would for themselves, if they are
+        // there to (D59).
+        let cooks =
+            awake(&giver) && self.stands_at(&giver) == stands && !self.is_on_an_errand(&giver);
         if self.is_at_home(child, stands) && self.pantry_kg() > 0.0 {
-            self.eat_from_store(child, None, Material::PlantFood, self.pantry_kg(), dt_s)?;
+            let ready_kg = if cooks {
+                self.cook_or_serve(&giver, dt_s)?
+            } else {
+                self.pantry_kg()
+            };
+            if ready_kg <= 0.0 {
+                return Ok(Some(giver));
+            }
+            self.eat_from_store(child, None, Material::PlantFood, ready_kg, dt_s)?;
         } else if self.town_cell == Some(stands) {
             let larder = std::iter::once(child)
                 .chain(carers.iter().map(String::as_str))
@@ -441,6 +453,15 @@ impl IslandLife {
                     .society
                     .holding(&owner, food)
                     .min(self.materials.stock_kg(food));
+                let ready_kgc = if cooks {
+                    self.cook_or_serve_in_town(&giver, dt_s)?
+                } else {
+                    f64::INFINITY
+                };
+                if ready_kgc <= 0.0 {
+                    return Ok(Some(giver));
+                }
+                let kg = kg.min(ready_kgc / composition(food).carbon_per_kg);
                 self.eat_from_store(child, Some(&owner), food, kg, dt_s)?;
             }
         }
