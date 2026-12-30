@@ -21,6 +21,7 @@
 //! persistent history by [`super::HumanSystem::step_dialogue`], because
 //! humans remember what the other says — and the next opener draws on it.
 
+use super::milestones::Speaking;
 use super::HumanBeing;
 use crate::agents::ActionKind;
 use mk_core::human::HumanId;
@@ -406,6 +407,36 @@ fn sentence(clause: &str) -> String {
     }
 }
 
+/// What a child who does not yet speak in sentences says to `to`: the words,
+/// and what of them can be remembered, which of a cry or babble is nothing.
+/// `None` for anyone who does.
+fn small_child_says(
+    child: &HumanBeing,
+    to: &HumanBeing,
+    rng: &RngRegistry,
+    key: RngKey,
+) -> Option<(String, String)> {
+    let speaking = Speaking::of(child);
+    let parent = child.parent_agent_ids().and_then(|(father, mother)| {
+        if mother == to.agent_id() {
+            Some("Mama")
+        } else {
+            (father == to.agent_id()).then_some("Dada")
+        }
+    });
+    let need = super::thought::read(child).need.map(|(name, _)| name);
+    let said = pick(rng, key, speaking.says(need, parent)?);
+    let gist = if speaking >= Speaking::CallsTheirParents {
+        said
+    } else {
+        ""
+    };
+    Some((said.to_string(), gist.to_string()))
+}
+
+/// What to ask a child too small to answer in words.
+const ASKED_OF_THE_SMALL: &[&str] = &["What is it, little one?", "Who's this, then?"];
+
 /// Generate one two-line exchange between `a` and `b` at `tick`. Pure
 /// function of `a`/`b`'s own already-stepped state (including what each
 /// remembers of earlier conversations) plus the seeded registry — the same
@@ -430,17 +461,28 @@ pub fn generate_conversation(
     // `a_said` is how it came out of their mouth this time. Before D36
     // these were one string, so a speaker said their inner voice verbatim
     // and said it identically whenever their state repeated.
+    let small_a = small_child_says(a, b, rng_registry, key(3));
+    let small_b = small_child_says(b, a, rng_registry, key(4));
     let a_mind = super::thought::read(a);
     let a_gist = super::thought::generate_thought(a);
     let a_said = said_aloud(&a_mind, rng_registry, key(3));
     let mut opener = vec![pick(rng_registry, key(0), greeting_templates(relationship))
         .replace("{name}", b.agent_id())];
-    if let Some(recalled) = remembered_gist(a, b) {
+    // Nobody quotes a baby's cry back at it, nor the sentences it was given
+    // before the island knew that babies have none.
+    let recalled = remembered_gist(a, b).filter(|_| small_b.is_none());
+    if let Some(recalled) = recalled {
         // Quoted as said: the gist is the listener's own first person.
         opener.push(format!("Last time you told me, \"{recalled}\""));
     }
     opener.push(a_said);
-    opener.push(pick(rng_registry, key(1), question_templates(relationship)).to_string());
+    let questions = if small_b.is_some() {
+        ASKED_OF_THE_SMALL
+    } else {
+        question_templates(relationship)
+    };
+    opener.push(pick(rng_registry, key(1), questions).to_string());
+    let (opener, a_gist) = small_a.unwrap_or_else(|| (opener.join(" "), a_gist));
 
     // Reply: a reaction to how the opener sounded, then b's own monologue.
     let reaction = match tone(a) {
@@ -459,6 +501,7 @@ pub fn generate_conversation(
     let b_mind = super::thought::read(b);
     let b_gist = super::thought::generate_thought(b);
     let b_said = said_aloud(&b_mind, rng_registry, key(4));
+    let (reply, b_gist) = small_b.unwrap_or_else(|| (format!("{reaction} {b_said}"), b_gist));
 
     ConversationEvent {
         tick,
@@ -472,13 +515,13 @@ pub fn generate_conversation(
             DialogueLine {
                 speaker_id: a.profile.human_id,
                 speaker_name: a.agent_id().to_string(),
-                text: opener.join(" "),
+                text: opener,
                 gist: a_gist,
             },
             DialogueLine {
                 speaker_id: b.profile.human_id,
                 speaker_name: b.agent_id().to_string(),
-                text: format!("{reaction} {b_said}"),
+                text: reply,
                 gist: b_gist,
             },
         ],
@@ -492,6 +535,75 @@ mod tests {
 
     fn registry() -> RngRegistry {
         RngRegistry::new([11u8; 32])
+    }
+
+    /// A baby cries and coos, a toddler says a word or two, and neither has
+    /// the sentences of a grown person; nobody quotes a baby back at it.
+    #[test]
+    fn small_children_speak_as_small_children() {
+        let mother = HumanBeing::new("baby-mother".to_string(), BiologicalSex::Female);
+        let mut child = HumanBeing::new("baby-child".to_string(), BiologicalSex::Male);
+        child
+            .profile
+            .canonical_schema
+            .as_mut()
+            .unwrap()
+            .reproductive_systems
+            .genetics_system
+            .birth_records
+            .push(mk_core::human::schema::BirthRecordSchema {
+                birth_id: "birth_baby-child".into(),
+                genotype_id: String::new(),
+                father_id: "baby-father".into(),
+                mother_id: "baby-mother".into(),
+                birth_timestamp: String::new(),
+                agent_id: "baby-child".into(),
+                mutations: Vec::new(),
+            });
+        let mut said = |age_years: f64, who_starts: bool| {
+            child.development = crate::humans::DevelopmentSnapshot::new(age_years);
+            let (a, b) = if who_starts {
+                (&child, &mother)
+            } else {
+                (&mother, &child)
+            };
+            let event =
+                generate_conversation(a, b, ConversationRelationship::ParentChild, &registry(), 7);
+            let line = event.lines[usize::from(!who_starts)].clone();
+            assert_eq!(line.speaker_name, "baby-child");
+            (line.text, line.gist, event)
+        };
+        for starts in [true, false] {
+            let (text, gist, _) = said(0.1, starts);
+            assert!(text.starts_with('('), "a newborn said {text:?}");
+            assert_eq!(gist, "", "a cry says nothing to remember");
+            let (text, ..) = said(1.6, starts);
+            assert!(text.split_whitespace().count() <= 3, "{text:?}");
+            let (text, ..) = said(8.0, starts);
+            assert!(text.split_whitespace().count() > 3, "{text:?}");
+        }
+        // The first words are for whoever is there.
+        let call = Speaking::CallsTheirParents
+            .says(None, Some("Mama"))
+            .unwrap();
+        assert!(call.iter().all(|w| w.starts_with("Mama")));
+        // A mother who remembers the sentences an older island gave her baby.
+        let (.., mut old) = said(8.0, true);
+        old.tick = 1;
+        let mut mother = mother.clone();
+        mother.conversation_history.push_back(old);
+        child.development = crate::humans::DevelopmentSnapshot::new(0.1);
+        let to_baby = generate_conversation(
+            &mother,
+            &child,
+            ConversationRelationship::ParentChild,
+            &registry(),
+            9,
+        );
+        assert!(!to_baby.lines[0].text.contains("Last time you told me"));
+        assert!(ASKED_OF_THE_SMALL
+            .iter()
+            .any(|q| to_baby.lines[0].text.ends_with(q)));
     }
 
     #[test]

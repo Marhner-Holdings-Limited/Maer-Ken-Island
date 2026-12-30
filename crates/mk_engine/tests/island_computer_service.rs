@@ -209,6 +209,7 @@ fn the_affordance_is_offered_in_the_computer_room_and_nowhere_else() {
     let without = RegionalHumanContext {
         jobs: &std::collections::BTreeMap::new(),
         counted_food: None,
+        laden: &Default::default(),
         town_homes: None,
         heating: Default::default(),
         wildfires: &life.wildfires,
@@ -232,6 +233,7 @@ fn the_affordance_is_offered_in_the_computer_room_and_nowhere_else() {
     let with = RegionalHumanContext {
         jobs: &std::collections::BTreeMap::new(),
         counted_food: None,
+        laden: &Default::default(),
         town_homes: None,
         heating: Default::default(),
         computer_bridge: Some(&bridge),

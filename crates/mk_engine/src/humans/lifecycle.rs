@@ -50,7 +50,7 @@ const MALE_DECLINE_HALF_LIFE_YEARS: f64 = 20.0;
 /// standard-normal quantile of a uniform keyed by their genome and by what
 /// is being drawn, so the same genome always matures on the same schedule
 /// and different traits are drawn independently.
-fn genome_normal_quantile(genetics: &GeneticsSnapshot, trait_name: &str) -> f64 {
+pub(super) fn genome_normal_quantile(genetics: &GeneticsSnapshot, trait_name: &str) -> f64 {
     standard_normal_quantile(genome_uniform(genetics, trait_name))
 }
 
@@ -353,6 +353,8 @@ pub fn step_lifecycle(
     let activity_met = human
         .labour_met
         .or_else(|| activity_met_for(human.economy_action.kind, observation));
+    let on_foot = activity_met == Some(WALKING_MET);
+    let activity_met = laden(activity_met, observation.laden_walking_met);
     let met = activity_met.unwrap_or(if human.circadian.asleep {
         SLEEPING_MET
     } else {
@@ -387,7 +389,7 @@ pub fn step_lifecycle(
             air,
             met + shivering_met,
             // Nobody sees how fast somebody walks at other work.
-            (activity_met == Some(WALKING_MET)).then_some(WALKING_M_S),
+            on_foot.then_some(WALKING_M_S),
             warmth.worn_clo,
             size,
             dt_years.max(0.0) / super::rates::HOUR_YEARS * 3_600.0,
@@ -790,6 +792,15 @@ fn air_on(human: &HumanBeing, air: super::warmth::Air) -> super::warmth::Air {
         air.out_of_the_sun()
     } else {
         air
+    }
+}
+
+/// What an activity costs (MET) somebody whom walking costs `walking_met`
+/// with what is in their arms: walking more, anything else the same.
+fn laden(activity_met: Option<f64>, walking_met: Option<f64>) -> Option<f64> {
+    match (activity_met, walking_met) {
+        (Some(met), Some(with_load)) if met == WALKING_MET => Some(with_load.max(met)),
+        _ => activity_met,
     }
 }
 
@@ -1795,6 +1806,14 @@ mod tests {
         // Going somewhere is walking wherever one is.
         assert_eq!(activity_met_for(Explore, &plenty), Some(WALKING_MET));
         assert_eq!(activity_met_for(Move, &plenty), Some(WALKING_MET));
+    }
+
+    #[test]
+    fn a_load_makes_walking_harder_and_nothing_else() {
+        assert_eq!(laden(Some(WALKING_MET), Some(3.9)), Some(3.9));
+        assert_eq!(laden(Some(WALKING_MET), None), Some(WALKING_MET));
+        assert_eq!(laden(Some(CARPENTRY_MET), Some(3.9)), Some(CARPENTRY_MET));
+        assert_eq!(laden(None, Some(3.9)), None);
     }
 
     #[test]

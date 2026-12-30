@@ -1,0 +1,143 @@
+{
+  "id": "milestones",
+  "domain": "humans",
+  "title": "When babies learn to move about and to speak",
+  "retrieved": "2026-12-30",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "who_2006",
+      "citation": "WHO Multicentre Growth Reference Study Group (2006). WHO Motor Development Study: Windows of achievement for six gross motor development milestones. Acta Paediatrica Supplement 450, 86-95. doi:10.1111/j.1651-2227.2006.tb02379.x. Percentiles table, https://www.who.int/tools/child-growth-standards/standards/motor-development-milestones.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "sheldrick_2019",
+      "citation": "Sheldrick, R. C. et al. (2019). Establishing New Norms for Developmental Milestones. Pediatrics 144(6), e20190374. doi:10.1542/peds.2019-0374. Tables 2 and 3.",
+      "licence": "Facts cited with attribution"
+    }
+  ],
+  "items": [
+    {
+      "key": "motor_milestones",
+      "description": "Age at which children first do each unaided: mean and standard deviation",
+      "unit": "months of 30.4375 days",
+      "source": "who_2006",
+      "confidence": "high",
+      "note": "816 children in Ghana, India, Norway, Oman and the United States. First and ninety-ninth percentiles for walking alone: 8.2 and 17.6 months.",
+      "value": {
+        "table": {
+          "row_label": "milestone",
+          "columns": [
+            "mean_months",
+            "sd_months"
+          ],
+          "rows": [
+            {
+              "label": "sitting",
+              "values": [
+                6.0,
+                1.1
+              ]
+            },
+            {
+              "label": "standing_held",
+              "values": [
+                7.6,
+                1.4
+              ]
+            },
+            {
+              "label": "crawling",
+              "values": [
+                8.5,
+                1.7
+              ]
+            },
+            {
+              "label": "walking_held",
+              "values": [
+                9.2,
+                1.5
+              ]
+            },
+            {
+              "label": "standing",
+              "values": [
+                11.0,
+                1.9
+              ]
+            },
+            {
+              "label": "walking",
+              "values": [
+                12.1,
+                1.8
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "speech_milestones",
+      "description": "Share of children whose parents answered 'very much' when asked if the child did it, at an age",
+      "unit": "months; fraction",
+      "source": "sheldrick_2019",
+      "confidence": "medium",
+      "note": "What parents said of 41,465 screens in three American states. The last row is printed as more than 99%. The full curves are in a supplement that was not to be had.",
+      "value": {
+        "table": {
+          "row_label": "milestone",
+          "columns": [
+            "months",
+            "share"
+          ],
+          "rows": [
+            {
+              "label": "copies_sounds",
+              "values": [
+                9.0,
+                0.44
+              ]
+            },
+            {
+              "label": "mama_dada",
+              "values": [
+                12.0,
+                0.66
+              ]
+            },
+            {
+              "label": "names_five_things",
+              "values": [
+                18.0,
+                0.82
+              ]
+            },
+            {
+              "label": "two_words",
+              "values": [
+                24.0,
+                0.93
+              ]
+            },
+            {
+              "label": "understood",
+              "values": [
+                36.0,
+                0.9
+              ]
+            },
+            {
+              "label": "understood_later",
+              "values": [
+                48.0,
+                0.99
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

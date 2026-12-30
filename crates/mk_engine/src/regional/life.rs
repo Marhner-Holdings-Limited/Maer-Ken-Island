@@ -6393,6 +6393,41 @@ impl IslandLife {
             .close_days(&self.physique_models, day, &bodies);
     }
 
+    /// What walking costs (MET) each mother of a child too small to walk,
+    /// who is in her arms wherever she goes (`keep_children_with_mothers`).
+    fn carrying_children(&self) -> Result<BTreeMap<String, f64>, IslandLifeError> {
+        use crate::humans::milestones::Moving;
+        let alive = |h: &crate::humans::HumanBeing| {
+            matches!(h.profile.status, mk_core::human::HumanStatus::Alive)
+        };
+        let mut arms_kg: BTreeMap<String, f64> = BTreeMap::new();
+        for child in self.humans.registry.iter() {
+            if child.development.age_years < DEPENDENT_AGE_YEARS
+                && alive(child)
+                && Moving::of(child) < Moving::Walks
+            {
+                if let Some(mother) = mother_of(child) {
+                    *arms_kg.entry(mother).or_default() += child.body.weight_kg;
+                }
+            }
+        }
+        arms_kg
+            .into_iter()
+            .filter_map(|(id, kg)| {
+                let mother = self.humans.registry.get_human(&id).filter(|h| alive(h))?;
+                let body = LabourBody::from_human(mother);
+                Some((id, kg, body))
+            })
+            .map(|(id, kg, body)| {
+                let met = self
+                    .labour
+                    .loaded_walking_met(&body, kg, WALKING_MET)
+                    .map_err(IslandLifeError::Labour)?;
+                Ok((id, met))
+            })
+            .collect()
+    }
+
     /// Children under `DEPENDENT_AGE_YEARS` go where their mother goes: they
     /// are carried, then toddle behind her, instead of wandering off alone.
     /// A child whose mother is dead or absent keeps its own movement.
@@ -6518,7 +6553,9 @@ impl IslandLife {
                 self.tell_the_household_where_home_is();
                 let powered = self.town_homes_with_power();
                 let electric_c = self.electric_home_c()?;
+                let laden = self.carrying_children()?;
                 let ctx = RegionalHumanContext {
+                    laden: &laden,
                     canon: &self.canon,
                     wildfires: &self.wildfires,
                     heating: super::humans::Heating {
@@ -8651,6 +8688,42 @@ mod tests {
             household,
             "townsfolk do not live in the house"
         );
+    }
+
+    /// A baby who cannot walk is a weight in its mother's arms; one who can
+    /// walks beside her.
+    #[test]
+    fn a_baby_in_arms_makes_walking_harder_until_it_walks() {
+        let mut life = small_patch_life();
+        let (child, mother) = life
+            .humans
+            .registry
+            .iter()
+            .find_map(|h| Some((h.agent_id().to_string(), mother_of(h)?)))
+            .expect("the town has children");
+        let mut others: Vec<String> = Vec::new();
+        for h in life.humans.registry.iter() {
+            if h.agent_id() != child && mother_of(h).as_ref() == Some(&mother) {
+                others.push(h.agent_id().to_string());
+            }
+        }
+        let cost = |life: &mut IslandLife, age_years: f64, weight_kg: f64| {
+            for id in &others {
+                life.humans.registry.get_human_mut(id).unwrap().development =
+                    crate::humans::DevelopmentSnapshot::new(9.0);
+            }
+            let baby = life.humans.registry.get_human_mut(&child).unwrap();
+            baby.development = crate::humans::DevelopmentSnapshot::new(age_years);
+            baby.body.weight_kg = weight_kg;
+            life.carrying_children().unwrap().get(&mother).copied()
+        };
+        let newborn = cost(&mut life, 0.01, 3.4).expect("carried");
+        let bigger = cost(&mut life, 0.4, 7.0).expect("still carried");
+        assert!(
+            WALKING_MET < newborn && newborn < bigger,
+            "{newborn} {bigger}"
+        );
+        assert_eq!(cost(&mut life, 3.0, 14.0), None, "walks beside her");
     }
 
     /// Everyone carries the genes of their hair and eyes: the town's
