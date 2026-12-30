@@ -575,3 +575,4 @@ Human behaviour and biology. All of it applies only where the world says what ai
 4. `mk_engine::humans::lifecycle` — shivering burns energy and keeps people awake.
 5. `mk_engine::humans::heat` (2026-12-30) — new: sweating and warming up at work and in the heat, by ISO 7933. `BodySnapshot::heat` and `NeedsSnapshot::hot`; `EffortFocus::sweated` replaces the inherited loss of water by temperature and activity, and the inherited heat load on the core goes with it. `autonomy` rests by it, and `thought` and `dialogue` can think and speak of it.
 6. `mk_engine::humans::warmth` — humidity comes from the weather, and people dress for the heat still in them.
+7. `mk_engine::humans::sleep` (2026-12-30) — new: the stages of sleep and what wakes a sleeper. `CircadianClock::slumber`, stepped by `lifecycle` only where meals are counted (the island), and `CircadianClock::wake`. `apply_harm` wakes whoever is hit, in every world.

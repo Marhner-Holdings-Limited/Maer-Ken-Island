@@ -456,7 +456,24 @@ pub fn step_lifecycle(
             &human.needs,
         )
     {
-        human.circadian.asleep = false;
+        human.circadian.wake();
+    }
+    if observation.meals_are_counted {
+        let who = (human.profile.human_id.0 & 0xFFFF_FFFF) as u32;
+        let mut drawn = 0;
+        human.circadian.sleep_on(
+            dt_hours,
+            human.development.age_years,
+            human.needs.fatigue,
+            &mut || {
+                drawn += 1;
+                rng_registry.gen_f64_range(
+                    RngKey::new(SubsystemId::Humans, who, SLEEP_EPOCH + drawn, tick),
+                    0.0,
+                    1.0,
+                )
+            },
+        );
     }
     human.needs = human.needs.step(
         observation,
@@ -811,6 +828,8 @@ pub const SILER_INFANT_DECAY_PER_YEAR: f64 = 2.671;
 pub const SILER_BACKGROUND_HAZARD_PER_YEAR: f64 = 6.574e-5;
 /// Keyed RNG epoch for the per-step age-mortality roll.
 const AGE_MORTALITY_EPOCH: u32 = 0x4147_4544;
+/// Draws for the stages of sleep, numbered from here within a step.
+const SLEEP_EPOCH: u32 = 0x534C_0000;
 
 /// The three parts of the Siler hazard integrated from age `start` to `end`
 /// (years): (infant, extrinsic, senescent).

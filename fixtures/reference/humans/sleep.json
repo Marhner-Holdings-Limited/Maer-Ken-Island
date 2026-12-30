@@ -1,0 +1,323 @@
+{
+ "id": "sleep",
+ "domain": "humans",
+ "title": "Stages of sleep, and what wakes a sleeper",
+ "retrieved": "2026-12-30",
+ "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+ "sources": [
+  {
+   "key": "boulos_2019",
+   "citation": "Boulos, M. I., Jairam, T., Kendzerska, T., Im, J., Mekhael, A. and Murray, B. J. (2019) Normal polysomnography parameters in healthy adults: a systematic review and meta-analysis. Lancet Respiratory Medicine 7(6), 533-543, doi:10.1016/S2213-2600(19)30057-8; Table 2 as published by the authors at omc.ohri.ca/psgnorms",
+   "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "kishi_2008",
+   "citation": "Kishi, A., Struzik, Z. R., Natelson, B. H., Togo, F. and Yamamoto, Y. (2008) Dynamics of sleep stage transitions in healthy humans and patients with chronic fatigue syndrome. Am. J. Physiol. Regul. Integr. Comp. Physiol. 294, R1980-R1987, doi:10.1152/ajpregu.00925.2007; Tables 1 and 3 and text, 22 healthy women",
+   "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "kishi_2011",
+   "citation": "Kishi, A. et al. (2011) NREM sleep stage transitions control ultradian REM sleep rhythm. Sleep 34(10), 1423-1432, doi:10.5665/SLEEP.1292; Table 3, ten healthy young men, baseline night",
+   "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "elmenhorst_2019",
+   "citation": "Elmenhorst, E.-M. et al. (2019) Comparing the effects of road, railway, and aircraft noise on sleep: exposure-response relationships from pooled data of three laboratory studies. Int. J. Environ. Res. Public Health 16(6), 1073, doi:10.3390/ijerph16061073; Table 3 and the caption of Figure 1",
+   "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "titze_2025",
+   "citation": "Titze, I. R. (2025) Aerodynamic and acoustic power in infant cry. Journal of Voice; abstract",
+   "licence": "Facts cited with attribution"
+  }
+ ],
+ "items": [
+  {
+   "key": "sleep_stage_shares",
+   "description": "Share of total sleep time in each stage, by the mean age of the people studied",
+   "unit": "% of total sleep time",
+   "source": "boulos_2019",
+   "confidence": "high",
+   "value": {
+    "table": {
+     "row_label": "from_age_years",
+     "columns": [
+      "n1",
+      "n2",
+      "n3",
+      "rem"
+     ],
+     "rows": [
+      {
+       "label": "18",
+       "values": [
+        6.0,
+        51.3,
+        21.4,
+        19.8
+       ]
+      },
+      {
+       "label": "35",
+       "values": [
+        8.0,
+        52.2,
+        20.4,
+        19.3
+       ]
+      },
+      {
+       "label": "50",
+       "values": [
+        8.7,
+        52.8,
+        18.1,
+        18.7
+       ]
+      },
+      {
+       "label": "65",
+       "values": [
+        9.3,
+        53.3,
+        19.9,
+        17.7
+       ]
+      }
+     ]
+    }
+   },
+   "note": "Each column was pooled by itself, so rows do not add up to 100. The one study of people over 80 is left out."
+  },
+  {
+   "key": "stage_1_visit_min",
+   "description": "Time constant of the exponential distribution of how long a visit to stage 1 lasts",
+   "unit": "min",
+   "source": "kishi_2008",
+   "confidence": "high",
+   "value": {
+    "point": 0.9
+   }
+  },
+  {
+   "key": "leaving_stage_2",
+   "description": "Where healthy people go from stage 2",
+   "unit": "% of the times they leave it",
+   "source": "kishi_2008",
+   "confidence": "high",
+   "value": {
+    "table": {
+     "row_label": "to",
+     "columns": [
+      "percent"
+     ],
+     "rows": [
+      {
+       "label": "wake",
+       "values": [
+        22.6
+       ]
+      },
+      {
+       "label": "n1",
+       "values": [
+        32.4
+       ]
+      },
+      {
+       "label": "n3",
+       "values": [
+        35.0
+       ]
+      },
+      {
+       "label": "rem",
+       "values": [
+        10.0
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "key": "stage_visits_per_night",
+   "description": "Visits to stage 2 in a night, healthy people",
+   "unit": "count",
+   "source": "kishi_2008",
+   "confidence": "high",
+   "value": {
+    "table": {
+     "row_label": "stage",
+     "columns": [
+      "mean",
+      "sd"
+     ],
+     "rows": [
+      {
+       "label": "n2",
+       "values": [
+        53.0,
+        15.6
+       ]
+      }
+     ]
+    }
+   },
+   "note": "Used only to check the model."
+  },
+  {
+   "key": "sleep_cycle_length",
+   "description": "From the start of one stretch of REM sleep to the start of the next, by cycle",
+   "unit": "min",
+   "source": "kishi_2011",
+   "confidence": "high",
+   "value": {
+    "table": {
+     "row_label": "cycle",
+     "columns": [
+      "mean",
+      "sd"
+     ],
+     "rows": [
+      {
+       "label": "1",
+       "values": [
+        95.7,
+        27.5
+       ]
+      },
+      {
+       "label": "2",
+       "values": [
+        103.3,
+        19.5
+       ]
+      },
+      {
+       "label": "3",
+       "values": [
+        97.5,
+        31.1
+       ]
+      },
+      {
+       "label": "4",
+       "values": [
+        80.7,
+        12.9
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "key": "awakening_by_noise",
+   "description": "Coefficients of the log odds that a noise takes a sleeper to waking or stage 1; stage 2 and road traffic are the reference",
+   "unit": "log odds per unit",
+   "source": "elmenhorst_2019",
+   "confidence": "high",
+   "value": {
+    "table": {
+     "row_label": "term",
+     "columns": [
+      "coefficient"
+     ],
+     "rows": [
+      {
+       "label": "intercept",
+       "values": [
+        -5.522
+       ]
+      },
+      {
+       "label": "max_spl_road",
+       "values": [
+        0.0635
+       ]
+      },
+      {
+       "label": "rise_time",
+       "values": [
+        0.0161
+       ]
+      },
+      {
+       "label": "noise_duration_s",
+       "values": [
+        0.0009
+       ]
+      },
+      {
+       "label": "noise_free_interval_min",
+       "values": [
+        0.0095
+       ]
+      },
+      {
+       "label": "elapsed_sleep_epochs",
+       "values": [
+        0.0007
+       ]
+      },
+      {
+       "label": "elapsed_in_stage_epochs",
+       "values": [
+        -0.0085
+       ]
+      },
+      {
+       "label": "noise_number",
+       "values": [
+        0.0011
+       ]
+      },
+      {
+       "label": "max_spl_by_noise_number",
+       "values": [
+        -0.0001
+       ]
+      },
+      {
+       "label": "noises_per_night",
+       "values": [
+        -0.0025
+       ]
+      },
+      {
+       "label": "stage_s3",
+       "values": [
+        -0.6396
+       ]
+      },
+      {
+       "label": "rem",
+       "values": [
+        -0.2155
+       ]
+      },
+      {
+       "label": "age_years",
+       "values": [
+        0.0013
+       ]
+      }
+     ]
+    }
+   },
+   "note": "237 people of 18 to 71 and 109,836 noises of 45 to 80 dB(A) at the ear, four or more a night. An epoch is 30 s. Median rise 5.8 dB/s and length 20 s."
+  },
+  {
+   "key": "infant_cry_db_at_30_cm",
+   "description": "Sound level of a baby's cry 30 cm from its mouth",
+   "unit": "dB",
+   "source": "titze_2025",
+   "confidence": "high",
+   "value": {
+    "point": 90.0
+   },
+   "note": "From a computer model of the infant airway, about 1 mW of sound."
+  }
+ ]
+}

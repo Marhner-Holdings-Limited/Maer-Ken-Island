@@ -1,5 +1,22 @@
 # Handoff
 
+## Sleep has stages, and a crying child wakes people by the odds — 2026-12-30
+
+- `humans/sleep.rs`: light, settled, deep and dreaming sleep in cycles of about
+  an hour and a half, from measured shares, cycle lengths and moves between
+  stages; figures in `fixtures/reference/humans/sleep.json`. D53. Not fitted:
+  how often people come back to settled sleep in a night agrees within 15% with
+  a study that counted it.
+- A hungry small child used to wake its carer at once, every time. Now it cries,
+  and each minute may wake any grown-up in the home. Those nearer, in lighter
+  sleep, or who have had a quiet night wake sooner. Woken for nothing, they
+  drop off again into light sleep.
+- Being hit wakes a sleeper.
+- No other noise wakes anybody yet.
+- The week's digest is now
+  `0c3e005348430b24b602dea26d0515413c9dda8029a653de9094f247bc16439c`.
+  Every other check of the week passed first.
+
 ## People sweat, get thirsty at work and rest when too hot — 2026-12-30
 
 - `humans/heat.rs`: ISO 7933's predicted heat strain. Work and hot weather warm
@@ -950,7 +967,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`6b4c197ffd8b2884f59aa12b211e61cbc2febed6191a52f41d5b766785fbaa31`) pins one simulated week. Any change to what the founders or their world do
+  (`0c3e005348430b24b602dea26d0515413c9dda8029a653de9094f247bc16439c`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

@@ -316,7 +316,13 @@ const DAY: u64 = 86_400;
 /// 0 food and water shortfalls, Gem-D body carbon 13.0/13.0 kg, Gem-K
 /// 10.4/10.4 kg, 73 and 75 minutes a day eating, 2.52 and 2.24 L a day drunk,
 /// 7.4 and 8.2 kg sweated in the week.
-const WEEK_DIGEST: &str = "6b4c197ffd8b2884f59aa12b211e61cbc2febed6191a52f41d5b766785fbaa31";
+///
+/// Re-pinned again on 2026-12-30, from 6b4c197f..., when sleep came to have
+/// stages (D53). The rest of the test passed first: 55,227 ledger audits (167
+/// hourly water audits), 0 food and water shortfalls, Gem-D body carbon
+/// 12.9/13.0 kg, Gem-K 10.4/10.4 kg, 73 and 75 minutes a day eating, 2.51 and
+/// 2.24 L a day drunk, asleep at home 54 of 54 and 53 of 53 hours.
+const WEEK_DIGEST: &str = "0c3e005348430b24b602dea26d0515413c9dda8029a653de9094f247bc16439c";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
