@@ -1,0 +1,214 @@
+{
+ "id": "character",
+ "domain": "humans",
+ "title": "How personality is inherited, and how it changes with age",
+ "retrieved": "2026-12-30",
+ "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+ "sources": [
+  {
+   "key": "bleidorn_2022",
+   "citation": "Bleidorn, W., Schwaba, T., Zheng, A., Hopwood, C. J., Sosa, S. S., Roberts, B. W. and Briley, D. A. (2022) Personality stability and change: a meta-analysis of longitudinal studies. Psychological Bulletin 148(7-8), 588-619, doi:10.1037/bul0000365; Figure 5, read from the drawn curves, and Table 6",
+   "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "vukasovic_2015",
+   "citation": "Vukasovic, T. and Bratko, D. (2015) Heritability of personality: a meta-analysis of behavior genetic studies. Psychological Bulletin 141(4), 769-785, doi:10.1037/bul0000017; abstract",
+   "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "mottus_2025",
+   "citation": "Mottus, R., Kandler, C., Luciano, M., Esko, T., Vainik, U. and Estonian Biobank Research Team (2025) Familial similarity and heritability of personality traits and life satisfaction are higher than shown in typical single-method studies. Journal of Personality and Social Psychology 128(6), 1336-1354, doi:10.1037/pspp0000550; abstract",
+   "licence": "Facts cited with attribution"
+  }
+ ],
+ "items": [
+  {
+   "key": "personality_change_with_age",
+   "description": "How far the average person's level of each trait has moved since birth, in one adult's spread (Cohen's d), by age. The figure's curves are straight between the first six ages",
+   "unit": "standard deviations",
+   "source": "bleidorn_2022",
+   "confidence": "high",
+   "value": {
+    "table": {
+     "row_label": "age_years",
+     "columns": [
+      "extraversion",
+      "agreeableness",
+      "conscientiousness",
+      "emotional_stability",
+      "openness"
+     ],
+     "rows": [
+      {
+       "label": "0",
+       "values": [
+        0.02,
+        0.1,
+        0.29,
+        0.01,
+        -0.07
+       ]
+      },
+      {
+       "label": "4.24",
+       "values": [
+        0.01,
+        0.14,
+        0.41,
+        0.01,
+        -0.11
+       ]
+      },
+      {
+       "label": "8.48",
+       "values": [
+        -0.03,
+        0.12,
+        0.37,
+        0.02,
+        -0.13
+       ]
+      },
+      {
+       "label": "12.72",
+       "values": [
+        -0.05,
+        0.14,
+        0.35,
+        0.07,
+        -0.1
+       ]
+      },
+      {
+       "label": "16.96",
+       "values": [
+        -0.04,
+        0.25,
+        0.44,
+        0.18,
+        0.01
+       ]
+      },
+      {
+       "label": "21.2",
+       "values": [
+        -0.03,
+        0.4,
+        0.61,
+        0.31,
+        0.12
+       ]
+      },
+      {
+       "label": "30",
+       "values": [
+        -0.18,
+        0.42,
+        0.78,
+        0.41,
+        0.03
+       ]
+      },
+      {
+       "label": "40",
+       "values": [
+        -0.32,
+        0.42,
+        0.88,
+        0.55,
+        -0.09
+       ]
+      },
+      {
+       "label": "50",
+       "values": [
+        -0.45,
+        0.4,
+        0.89,
+        0.72,
+        -0.23
+       ]
+      },
+      {
+       "label": "60",
+       "values": [
+        -0.54,
+        0.36,
+        0.81,
+        0.9,
+        -0.4
+       ]
+      },
+      {
+       "label": "70",
+       "values": [
+        -0.62,
+        0.29,
+        0.63,
+        1.11,
+        -0.6
+       ]
+      },
+      {
+       "label": "80",
+       "values": [
+        -0.67,
+        0.2,
+        0.36,
+        1.35,
+        -0.82
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "key": "personality_stability",
+   "description": "Correlation of a trait with itself after t years, in adults: lasting + passing x exp(-rate x t). Table 6's model with age and lag both exponential, once age no longer matters",
+   "unit": "see columns",
+   "source": "bleidorn_2022",
+   "confidence": "high",
+   "value": {
+    "table": {
+     "row_label": "group",
+     "columns": [
+      "lasting",
+      "passing",
+      "rate_per_year"
+     ],
+     "rows": [
+      {
+       "label": "adults",
+       "values": [
+        0.59,
+        0.32,
+        0.121
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "key": "personality_heritability",
+   "description": "Share of the differences between people in personality that is inherited, over all traits and designs",
+   "unit": "fraction",
+   "source": "vukasovic_2015",
+   "confidence": "high",
+   "value": {
+    "point": 0.4
+   }
+  },
+  {
+   "key": "personality_parent_child_correlation",
+   "description": "Correlation of a grown child's personality with one parent's, each rated by themselves and by somebody who knows them. A check, not an input",
+   "unit": "correlation",
+   "source": "mottus_2025",
+   "confidence": "high",
+   "value": {
+    "point": 0.2
+   }
+  }
+ ]
+}

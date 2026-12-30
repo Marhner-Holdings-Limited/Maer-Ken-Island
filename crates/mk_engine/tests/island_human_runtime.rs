@@ -13,10 +13,11 @@ use mk_engine::regional::energy::EstateEnergy;
 use mk_engine::regional::estate_layout::Space;
 use mk_engine::regional::humans::{
     bootstrap_regional_humans, observe, step_regional_humans, walk_to_space, EstatePosition,
-    RegionalHumanContext, RegionalHumanError,
+    HumanEstatePositions, RegionalHumanContext, RegionalHumanError,
 };
 use mk_engine::regional::physical::RegionalPhysicalState;
 use mk_engine::regional::property::{place_regional_estate, PlacedEstate};
+use mk_engine::regional::wildfire::{Wildfire, Wildfires};
 use mk_engine::resource_economy::ResourceEconomyState;
 use mk_engine::topology::GridTopology;
 use mk_island::{DomainLevel, IslandDomain, IslandScenario};
@@ -34,6 +35,13 @@ struct Base {
 
 static NO_JOBS: std::collections::BTreeMap<String, mk_engine::regional::humans::OpenJob> =
     std::collections::BTreeMap::new();
+static NO_FIRES: Wildfires = Wildfires {
+    burning: Vec::new(),
+    lit: 0,
+    by_lightning: 0,
+    burnt_km2: 0.0,
+    smoke_kgc: 0.0,
+};
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -83,6 +91,7 @@ fn ctx<'a>(b: &'a Base, energy: &'a EstateEnergy) -> RegionalHumanContext<'a> {
         counted_food: None,
         town_homes: None,
         heating: Default::default(),
+        wildfires: &NO_FIRES,
         canon: &b.canon,
         property: &b.placed.property,
         layout: &b.placed.layout,
@@ -95,6 +104,43 @@ fn ctx<'a>(b: &'a Base, energy: &'a EstateEnergy) -> RegionalHumanContext<'a> {
         // operator has deliberately opened.
         computer_bridge: None,
     }
+}
+
+#[test]
+fn a_fire_is_a_danger_where_it_burns_and_nowhere_else() {
+    let b = base();
+    let here = b.placed.location;
+    let see = |cell: (usize, usize)| {
+        let fires = Wildfires {
+            burning: vec![Wildfire {
+                cell,
+                run_km: 0.0,
+                burnt_km2: 0.0,
+                burnt_here_km2: 0.0,
+                lit_at_s: 0,
+                lit_by_lightning: true,
+            }],
+            ..Default::default()
+        };
+        let at = GridPosition::new(here.0 as i32, here.1 as i32);
+        let topology = GridTopology::regional(&b.domain, mk_island::DomainLevel::Medium);
+        let ctx = RegionalHumanContext {
+            wildfires: &fires,
+            ..ctx(b, &b.energy)
+        };
+        observe(
+            &ctx,
+            &HumanEstatePositions::default(),
+            &Occupancy::new_on(&topology, [at]),
+            0,
+            &at,
+            "Gem-D",
+        )
+        .hazard_index
+    };
+    // At 1 a stroll never goes well, and draws people least.
+    assert_eq!(see(here), 1.0);
+    assert!(see((here.0 + 1, here.1)) < 1.0);
 }
 
 fn space_named(b: &Base, label: &str) -> Space {

@@ -1,0 +1,266 @@
+{
+ "id": "wildfire",
+ "domain": "ecology",
+ "title": "How fires start in the wild, spread, and what they burn",
+ "retrieved": "2026-12-30",
+ "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+ "sources": [
+  {
+   "key": "melton_2016",
+   "citation": "Melton, J. R. and Arora, V. K. (2016) Competition between plant functional types in the Canadian Terrestrial Ecosystem Model (CTEM) v. 2.0. Geoscientific Model Development 9, 323-361, doi:10.5194/gmd-9-323-2016; Appendix A9 and Table A7",
+   "licence": "CC BY 3.0"
+  },
+  {
+   "key": "perry_2014",
+   "citation": "Perry, G. L. W., Wilmshurst, J. M. and McGlone, M. S. (2014) Ecology and long-term history of fire in New Zealand. New Zealand Journal of Ecology 38(2), 157-176, https://newzealandecology.org/nzje/3198/pdf (rural wildfires 1991/92 to 2006/07 after Anderson et al. 2008)",
+   "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "stats_nz_2007",
+   "citation": "Statistics New Zealand (2007) National Population Estimates: June 2007 quarter, estimated resident population at 30 June 2007, as published at https://m.scoop.co.nz/stories/PO0708/S00275/population-growth-continues.htm",
+   "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "cia_2023",
+   "citation": "Central Intelligence Agency (2023) The World Factbook: New Zealand, land area, https://www.cia.gov/the-world-factbook/about/archives/2023/countries/new-zealand",
+   "licence": "Public domain"
+  },
+  {
+   "key": "jackson_1996",
+   "citation": "Jackson, R. B., Canadell, J., Ehleringer, J. R., Mooney, H. A., Sala, O. E. and Schulze, E. D. (1996) A global analysis of root distributions for terrestrial biomes. Oecologia 108, 389-411, doi:10.1007/BF00333714; Table 1",
+   "licence": "Facts cited with attribution"
+  }
+ ],
+ "items": [
+  {
+   "key": "wildfires_in_new_zealand",
+   "description": "Rural wildfires a year in 2006/07, burn-offs left out, and the share of them that lightning lit",
+   "unit": "see columns",
+   "source": "perry_2014",
+   "confidence": "medium",
+   "value": {
+    "table": {
+     "row_label": "country",
+     "columns": [
+      "fires_per_year",
+      "lit_by_lightning"
+     ],
+     "rows": [
+      {
+       "label": "new_zealand",
+       "values": [
+        4000,
+        0.001
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "key": "new_zealand_population_2007",
+   "description": "People living in New Zealand on 30 June 2007",
+   "unit": "people",
+   "source": "stats_nz_2007",
+   "confidence": "high",
+   "value": {
+    "point": 4228000
+   }
+  },
+  {
+   "key": "new_zealand_land_area",
+   "description": "New Zealand's land, without its lakes and rivers",
+   "unit": "km2",
+   "source": "cia_2023",
+   "confidence": "medium",
+   "value": {
+    "point": 264537
+   }
+  },
+  {
+   "key": "fire_by_vegetation",
+   "description": "Fastest a fire spreads; share of leaves, stems, roots and litter it burns; share of leaves, stems and roots it kills; share of the burnt ground it clears. Grass has no stems",
+   "unit": "km/h and fractions",
+   "source": "melton_2016",
+   "confidence": "medium",
+   "value": {
+    "table": {
+     "row_label": "vegetation",
+     "columns": [
+      "spread_km_h",
+      "burns_leaf",
+      "burns_stem",
+      "burns_root",
+      "burns_litter",
+      "kills_leaf",
+      "kills_stem",
+      "kills_root",
+      "clears"
+     ],
+     "rows": [
+      {
+       "label": "needleleaf_evergreen",
+       "values": [
+        0.54,
+        0.21,
+        0.06,
+        0,
+        0.15,
+        0.06,
+        0.15,
+        0.03,
+        0.2
+       ]
+      },
+      {
+       "label": "broadleaf_evergreen",
+       "values": [
+        0.4,
+        0.21,
+        0.06,
+        0,
+        0.18,
+        0.06,
+        0.15,
+        0.03,
+        0.5
+       ]
+      },
+      {
+       "label": "broadleaf_dry_deciduous",
+       "values": [
+        0.4,
+        0.21,
+        0.03,
+        0,
+        0.18,
+        0.06,
+        0.09,
+        0.03,
+        0.15
+       ]
+      },
+      {
+       "label": "grass",
+       "values": [
+        0.72,
+        0.24,
+        0,
+        0,
+        0.21,
+        0.03,
+        0,
+        0.08,
+        0.25
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "key": "fire_limits",
+   "description": "Fuel above the ground (kg C/m2) below which a fire does not take, and above which it always does; how wet, as a share of what they hold, soil and litter can be before a fire stops; chance a fire nobody fights goes out in a day; spread with no wind, as a share of the fastest",
+   "unit": "see columns",
+   "source": "melton_2016",
+   "confidence": "medium",
+   "value": {
+    "table": {
+     "row_label": "model",
+     "columns": [
+      "fuel_low",
+      "fuel_high",
+      "soil_wet",
+      "litter_wet",
+      "goes_out_per_day",
+      "still_air"
+     ],
+     "rows": [
+      {
+       "label": "ctem_2",
+       "values": [
+        0.2,
+        1.0,
+        0.3,
+        0.5,
+        0.5,
+        0.05
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "key": "root_to_shoot",
+   "description": "Weight of roots over weight of plant above the ground",
+   "unit": "ratio",
+   "source": "jackson_1996",
+   "confidence": "high",
+   "value": {
+    "table": {
+     "row_label": "biome",
+     "columns": [
+      "ratio"
+     ],
+     "rows": [
+      {
+       "label": "boreal_forest",
+       "values": [
+        0.32
+       ]
+      },
+      {
+       "label": "sclerophyllous_shrubs",
+       "values": [
+        1.2
+       ]
+      },
+      {
+       "label": "temperate_deciduous_forest",
+       "values": [
+        0.23
+       ]
+      },
+      {
+       "label": "temperate_grassland",
+       "values": [
+        3.7
+       ]
+      },
+      {
+       "label": "tropical_deciduous_forest",
+       "values": [
+        0.34
+       ]
+      },
+      {
+       "label": "tropical_evergreen_forest",
+       "values": [
+        0.19
+       ]
+      },
+      {
+       "label": "tropical_grassland_savanna",
+       "values": [
+        0.7
+       ]
+      },
+      {
+       "label": "tundra",
+       "values": [
+        6.6
+       ]
+      },
+      {
+       "label": "desert",
+       "values": [
+        4.5
+       ]
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

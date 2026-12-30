@@ -59,6 +59,7 @@ use super::scheduler::IslandScheduler;
 use super::skills::{LearningRates, Skills, Task};
 use super::timber::{self, HaulJob, HaulTask};
 use super::town;
+use super::wildfire::{WildfireModel, Wildfires};
 use super::wood_burner::{WoodBurner, WoodBurnerSpec};
 use crate::humans::feelings;
 use crate::humans::lifecycle::WALKING_MET;
@@ -409,6 +410,8 @@ pub struct IslandLifeSnapshot {
     pub accidents: Vec<Accident>,
     #[serde(default, skip_serializing_if = "Illness::is_none")]
     pub illness: Illness,
+    #[serde(default, skip_serializing_if = "Wildfires::is_none")]
+    pub wildfires: Wildfires,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub milk_from_s: BTreeMap<String, f64>,
     #[serde(default)]
@@ -559,6 +562,9 @@ pub struct IslandLife {
     /// Who is ill, and what medicine is gone.
     pub illness: Illness,
     pub illness_model: IllnessModel,
+    /// The fires burning in the wild, and what fire has done.
+    pub wildfires: Wildfires,
+    pub(super) wildfire_model: WildfireModel,
     /// When each nursing mother began to make the milk she has now (s).
     pub(super) milk_from_s: BTreeMap<String, f64>,
     pub(super) feeding_model: FeedingModel,
@@ -1000,6 +1006,7 @@ impl IslandLife {
             mining: BTreeMap::new(),
             accidents: Vec::new(),
             illness: Illness::default(),
+            wildfires: Wildfires::default(),
             milk_from_s: BTreeMap::new(),
             firewood_shed: None,
             split_wood_kg: 0.0,
@@ -1010,6 +1017,7 @@ impl IslandLife {
             physique_models: super::physique::PhysiqueModels::load_default()
                 .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
             illness_model: Self::illness_model_from(labour.library())?,
+            wildfire_model: Self::wildfire_model_from(labour.library())?,
             feeding_model: FeedingModel::from_reference(labour.library())
                 .map_err(IslandLifeError::Labour)?,
             accident_model: AccidentModel::from_reference(labour.library())
@@ -1161,6 +1169,7 @@ impl IslandLife {
             mining: self.mining.clone(),
             accidents: self.accidents.clone(),
             illness: self.illness.clone(),
+            wildfires: self.wildfires.clone(),
             milk_from_s: self.milk_from_s.clone(),
             firewood_shed: self.firewood_shed,
             split_wood_kg: self.split_wood_kg,
@@ -1374,6 +1383,7 @@ impl IslandLife {
             mining: snapshot.mining,
             accidents: snapshot.accidents,
             illness: snapshot.illness,
+            wildfires: snapshot.wildfires,
             milk_from_s: snapshot.milk_from_s,
             firewood_shed: snapshot.firewood_shed,
             split_wood_kg: snapshot.split_wood_kg,
@@ -1384,6 +1394,7 @@ impl IslandLife {
             physique_models: super::physique::PhysiqueModels::load_default()
                 .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?,
             illness_model: Self::illness_model_from(labour.library())?,
+            wildfire_model: Self::wildfire_model_from(labour.library())?,
             feeding_model: FeedingModel::from_reference(labour.library())
                 .map_err(IslandLifeError::Labour)?,
             accident_model: AccidentModel::from_reference(labour.library())
@@ -6121,6 +6132,7 @@ impl IslandLife {
             cell_area,
             self.soil_nutrients.as_ref(),
         );
+        self.wildfire_step(dt_ecology as f64)?;
         self.vegetation.step(&self.ecology, dt_ecology);
         self.regenerate_coastal_fishery(dt_ecology as f64)?;
         Ok(())
@@ -6413,6 +6425,7 @@ impl IslandLife {
                 let electric_c = self.electric_home_c()?;
                 let ctx = RegionalHumanContext {
                     canon: &self.canon,
+                    wildfires: &self.wildfires,
                     heating: super::humans::Heating {
                         lounge_c: self
                             .wood_burner
@@ -6686,6 +6699,9 @@ impl IslandLife {
         // Absent from older islands, whose digests must not change.
         if !self.accidents.is_empty() {
             h.update(canonical(&self.accidents).as_bytes());
+        }
+        if !self.wildfires.is_none() {
+            h.update(canonical(&self.wildfires).as_bytes());
         }
         if !self.illness.is_none() {
             h.update(canonical(&self.illness).as_bytes());

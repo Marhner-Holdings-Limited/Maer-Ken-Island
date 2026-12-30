@@ -112,6 +112,8 @@ pub struct RegionalHumanContext<'a> {
     pub counted_food: Option<CountedFood<'a>>,
     /// The rooms that are heated now.
     pub heating: Heating<'a>,
+    /// The fires burning in the wild.
+    pub wildfires: &'a super::wildfire::Wildfires,
     pub canon: &'a mk_core::canon::CanonLocked,
 }
 
@@ -551,6 +553,10 @@ fn observe_under(
         daylight_factor,
         indoors: house_room.is_some(),
     });
+    // Where the ground is on fire a stroll never goes well.
+    if ctx.wildfires.burns_at((r, c)) {
+        observation.hazard_index = 1.0;
+    }
     observation.wage_need = job.map_or(0.0, |j| j.wage_need);
     observation.way_to_work = job
         .map(|j| j.workplace)

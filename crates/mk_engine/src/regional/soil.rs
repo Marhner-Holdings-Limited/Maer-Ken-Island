@@ -312,6 +312,30 @@ impl SoilCarbon {
         self.pools[i].iter().sum()
     }
 
+    /// Dead plants in a cell that have not rotted yet (kg C m⁻²): RothC's
+    /// decomposable and resistant plant material.
+    pub fn undecomposed(&self, i: usize) -> f64 {
+        self.pools[i][DPM] + self.pools[i][RPM]
+    }
+
+    /// Burn a `share` of a cell's dead plants; returns what burnt.
+    pub(super) fn burn_undecomposed(&mut self, i: usize, share: f64) -> f64 {
+        let share = share.clamp(0.0, 1.0);
+        let burnt = self.undecomposed(i) * share;
+        for pool in [DPM, RPM] {
+            self.pools[i][pool] *= 1.0 - share;
+        }
+        burnt
+    }
+
+    /// Let `kgc_m2` of plants of a `biome` fall dead on a cell.
+    pub(super) fn receive_plants(&mut self, i: usize, biome: BiomeType, kgc_m2: f64) {
+        if let Some(share) = self.params.plant_dpm_share(biome) {
+            self.pools[i][DPM] += share * kgc_m2;
+            self.pools[i][RPM] += (1.0 - share) * kgc_m2;
+        }
+    }
+
     /// Nutrient-driven NPP modifier in `[0.0, 1.0]` for cell `i` relative to
     /// a healthy reference soil organic carbon stock `reference_soc_kgc_m2`.
     /// Healthy or enriched soil (`total >= reference`) returns `1.0`;

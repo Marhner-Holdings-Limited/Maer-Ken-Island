@@ -82,7 +82,7 @@ fn genome_uniform(genetics: &GeneticsSnapshot, trait_name: &str) -> f64 {
 
 /// Inverse of the standard normal CDF (Acklam's rational approximation,
 /// relative error below 1.2e-9 over the open unit interval).
-fn standard_normal_quantile(p: f64) -> f64 {
+pub(super) fn standard_normal_quantile(p: f64) -> f64 {
     const A: [f64; 6] = [
         -3.969_683_028_665_376e1,
         2.209_460_984_245_205e2,
@@ -302,6 +302,24 @@ pub fn step_lifecycle(
     if height != 1.0 || weight != 1.0 {
         human.body.height_cm *= height;
         human.body.weight_kg *= weight;
+    }
+    let mut draw_no = 0;
+    let person = human.profile.human_id.0 as u32;
+    if human.character.grow_older(
+        &mut human.profile,
+        age_before,
+        human.development.age_years,
+        || {
+            draw_no += 1;
+            rng_registry.gen_f64_01(RngKey::new(
+                SubsystemId::Humans,
+                person,
+                BIRTHDAY_EPOCH + draw_no,
+                tick,
+            ))
+        },
+    ) {
+        human.attractor_control.settle(&human.profile);
     }
     human.refresh_phase11_layers();
 
@@ -998,6 +1016,13 @@ pub fn conceive_embryo(
                 [parent_a, parent_b].map(|p| (&p.dark_triad, *p.biological_sex())),
             );
 
+            child.character = super::character::Character::inherited(
+                &mut child.profile,
+                [parent_a, parent_b].map(|p| (&p.profile, p.development.age_years)),
+                || mutation_rng.gen_f64_01(),
+            );
+            child.attractor_control.settle(&child.profile);
+
             inherit_height(&mut child, mother, father);
 
             // Write real lineage history into the child's own canonical
@@ -1044,7 +1069,6 @@ fn inherit_parent_traits(
     let parent_b_value = serde_json::to_value(&parent_b.profile).expect("profile must serialize");
 
     for section in [
-        "temperament_matrix",
         "neurocognitive_profile",
         "drive_weights",
         "hormonal_baseline_bias",
@@ -1171,6 +1195,8 @@ fn assign_birth_chart(
 /// `core_systems` would otherwise collide with a fixed chunk/epoch here).
 const GAMETE_EPOCH: u32 = 0x4741_4D45;
 const TRAIT_MUTATION_EPOCH: u32 = 0x4D55_5441;
+/// What passes and what comes at a birthday ([`super::character`]).
+const BIRTHDAY_EPOCH: u32 = 0x4249_0000;
 
 /// Order-independent RNG chunk for a parent pair, so two pairs conceiving on
 /// the same tick draw independent gametes instead of sharing one stream.
@@ -1967,6 +1993,68 @@ mod tests {
                 .abs()
                 > 1e-9
         );
+    }
+
+    #[test]
+    fn a_birthday_moves_what_somebody_is_like_and_other_minutes_do_not() {
+        let minute = 60.0 / (365.25 * 86_400.0);
+        let mut human = HumanBeing::new("birthday".to_string(), BiologicalSex::Female);
+        human.development =
+            super::super::development::DevelopmentSnapshot::new(30.0 + minute / 2.0);
+        let start = human.profile.temperament_matrix;
+        let step = |human: &mut HumanBeing, tick| {
+            step_lifecycle(human, minute, tick, &benign_observation(), &rng(), (0, 0));
+        };
+        step(&mut human, 0);
+        assert_eq!(human.profile.temperament_matrix, start);
+
+        human.development =
+            super::super::development::DevelopmentSnapshot::new(31.0 - minute / 2.0);
+        let mut again = human.clone();
+        step(&mut human, 1);
+        step(&mut again, 1);
+        assert_ne!(human.profile.temperament_matrix, start);
+        assert!(!human.character.is_unset());
+        assert_eq!(
+            human.profile.temperament_matrix,
+            again.profile.temperament_matrix
+        );
+        // What rides on the traits moved with them.
+        let mut settled = human.attractor_control.clone();
+        settled.settle(&human.profile);
+        assert_eq!(
+            (settled.stable_center, settled.crisis_center),
+            (
+                human.attractor_control.stable_center,
+                human.attractor_control.crisis_center
+            )
+        );
+    }
+
+    #[test]
+    fn a_child_is_somebody_new_not_the_average_of_its_parents() {
+        let mother = HumanBeing::new("own_mother".to_string(), BiologicalSex::Female);
+        let father = HumanBeing::new("own_father".to_string(), BiologicalSex::Male);
+        let stability =
+            |h: &HumanBeing| f64::from(h.profile.temperament_matrix.emotional_stability);
+        let average = (stability(&mother) + stability(&father)) / 2.0;
+        let children: Vec<_> = (0..40)
+            .map(|tick| conceive_embryo(&mother, &father, &rng(), tick).unwrap())
+            .collect();
+        for child in &children {
+            assert!(!child.character.is_unset());
+            let schema = child.profile.canonical_schema.as_ref().unwrap();
+            assert_eq!(
+                f64::from(schema.temperament_matrix.emotional_stability),
+                stability(child)
+            );
+        }
+        // The old blend kept every child within 0.02 of the average.
+        let far = children
+            .iter()
+            .filter(|c| (stability(c) - average).abs() > 0.05)
+            .count();
+        assert!(far > 15, "{far} of 40");
     }
 
     fn grid() -> crate::topology::GridTopology {

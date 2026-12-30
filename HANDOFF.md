@@ -1,5 +1,38 @@
 # Handoff
 
+## Fires in the wild — 2026-12-30
+
+- `regional/wildfire.rs`: lightning and people light fires as often as in New
+  Zealand. A fire needs fuel, runs downwind, slows on damp ground, stops at
+  water and goes out by itself. What burns goes to the air and what dies goes
+  to the soil, through the ledger. Figures in
+  `fixtures/reference/ecology/wildfire.json`. D90.
+- Lightning should light about four a year. Most burn next to nothing; the
+  biggest of 12,000 tried burnt 208 km2.
+- Not matched, and not tuned: the land burns about once in 52,000 years, where
+  New Zealand's sites burnt every 1,000 to 2,000 before people.
+- Not yet: fires that reach homes, people or animals, or anyone fighting one.
+- The week's digest did not move: no fire started that week.
+
+## Temperament is inherited, and people change as they age — 2026-12-30
+
+- `humans/character.rs`: a child takes 40% of how far its parents stand from
+  the average, and the rest is its own. People grow more conscientious and
+  kinder into their twenties, steadier all their lives, and less outgoing and
+  less curious later. They change places with each other, but only so far.
+  Changes come at birthdays. Figures in
+  `fixtures/reference/humans/character.json`. D54.
+- Not fitted: a grown child resembles one parent within 0.03 of the measured
+  correlation of 0.20.
+- Tried and taken out: letting temperament steer what people choose. The
+  founders, whose genome is blank, have never had their personality count in
+  their choices. With today's weights, counting it cut the week's trades from
+  626 to 71. It needs weights fitted to real behaviour first. D47.
+- The week's digest is now
+  `56cff7c66f22befc72dcfb3fbf20933079c2a55b34892e4b4fff1ab690e4ed2f`.
+  Every other check of the week passed first, and the founders did exactly what
+  they did before.
+
 ## Sleep has stages, and a crying child wakes people by the odds — 2026-12-30
 
 - `humans/sleep.rs`: light, settled, deep and dreaming sleep in cycles of about
@@ -967,7 +1000,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`0c3e005348430b24b602dea26d0515413c9dda8029a653de9094f247bc16439c`) pins one simulated week. Any change to what the founders or their world do
+  (`56cff7c66f22befc72dcfb3fbf20933079c2a55b34892e4b4fff1ab690e4ed2f`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

@@ -541,6 +541,9 @@ pub(super) mod tests {
         assert!(life.illness.infections.is_empty());
         let h = life.humans.registry.get_human("Gem-D").unwrap();
         assert_eq!((h.body.infection, h.immune.inflammation), (0.0, 0.0));
-        assert!(h.body.body_temperature_c < 37.5);
+        // Whatever they are doing may warm them; that is not a fever.
+        let from_work = h.body.heat.map_or(0.0, |heat| heat.over_c());
+        let rest_c = h.body.body_temperature_c - from_work;
+        assert!((rest_c - 37.0).abs() < 0.1, "{rest_c}");
     }
 }
