@@ -1,5 +1,26 @@
 # Handoff
 
+## Dinner is cooked, and shouts are heard — 2026-12-30
+
+- Whoever sits down first at the house cooks for everybody at home, then they
+  eat (`regional/life.rs`, `cook_or_serve`). It takes 39 minutes for each
+  person's food for a day, longer for somebody who has never cooked, and burns
+  wood for what is cooked and no longer at one steady rate. With no split wood
+  they eat it as it is. D59, D64.
+- Somebody attacked at home shouts, and may wake those asleep there. D53.
+- About one injury at work in 240 becomes a skin infection. D84.
+- Somebody paid short may leave the job, still owed the wages, and the post is
+  open to whoever wants it (`regional/society.rs`). The clinic's and school's
+  posts wait for the person who left. The People page has a section on each
+  person's work and what they want. D91.
+- Figures: `fixtures/reference/industry/household_cooking.json`,
+  `fixtures/reference/humans/voice.json` and `wounds.json`.
+- Not yet: mealtimes other than when people are hungry, cooking in the town's
+  homes, raw food being worse for them, and wounds from an attack going bad.
+- The week's digest is now
+  `47dcbc1d27e672adb8e584327e5aac024165a80a7a76b96ad6da5a9e357ae0f4`.
+  Every other check of the week passed first.
+
 ## Babies are babies, and look like their parents — 2026-12-30
 
 - `humans/milestones.rs`: a baby lies where it is put, sits, stands, crawls and
@@ -1037,7 +1058,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`4c7f190979e0cd1a5355e0141286377c0f0637cf4ae127bdab65dc6703fe438a`) pins one simulated week. Any change to what the founders or their world do
+  (`47dcbc1d27e672adb8e584327e5aac024165a80a7a76b96ad6da5a9e357ae0f4`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move
