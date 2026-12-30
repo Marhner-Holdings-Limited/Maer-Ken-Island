@@ -36,5 +36,5 @@ pub use wire::{
     Building, BuildingFootprint, Cell, Clock, Conversation, ConversationLine, Digest, Doorway,
     Economy, EconomyEntry, Estate, EstateLayout, Fire, Item, Land, OilField, Person, Physique,
     PlacedItem, Property, Rect, SpaceChoice, SpaceRect, Stocks, Structure, TimelineEntry, Town,
-    TownHome, Tree, Trees, World,
+    TownHome, Tree, Trees, Vocation, World,
 };

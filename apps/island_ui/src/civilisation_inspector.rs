@@ -528,6 +528,7 @@ mod tests {
             body_carbon_kg: Some(12.0),
             height_m: 1.70,
             physique: None,
+            vocation: None,
             cognition_provider: None,
             parent_ids: Vec::new(),
         }

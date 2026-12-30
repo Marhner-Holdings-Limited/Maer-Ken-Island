@@ -215,6 +215,24 @@ pub struct Enterprise {
     /// The payday whose pay is still waiting for somebody to process it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payroll_due_s: Option<u64>,
+    /// Those who left and are still owed wages.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub former: Vec<Employee>,
+    /// Posts somebody left.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vacancies: Vec<Vacancy>,
+}
+
+/// A post somebody left, open to whoever wants it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Vacancy {
+    pub hourly_cents: Cents,
+    pub admin: bool,
+    /// Who left it.
+    pub left_by: String,
+    /// Which of the business's posts it is, counting the vacant ones: the
+    /// practice's doctor comes first.
+    pub place: usize,
 }
 
 impl Enterprise {
@@ -228,7 +246,72 @@ impl Enterprise {
             payslips: Vec::new(),
             closes: Vec::new(),
             payroll_due_s: None,
+            former: Vec::new(),
+            vacancies: Vec::new(),
         }
+    }
+
+    /// Everyone the business may owe wages: its staff, and those who left.
+    pub fn on_the_books(&self) -> impl Iterator<Item = &Employee> {
+        self.staff.iter().chain(&self.former)
+    }
+
+    /// Whether pay earned in an earlier pay run is still owed to anybody.
+    pub fn is_behind_on_pay(&self) -> bool {
+        self.on_the_books()
+            .any(|e| e.wages_owed > 0 || e.kiwisaver_owed > 0)
+    }
+
+    /// `person` gives up their post. What they are owed stays on the books,
+    /// and the post is open.
+    pub fn resign(&mut self, person: &str) -> Result<(), EnterpriseError> {
+        let index = self.staff.iter().position(|e| e.person == person);
+        let place = (0..)
+            .filter(|at| self.vacancies.iter().all(|v| v.place != *at))
+            .nth(index.unwrap_or(0))
+            .expect("posts are numbered without end");
+        let employee = self.release(person)?;
+        self.vacancies.push(Vacancy {
+            hourly_cents: employee.hourly_cents,
+            admin: employee.admin,
+            left_by: employee.person.clone(),
+            place,
+        });
+        if employee.is_owed() {
+            self.former.push(employee);
+        }
+        Ok(())
+    }
+
+    /// `person` takes the post at `index` among the vacancies. Somebody who
+    /// comes back finds what they were owed still owed.
+    pub fn take_post(
+        &mut self,
+        pay: &PayReference,
+        index: usize,
+        person: &str,
+    ) -> Result<(), EnterpriseError> {
+        let post = self.vacancies[index].clone();
+        self.hire(pay, person, post.hourly_cents)?;
+        self.vacancies.remove(index);
+        let mut employee = self.staff.pop().expect("just hired");
+        employee.admin = post.admin;
+        if let Some(i) = self.former.iter().position(|e| e.person == person) {
+            let old = self.former.remove(i);
+            employee.hours_unpaid = old.hours_unpaid;
+            employee.leave_hours_unpaid = old.leave_hours_unpaid;
+            employee.leave_balance_hours = old.leave_balance_hours;
+            employee.wages_owed = old.wages_owed;
+            employee.kiwisaver_owed = old.kiwisaver_owed;
+        }
+        let vacant_before = self
+            .vacancies
+            .iter()
+            .filter(|v| v.place < post.place)
+            .count();
+        let at = post.place.saturating_sub(vacant_before);
+        self.staff.insert(at.min(self.staff.len()), employee);
+        Ok(())
     }
 
     pub fn holder(&self) -> Holder {
@@ -378,8 +461,7 @@ impl Enterprise {
     /// What the next pay run would take to pay everyone in full: arrears,
     /// this period's pay and the employer's KiwiSaver.
     pub fn pay_due(&self, pay: &PayReference) -> Cents {
-        self.staff
-            .iter()
+        self.on_the_books()
             .map(|e| {
                 let (gross, kiwisaver) = e.period_pay(pay);
                 e.wages_owed + gross + e.kiwisaver_owed + kiwisaver
@@ -399,7 +481,7 @@ impl Enterprise {
     ) -> Result<Vec<Payslip>, EnterpriseError> {
         let business = self.holder();
         let mut slips = Vec::new();
-        for employee in &mut self.staff {
+        for employee in self.staff.iter_mut().chain(&mut self.former) {
             let (gross, kiwisaver) = employee.period_pay(pay);
             let wages_due = employee.wages_owed + gross;
             let kiwisaver_due = employee.kiwisaver_owed + kiwisaver;
@@ -449,6 +531,7 @@ impl Enterprise {
             employee.leave_hours_unpaid = 0.0;
             slips.push(slip);
         }
+        self.former.retain(Employee::is_owed);
         self.payslips.extend(slips.iter().cloned());
         self.payroll_due_s = None;
         Ok(slips)
@@ -602,6 +685,47 @@ mod tests {
         assert_eq!(next.kiwisaver_paid, slip.kiwisaver_employer);
         assert_eq!(next.owed, 0);
         ledger.audit().unwrap();
+    }
+
+    #[test]
+    fn whoever_leaves_is_still_owed_and_their_post_is_open() {
+        let pay = pay();
+        let (mut ledger, mut shop) = (MoneyLedger::default(), Enterprise::new("Shop", vec![]));
+        for who in ["first", "second", "third"] {
+            shop.hire(&pay, who, 4_000).unwrap();
+            shop.record_hours(&pay, who, 10.0).unwrap();
+        }
+        shop.run_payroll(&mut ledger, &pay, 1).unwrap();
+        let owed = shop.pay_due(&pay);
+        assert!(shop.is_behind_on_pay() && owed > 0);
+
+        shop.resign("first").unwrap();
+        assert_eq!((shop.staff.len(), shop.former.len()), (2, 1));
+        assert_eq!(shop.pay_due(&pay), owed, "leaving settles nothing");
+        assert!(shop.resign("first").is_err());
+
+        // They think better of it: the same post, and the same debt.
+        shop.take_post(&pay, 0, "first").unwrap();
+        assert_eq!(shop.staff[0].person, "first");
+        assert!(shop.former.is_empty() && shop.vacancies.is_empty());
+        assert_eq!(shop.pay_due(&pay), owed);
+
+        shop.resign("second").unwrap();
+        ledger.issue(2, shop.holder(), owed, "takings").unwrap();
+        let slips = shop.run_payroll(&mut ledger, &pay, 3).unwrap();
+        assert!(slips.iter().any(|s| s.person == "second" && s.paid > 0));
+        assert!(shop.former.is_empty() && !shop.is_behind_on_pay());
+        shop.take_post(&pay, 0, "fourth").unwrap();
+        assert_eq!(shop.staff[1].person, "fourth");
+        assert_eq!(shop.staff[1].wages_owed, 0);
+
+        // Two leave, and come back the other way round: each to their own post.
+        shop.resign("first").unwrap();
+        shop.resign("fourth").unwrap();
+        shop.take_post(&pay, 1, "fourth").unwrap();
+        shop.take_post(&pay, 0, "first").unwrap();
+        let order: Vec<_> = shop.staff.iter().map(|s| s.person.as_str()).collect();
+        assert_eq!(order, ["first", "fourth", "third"]);
     }
 
     #[test]

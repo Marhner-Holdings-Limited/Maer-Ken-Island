@@ -66,7 +66,7 @@ use crate::humans::lifecycle::WALKING_MET;
 
 /// What a finished job teaches the one who did it: it went as planned.
 /// R14's structure, not a measured rate.
-const WORK_DONE: f64 = 0.5;
+pub(super) const WORK_DONE: f64 = 0.5;
 use crate::humans::HumanSystem;
 use crate::resource_economy::ResourceEconomyState;
 use crate::topology::GridTopology;
@@ -2532,12 +2532,34 @@ impl IslandLife {
         Ok(self.will_of(id).choose(&candidates, 0.0, &noise) != Some(Work::Fell))
     }
 
-    /// `id`'s own will, made on first use from their inherited openness.
-    fn will_of(&mut self, id: &str) -> &mut super::choice::Will {
-        let openness = self.humans.registry.get_human(id).map_or(0.0, |h| {
+    fn openness(&self, id: &str) -> f64 {
+        self.humans.registry.get_human(id).map_or(0.0, |h| {
             crate::humans::genetics::GeneticsSnapshot::from_profile(&h.profile).openness
-        });
+        })
+    }
+
+    /// `id`'s own will, made on first use from their inherited openness.
+    pub(super) fn will_of(&mut self, id: &str) -> &mut super::choice::Will {
+        let openness = self.openness(id);
         self.wills.of(&self.scenario.seed, id, openness)
+    }
+
+    /// What `id` wants to become and has come to like, to look at.
+    pub fn what_they_want(&self, id: &str) -> super::choice::Will {
+        self.wills.view(&self.scenario.seed, id, self.openness(id))
+    }
+
+    /// The tasks `id` has done, and what share of a practised hand's pace
+    /// they work at now.
+    pub fn how_good_they_are(&self, id: &str) -> Vec<(Task, f64)> {
+        let now_s = self.sim_time_s as f64;
+        let tasks = self.skills.0.get(id).into_iter().flat_map(|s| s.keys());
+        tasks
+            .map(|task| {
+                let slow = self.skills.time_factor(&self.learning, id, *task, now_s);
+                (*task, 1.0 / slow)
+            })
+            .collect()
     }
 
     /// Whether a founder is gathering outdoors and can assist a saw crew.
@@ -5257,6 +5279,9 @@ impl IslandLife {
             economy.call_scheduled_paydays(now_s);
         }
         self.take_up_payroll()?;
+        if now_s.is_multiple_of(86_400) {
+            self.fill_vacancies().map_err(IslandLifeError::Society)?;
+        }
         self.bill_homes()?;
         self.take_up_arrears()?;
         if let Some(economy) = self.money.as_mut() {
@@ -5441,6 +5466,7 @@ impl IslandLife {
                 self.moves(&slip.person, feelings::PAID);
             }
         }
+        self.weigh_the_job(name, &slips);
         Ok(slips.len())
     }
 

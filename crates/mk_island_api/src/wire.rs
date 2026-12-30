@@ -125,6 +125,10 @@ pub struct Person {
     /// Absent from a backend that does not track it.
     #[serde(default)]
     pub physique: Option<Physique>,
+    /// What they want to become, what work they have come to like, and what
+    /// they are good at. Absent from a backend that does not send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vocation: Option<Vocation>,
     /// Non-sensitive cognition provider classification: `"Native"` or `"External"`.
     /// Never carries account identifiers, credentials, tokens, or prompts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -141,6 +145,20 @@ pub struct Physique {
     pub grip_strength_kg: f64,
     pub lean_kg: f64,
     pub fat_kg: f64,
+}
+
+/// A person's own mind about work, each list strongest first.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Vocation {
+    /// Where they work, if anywhere.
+    pub works_at: Vec<String>,
+    /// How much each thing they might become matters, summing to 1.
+    pub callings: Vec<(String, f64)>,
+    /// How each kind of work they have done sits with them, -1 to 1.
+    pub liking: Vec<(String, f64)>,
+    /// Their pace at each task they have done, as a share of a practised
+    /// hand's.
+    pub pace: Vec<(String, f64)>,
 }
 
 /// The founders' estate.

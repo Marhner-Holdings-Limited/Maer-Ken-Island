@@ -234,7 +234,7 @@ impl IslandEconomy {
     ) -> Result<Vec<Payslip>, IslandEconomyError> {
         let mut slips = Vec::new();
         for enterprise in &mut self.enterprises {
-            if enterprise.staff.is_empty() {
+            if enterprise.on_the_books().next().is_none() {
                 continue;
             }
             slips.extend(enterprise.run_payroll(&mut self.ledger, pay, at_s)?);
@@ -247,7 +247,7 @@ impl IslandEconomy {
     pub fn owes_wages(&self, person: &str) -> bool {
         self.enterprises
             .iter()
-            .flat_map(|e| &e.staff)
+            .flat_map(Enterprise::on_the_books)
             .any(|s| s.person == person && s.is_owed())
     }
 
@@ -271,7 +271,8 @@ impl IslandEconomy {
     /// waiting to be processed. Returns how many businesses have pay waiting.
     pub fn call_payday(&mut self, at_s: u64) -> usize {
         for enterprise in &mut self.enterprises {
-            if enterprise.payroll_due_s.is_none() && enterprise.staff.iter().any(Employee::is_owed)
+            if enterprise.payroll_due_s.is_none()
+                && enterprise.on_the_books().any(Employee::is_owed)
             {
                 enterprise.payroll_due_s = Some(at_s);
             }
