@@ -12,7 +12,7 @@
 - It is dark once the sun is 6 degrees down, not as it sets
   (`regional/sight.rs`, `is_dark_at`). D86.
 - Whoever is awake out in a wildfire gets out of it, and nobody walks into one
-  for food (`regional/wildfire.rs`, `flee_the_fires`). D90.
+  for food (`regional/wildfire.rs`, `flee_the_fires`). It kills 3% of the wild animals where it burns. D90.
 - Partners in the town set up home together, a grown child on a wage leaves an
   over-full home, and an empty home is let again (`regional/moving_house.rs`,
   `TownHousing::moved`). `town_household` is where somebody lives now, no longer

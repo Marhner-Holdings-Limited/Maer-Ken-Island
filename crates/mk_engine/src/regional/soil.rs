@@ -336,6 +336,12 @@ impl SoilCarbon {
         }
     }
 
+    /// Animals that died in cell `i`, which rot as easily as anything does
+    /// (kg C m⁻²).
+    pub(super) fn receive_carcasses(&mut self, i: usize, kgc_m2: f64) {
+        self.pools[i][DPM] += kgc_m2;
+    }
+
     /// Nutrient-driven NPP modifier in `[0.0, 1.0]` for cell `i` relative to
     /// a healthy reference soil organic carbon stock `reference_soc_kgc_m2`.
     /// Healthy or enriched soil (`total >= reference`) returns `1.0`;

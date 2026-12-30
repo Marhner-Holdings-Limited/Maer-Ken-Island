@@ -64,6 +64,8 @@ pub struct WildfireModel {
     litter_wet: f64,
     goes_out_per_day: f64,
     still_air: f64,
+    /// Share of the animals on burnt ground that it kills.
+    kills_animals: f64,
     needleleaf: Burns,
     broadleaf: Burns,
     dry_forest: Burns,
@@ -130,6 +132,7 @@ impl WildfireModel {
             litter_wet: limit("litter_wet")?,
             goes_out_per_day: limit("goes_out_per_day")?,
             still_air: limit("still_air")?,
+            kills_animals: point("animals_killed_by_fire")?,
             needleleaf: burns("needleleaf_evergreen", "boreal_forest")?,
             broadleaf: burns("broadleaf_evergreen", "temperate_deciduous_forest")?,
             dry_forest: burns("broadleaf_dry_deciduous", "tropical_deciduous_forest")?,
@@ -262,7 +265,7 @@ impl Wildfires {
 
 /// Burn `share` of a cell, of which this fire has burnt `already`. Returns the
 /// carbon burnt off the living plants and off the litter, and that of the
-/// plants killed (kg C m⁻² of the cell).
+/// plants and animals killed (kg C m⁻² of the cell).
 fn burn_cell(
     model: &WildfireModel,
     ecology: &mut RegionalEcologyState,
@@ -293,14 +296,21 @@ fn burn_cell(
         let fruit = edible.at(i);
         edible.take(i, fruit * lost / held.max(f64::MIN_POSITIVE));
     }
+    // The rest of the animals get away, or live through it.
+    let animals = ecology.herbivore_kgc_m2.get_mut(cell.0, cell.1);
+    let carcasses = (*animals * share * model.kills_animals
+        / (1.0 - already * model.kills_animals))
+        .clamp(0.0, animals.max(0.0));
+    *animals -= carcasses;
     let biome = *ecology.biome_grid.get(cell.0, cell.1);
     let litter = ecology.soil.as_mut().map_or(0.0, |soil| {
         let of_litter = burns.above * burns.burns_litter;
         let gone = soil.burn_undecomposed(i, share * of_litter / (1.0 - already * of_litter));
         soil.receive_plants(i, biome, lost - burnt);
+        soil.receive_carcasses(i, carcasses);
         gone
     });
-    (burnt, litter, lost - burnt)
+    (burnt, litter, lost - burnt + carcasses)
 }
 
 impl IslandLife {
@@ -663,12 +673,17 @@ mod tests {
                 .iter()
                 .flatten()
                 .sum();
-            (life.ecology.biomass_kgc_m2.data().iter().sum::<f64>() + soil) * area
+            (life.ecology.biomass_kgc_m2.data().iter().sum::<f64>()
+                + life.ecology.herbivore_kgc_m2.data().iter().sum::<f64>()
+                + soil)
+                * area
         };
         let before = (
             *life.ecology.biomass_kgc_m2.get(cell.0, cell.1),
             carbon(&life),
         );
+        let animals = *life.ecology.herbivore_kgc_m2.get(cell.0, cell.1);
+        assert!(animals > 0.0);
         let mut fire = lit(cell);
         for _ in 0..40 {
             life.run_fire(&mut fire, 24.0, area / 1.0e6).unwrap();
@@ -680,6 +695,9 @@ mod tests {
         // Half of the forest it burnt over is gone, and the rest stands.
         let left = life.ecology.biomass_kgc_m2.get(cell.0, cell.1) / before.0;
         assert!((left - 0.5).abs() < 1e-9, "{left}");
+        // Three in a hundred of the animals died in it (Jolly et al. 2022).
+        let alive = life.ecology.herbivore_kgc_m2.get(cell.0, cell.1) / animals;
+        assert!((alive - 0.97).abs() < 1e-9, "{alive}");
         let smoke = before.1 - carbon(&life);
         assert!(smoke > 0.0);
         assert!((smoke / life.wildfires.smoke_kgc - 1.0).abs() < 1e-3);
