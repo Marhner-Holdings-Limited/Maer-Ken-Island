@@ -3041,6 +3041,17 @@ impl IslandLife {
                 Some((_, food)) if !at_home => *food,
                 _ => Material::PlantFood,
             };
+            let store_kg = if at_home && store_kg > 0.0 && !shopping_only {
+                let ready_kg = self.cook_or_serve(dt_s)?;
+                if ready_kg <= 0.0 {
+                    // Dinner is on the stove.
+                    self.at_table.insert(id.clone());
+                    continue;
+                }
+                ready_kg
+            } else {
+                store_kg
+            };
             if store_kg > 0.0 && !shopping_only {
                 let owner = larder.as_ref().map(|(owner, _)| owner.as_str());
                 owed_kgc = self.eat_from_store(id, owner, food, store_kg, dt_s)?;
@@ -3158,6 +3169,10 @@ impl IslandLife {
                 eaten = kg;
             }
         })?;
+        if let Some(burner) = self.wood_burner.as_mut().filter(|_| owner.is_none()) {
+            let kitchen = &mut burner.kitchen;
+            kitchen.cooked_kg = (kitchen.cooked_kg - eaten).max(0.0);
+        }
         if let Some(owner) = owner {
             self.society
                 .debit_holding(owner, food, eaten)
@@ -4767,8 +4782,124 @@ impl IslandLife {
         })
     }
 
-    /// The log burner for `dt_s`: while anyone is at home it cooks and warms
-    /// the water through its wetback at the rates HEEP measured, and when
+    /// Split wood there is to burn (kg): logs nobody has split will not (D63).
+    fn wood_to_burn_kg(&self) -> f64 {
+        self.split_wood_kg
+            .min(self.materials.stock_kg(Material::Wood))
+            .max(0.0)
+    }
+
+    /// Burn up to `wanted` kg of split wood; how much there was.
+    fn burn_split_wood(&mut self, wanted: f64, ledger: &mut Ledger) -> f64 {
+        let have = self.wood_to_burn_kg();
+        let burned = wanted.min(have);
+        if burned > 0.0 {
+            self.materials
+                .burn(Material::Wood, burned, ledger)
+                .expect("no more than the store holds");
+            self.split_wood_kg = (have - burned).max(0.0);
+        }
+        burned
+    }
+
+    /// What somebody sitting down at home can eat now (kg): what is cooked, or
+    /// everything in the pantry as it is when there is no wood to cook on.
+    /// While there is none, they spend `dt_s` cooking for everyone at home
+    /// (D59), unless somebody else is at the stove.
+    fn cook_or_serve(&mut self, dt_s: f64) -> Result<f64, IslandLifeError> {
+        let pantry_kg = self.pantry_kg();
+        let Some(burner) = self.wood_burner.as_ref() else {
+            return Ok(pantry_kg);
+        };
+        let ready_kg = burner.kitchen.cooked_kg.min(pantry_kg);
+        if ready_kg > 0.0 {
+            return Ok(ready_kg);
+        }
+        let now = self.sim_time_s;
+        let mut dish = match burner.kitchen.on_the_stove.clone() {
+            Some(dish) if dish.tended_at_s == now => return Ok(0.0),
+            Some(dish) => dish,
+            None => {
+                let meal = self.a_meal_for_everyone()?;
+                let spec = &burner.spec;
+                super::wood_burner::Dish {
+                    food_kg: meal.0,
+                    left_s: meal.1 * spec.cooking_s_per_person_day,
+                    wood_left_kg: spec.cooking_kg(meal.1),
+                    tended_at_s: now,
+                }
+            }
+        };
+        let part = if dish.left_s > dt_s {
+            dt_s / dish.left_s
+        } else {
+            1.0
+        };
+        let wood_kg = dish.wood_left_kg * part;
+        if self.wood_to_burn_kg() < wood_kg {
+            // Out of split wood: they eat it as it is.
+            if let Some(burner) = self.wood_burner.as_mut() {
+                burner.kitchen.on_the_stove = None;
+            }
+            return Ok(pantry_kg);
+        }
+        self.audited(|life, ledger| {
+            life.burn_split_wood(wood_kg, ledger);
+        })?;
+        dish.left_s -= dish.left_s * part;
+        dish.wood_left_kg -= wood_kg;
+        dish.tended_at_s = now;
+        if let Some(burner) = self.wood_burner.as_mut() {
+            burner.wood_burned_kg += wood_kg;
+            if part >= 1.0 {
+                burner.kitchen.cooked_kg = dish.food_kg;
+                burner.kitchen.on_the_stove = None;
+            } else {
+                burner.kitchen.on_the_stove = Some(dish);
+            }
+        }
+        Ok(0.0)
+    }
+
+    /// A meal for everyone at home who is owed one: how much food it is (kg),
+    /// with what they will burn while it cooks and they eat it, and how many
+    /// people's food for a day that comes to.
+    fn a_meal_for_everyone(&self) -> Result<(f64, f64), IslandLifeError> {
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
+        let (mut owed_kgc, mut days, mut people) = (0.0, 0.0, 0.0);
+        for human in self.humans.registry.iter() {
+            let id = human.agent_id();
+            if !matches!(human.profile.status, mk_core::human::HumanStatus::Alive)
+                || !self.is_at_home(id, self.standing_cell(id, rows, cols))
+            {
+                continue;
+            }
+            let owed = self.respired_since_meal.get(id).copied().unwrap_or(0.0);
+            owed_kgc += owed;
+            days += owed / self.quiet_day_kgc(id)?.max(f64::MIN_POSITIVE);
+            people += 1.0;
+        }
+        let cooking_s = self
+            .wood_burner
+            .as_ref()
+            .map_or(0.0, |b| b.spec.cooking_s_per_person_day);
+        let eating_s = crate::humans::needs::EATING_MINUTES_PER_DAY * 60.0;
+        // Everybody goes on burning a day's food a day until it is eaten:
+        // while it all cooks, and while they eat their own.
+        let until_eaten_s = days * cooking_s + days / f64::max(people, 1.0) * eating_s;
+        let more = until_eaten_s / 86_400.0;
+        Ok((
+            (owed_kgc + self.household_day_kgc(rows, cols)? * more)
+                / composition(Material::PlantFood).carbon_per_kg,
+            days + people * more,
+        ))
+    }
+
+    /// The log burner for `dt_s`: while anyone is at home it warms
+    /// the water through its wetback at the rate HEEP measured, and when
     /// they are cold it heats the lounge, from wood someone has split (D63),
     /// its carbon to the air (D59). With no split wood the burner is cold.
     fn wood_burner_step(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
@@ -4790,17 +4921,7 @@ impl IslandLife {
             return Ok(());
         }
         self.audited(|life, ledger| {
-            // Only wood someone has split will burn (D63).
-            let have = life
-                .split_wood_kg
-                .min(life.materials.stock_kg(Material::Wood));
-            let burned = wanted.min(have);
-            if burned > 0.0 {
-                life.materials
-                    .burn(Material::Wood, burned, ledger)
-                    .expect("no more than the store holds");
-                life.split_wood_kg = (have - burned).max(0.0);
-            }
+            let burned = life.burn_split_wood(wanted, ledger);
             let wetback_kwh = life
                 .wood_burner
                 .as_ref()
@@ -8836,7 +8957,76 @@ mod tests {
         assert_eq!(restored.state_digest(), life.state_digest());
     }
 
-    /// The log burner cooks, heats and runs the wetback on the house's
+    /// Dinner is cooked before it is eaten, once for everybody, on the wood
+    /// HEEP's houses cooked on; with no split wood it is eaten as it is.
+    #[test]
+    fn dinner_is_cooked_for_everybody_before_it_is_eaten() {
+        let mut life = small_patch_life();
+        let (cell, area) = (
+            life.placed.location,
+            life.domain.cell_area_m2(DomainLevel::Medium),
+        );
+        life.audited(|life, ledger| {
+            for material in [Material::Wood, Material::PlantFood] {
+                life.materials
+                    .gather_biotic(material, 10.0, &mut life.ecology, cell, area, ledger)
+                    .unwrap();
+            }
+        })
+        .unwrap();
+        life.split_wood_kg = life.materials.stock_kg(Material::Wood);
+        life.respired_since_meal.clear();
+        let mut owed_kg = 0.0;
+        for id in ["Gem-D", "Gem-K"] {
+            let third = life.quiet_day_kgc(id).unwrap() / 3.0;
+            life.respired_since_meal.insert(id.into(), third);
+            owed_kg += third / composition(Material::PlantFood).carbon_per_kg;
+        }
+        let wood = life.split_wood_kg;
+        let mut minutes = 0;
+        let ready = loop {
+            life.sim_time_s += 60;
+            let ready = life.cook_or_serve(60.0).unwrap();
+            // A second pair of hands makes it no quicker.
+            if ready > 0.0 {
+                break ready;
+            }
+            assert_eq!(life.cook_or_serve(60.0).unwrap() > 0.0, {
+                let kitchen = &life.wood_burner.as_ref().unwrap().kitchen;
+                kitchen.on_the_stove.is_none()
+            });
+            minutes += 1;
+            assert!(minutes < 120, "dinner never comes");
+        };
+        // Two thirds of a person's day: 26 minutes, and a little over for
+        // what they burn meanwhile.
+        assert!((26..32).contains(&minutes), "{minutes} minutes");
+        assert!(
+            ready >= owed_kg && ready < owed_kg * 1.2,
+            "{ready} {owed_kg}"
+        );
+        let spec = life.wood_burner.as_ref().unwrap().spec;
+        let burned = wood - life.split_wood_kg;
+        let days = f64::from(minutes) * 60.0 / spec.cooking_s_per_person_day;
+        assert!(
+            (burned / spec.cooking_kg(days) - 1.0).abs() < 0.05,
+            "{burned} kg"
+        );
+        // What is eaten is no longer waiting to be.
+        life.eat_from_store("Gem-D", None, Material::PlantFood, ready, 60.0)
+            .unwrap();
+        assert!(life.wood_burner.as_ref().unwrap().kitchen.cooked_kg < ready);
+
+        life.wood_burner.as_mut().unwrap().kitchen.cooked_kg = 0.0;
+        life.split_wood_kg = 0.0;
+        assert_eq!(
+            life.cook_or_serve(60.0).unwrap(),
+            life.pantry_kg(),
+            "eaten as it is"
+        );
+    }
+
+    /// The log burner heats and runs the wetback on the house's
     /// air-dry wood at HEEP's rates once it has been split (D63), its carbon
     /// to the air through an audit; with no split wood it is cold.
     #[test]

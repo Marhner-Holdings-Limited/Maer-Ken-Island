@@ -1,0 +1,62 @@
+{
+  "id": "household_cooking",
+  "domain": "industry",
+  "title": "How many a house cooks for, and how long cooking takes",
+  "retrieved": "2026-12-30",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "heep2006_table5",
+      "citation": "Isaacs, N. (ed.) et al. (2006). Energy Use in New Zealand Households: Report on the Year 10 Analysis for the Household Energy End-use Project (HEEP). BRANZ Study Report SR155, Judgeford. Table 5 (total annual energy consumption per person, all fuels).",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "atus2023",
+      "citation": "U.S. Bureau of Labor Statistics (2024). American Time Use Survey: 2023 results, Table 1. News release USDL-24-1208, 27 June 2024. https://www.bls.gov/news.release/archives/atus_06272024.htm",
+      "licence": "US government work; facts cited with attribution"
+    }
+  ],
+  "items": [
+    {
+      "key": "measured_house_occupants",
+      "description": "Average number of people in the houses whose energy HEEP measured",
+      "unit": "people per occupied house",
+      "source": "heep2006_table5",
+      "confidence": "medium",
+      "note": "All of HEEP's houses, not only those with a solid-fuel range.",
+      "value": {
+        "point": 2.9
+      }
+    },
+    {
+      "key": "food_preparation",
+      "description": "Time spent preparing food and clearing up",
+      "unit": "hours per person per day",
+      "source": "atus2023",
+      "confidence": "medium",
+      "note": "United States, people of 15 and over, all days of the week, main activity only. 61.2% of people did any on a given day.",
+      "value": {
+        "table": {
+          "row_label": "whom",
+          "columns": [
+            "hours"
+          ],
+          "rows": [
+            {
+              "label": "everybody",
+              "values": [
+                0.65
+              ]
+            },
+            {
+              "label": "those_who_did",
+              "values": [
+                1.05
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
