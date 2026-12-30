@@ -540,8 +540,11 @@ async fn the_world_has_its_own_roster_and_its_own_person_pages() {
             "record",
             "family",
             "physique",
+            "vocation",
         ]
     );
+    let work = sections.last().unwrap()["fields"].as_array().unwrap();
+    assert!(!work.is_empty(), "their work and what they want: {person}");
     assert!(person["where"]["space"].is_string(), "{person}");
     assert!(person["where"]["body_carbon_kg"].is_number(), "{person}");
     // How old the record is, so a page never implies it is live.
