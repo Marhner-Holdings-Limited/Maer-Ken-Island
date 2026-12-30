@@ -463,3 +463,44 @@ fn whoever_is_put_out_builds_themselves_a_hut() {
     assert!(nights.0 * 2 > nights.1, "they live in it");
     assert_eq!(life.builders.len(), 1);
 }
+
+/// The debt follows whoever was put out. Clearing it is not enough: they
+/// rent the home again once they are earning too.
+#[test]
+fn whoever_clears_the_rent_and_earns_again_goes_home() {
+    let mut life = island();
+    let (label, tenant) = first_home(&life);
+    let long_ago = life.sim_time_s;
+    let tenancy = |life: &IslandLife| {
+        life.housing
+            .as_ref()
+            .unwrap()
+            .home(&label)
+            .unwrap()
+            .tenancy
+            .clone()
+    };
+    {
+        let home = &mut life.housing.as_mut().unwrap().homes[0].tenancy;
+        home.rent_billing.bill(long_ago, 100_000);
+        home.evicted = true;
+        home.evicted_by = Some("Gem-K".into());
+    }
+    for enterprise in &mut life.money.as_mut().unwrap().enterprises {
+        enterprise.payslips.clear();
+    }
+    give_money(&mut life, &tenant, 5_000_000);
+    let held = balance(&life, Holder::Person(tenant.clone()));
+    end_the_month(&mut life);
+    let now = tenancy(&life);
+    assert_eq!(now.rent_billing.owed, 0, "they pay off what they owed");
+    assert!(balance(&life, Holder::Person(tenant.clone())) <= held - 100_000);
+    assert!(now.evicted, "but nobody has paid them for anything lately");
+
+    payslip(&mut life, &tenant, 200_000);
+    end_the_month(&mut life);
+    let now = tenancy(&life);
+    assert!(!now.evicted && now.evicted_by.is_none());
+    let person = life.humans.registry.get_human(&tenant).unwrap();
+    assert!(person.emotion.stirred(Feeling::Relief) > 0.3);
+}

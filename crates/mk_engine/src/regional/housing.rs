@@ -19,7 +19,8 @@
 //!   owner's rule). Rent a month overdue is written up by whoever keeps Gem
 //!   Homes' books. Nobody is ever put out by the world: that takes a person
 //!   who chooses to do it (`TimedActionRequest::EvictTenant`), and a
-//!   write-up to do it from.
+//!   write-up to do it from. The home stays empty and the debt stays theirs:
+//!   once they have paid it off, and are being paid again, they rent it back.
 //!
 //! Drinking water is still fetched, so there is no water bill.
 
@@ -564,7 +565,7 @@ impl IslandLife {
             let tuition = services.tuition_cents(pupils, month_s, taught);
             let earned = self.paid_since(members, at_s.saturating_sub(month_s));
             let rent = models.rent_cents_per_month(month_s, earned);
-            bills.push((household.clone(), payers, food, tuition, rent));
+            bills.push((household.clone(), payers, food, tuition, rent, earned));
         }
         let (Some(housing), Some(money), Some(tariffs)) = (
             self.housing.as_mut(),
@@ -575,18 +576,36 @@ impl IslandLife {
         };
         housing.taught_h = 0.0;
         let mut power_changed: Vec<(String, bool)> = Vec::new();
-        for (household, payers, food, tuition, rent) in bills {
-            let Some(home) = housing
-                .homes
-                .iter_mut()
-                .find(|h| h.household == household && !h.tenancy.evicted)
-            else {
+        let mut back_home: Vec<String> = Vec::new();
+        for (household, payers, food, tuition, rent, earned) in bills {
+            let Some(home) = housing.homes.iter_mut().find(|h| h.household == household) else {
                 continue;
             };
             // Someone grown has to hold the tenancy.
             let Some(first) = payers.first() else {
                 continue;
             };
+            let held: Cents = payers
+                .iter()
+                .map(|id| money.ledger.balance(&Holder::Person(id.clone())).max(0))
+                .sum();
+            let mut budget = (held - food).max(0);
+            if home.tenancy.evicted {
+                for payer in &payers {
+                    let debt = &mut home.tenancy.rent_billing;
+                    budget -= money
+                        .pay_bill(at_s, payer, debt, town::HOMES, budget)
+                        .map_err(IslandLifeError::Economy)?;
+                }
+                if home.tenancy.rent_billing.owed == 0 && earned > 0 {
+                    home.tenancy.evicted = false;
+                    home.tenancy.evicted_by = None;
+                    home.tenancy.arrears_notice = None;
+                    home.tenancy.tenant = first.clone();
+                    back_home.push(household);
+                }
+                continue;
+            }
             if !payers.contains(&home.tenancy.tenant) {
                 home.tenancy.tenant = first.clone();
             }
@@ -603,11 +622,6 @@ impl IslandLife {
             if home.school_bill.connected {
                 home.school_bill.bill(at_s, tuition);
             }
-            let held: Cents = payers
-                .iter()
-                .map(|id| money.ledger.balance(&Holder::Person(id.clone())).max(0))
-                .sum();
-            let mut budget = (held - food).max(0);
             for payer in &payers {
                 for (account, supplier) in [
                     (&mut home.tenancy.rent_billing, town::HOMES),
@@ -627,6 +641,11 @@ impl IslandLife {
             home.school_bill.review(at_s, month_s);
             if home.tenancy.rent_billing.owed == 0 {
                 home.tenancy.arrears_notice = None;
+            }
+        }
+        for household in back_home {
+            for id in households.get(&household).into_iter().flatten() {
+                self.moves(id, feelings::HOME_AGAIN);
             }
         }
         for (household, on) in power_changed {

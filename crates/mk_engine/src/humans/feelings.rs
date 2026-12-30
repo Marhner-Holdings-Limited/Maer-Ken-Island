@@ -85,6 +85,12 @@ pub const POWER_CUT: Stirs = &[
 ];
 /// Their power came back.
 pub const POWER_RESTORED: Stirs = &[(Feeling::Joy, 0.1), (Feeling::Relief, 0.4)];
+/// They have a home again after being put out of one.
+pub const HOME_AGAIN: Stirs = &[
+    (Feeling::Joy, 0.4),
+    (Feeling::Relief, 0.5),
+    (Feeling::Pride, 0.3),
+];
 /// They were put out of their home.
 pub const EVICTED: Stirs = &[
     (Feeling::Sadness, 0.5),
