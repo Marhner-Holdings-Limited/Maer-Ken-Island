@@ -302,7 +302,14 @@ const DAY: u64 = 86_400;
 /// first: 54,467 ledger audits (167 hourly water audits), 0 food and water
 /// shortfalls, Gem-D body carbon 12.9/13.0 kg, Gem-K 10.4/10.4 kg and
 /// 75 minutes a day eating; glycogen never below 0.36 for Gem-K.
-const WEEK_DIGEST: &str = "92d7b96fb6c6a5be3bd3032be5483953dfada5dfa42f08dad5a5d465afa3d698";
+///
+/// Re-pinned on 2026-12-30, from 92d7b96f..., when people came to dress for the
+/// weather and feel the cold, and the log burner to heat the lounge only when
+/// somebody there is cold (D52, D59). The rest of the test passed first: 54,530
+/// ledger audits (167 hourly water audits), 0 food and water shortfalls, Gem-D
+/// body carbon 12.9/13.0 kg, Gem-K 10.4/10.4 kg, 72 and 75 minutes a day
+/// eating; 14.1 to 18.8 °C outside, no fire, cold for 14 and 21 minutes.
+const WEEK_DIGEST: &str = "6aa72e5f0e5f21d17ed839506de9bae6b1d532d8f650b607cf9432bc542d2ce2";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -430,10 +437,23 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
     // (minutes spent eating, lowest glycogen seen): food reaches them only
     // when they choose to eat, so both are theirs.
     let mut fed: std::collections::BTreeMap<&str, (u32, f64)> = std::collections::BTreeMap::new();
+    // (coldest and warmest it was outside the house, minutes the fire heated
+    // the lounge); and for each founder (minutes felt cold, minutes
+    // shivering, lowest core temperature).
+    let (mut coldest, mut warmest, mut heated) = (f64::MAX, f64::MIN, 0);
+    let mut chilled: std::collections::BTreeMap<&str, (u32, u32, f64)> =
+        std::collections::BTreeMap::new();
     for minute in 1..=(7 * 24 * 60) {
         w.advance(60).unwrap();
+        coldest = coldest.min(w.outdoors_at_home_c());
+        warmest = warmest.max(w.outdoors_at_home_c());
+        heated += u32::from(w.wood_burner.as_ref().is_some_and(|b| b.heating));
         for id in ["Gem-D", "Gem-K"] {
             let h = w.humans.registry.get_human(id).unwrap();
+            let chill = chilled.entry(id).or_insert((0, 0, f64::MAX));
+            chill.0 += u32::from(h.needs.cold > 0.0);
+            chill.1 += u32::from(h.body.warmth.is_some_and(|b| b.shivering_met > 0.0));
+            chill.2 = chill.2.min(h.body.body_temperature_c);
             let meals = fed.entry(id).or_insert((0, 1.0));
             // Out gathering, they are eating only while they stop to eat:
             // the walk and the picking are work.
@@ -460,6 +480,10 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
             entry.2 = entry.2.max(away);
         }
     }
+    println!(
+        "outside the house {coldest:.1} to {warmest:.1} °C, lounge heated {heated} minutes; \
+         cold, shivering (minutes) and lowest core (°C): {chilled:?}"
+    );
     println!("digest {}", hex(w.state_digest()));
     let deferred_digest = hex(w.state_digest());
     println!(

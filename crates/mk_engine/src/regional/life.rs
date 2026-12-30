@@ -1089,10 +1089,8 @@ impl IslandLife {
         if life.household_water.is_none() {
             life.install_household_water()?;
         }
-        if life.wood_burner.is_none() {
-            // Saved before the house had its log burner, or newly built.
-            life.install_wood_burner()?;
-        }
+        // New, saved before the house had it, or before it heated a room.
+        life.install_wood_burner()?;
         // Saved before the island ran its oil fields, or newly built.
         life.install_industry()?;
         // Saved before the island kept money, or newly built.
@@ -1455,10 +1453,8 @@ impl IslandLife {
             // Saved before the house had a tank.
             life.install_household_water()?;
         }
-        if life.wood_burner.is_none() {
-            // Saved before the house had its log burner, or newly built.
-            life.install_wood_burner()?;
-        }
+        // New, saved before the house had it, or before it heated a room.
+        life.install_wood_burner()?;
         // Saved before the island ran its oil fields, or newly built.
         life.install_industry()?;
         // Saved before the island kept money, or newly built.
@@ -4497,14 +4493,13 @@ impl IslandLife {
     fn install_wood_burner(&mut self) -> Result<(), IslandLifeError> {
         let spec = WoodBurnerSpec::from_reference(self.labour.library())
             .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))?;
-        self.wood_burner = Some(WoodBurner::new(spec));
+        match self.wood_burner.as_mut() {
+            Some(burner) => burner.spec = spec,
+            None => self.wood_burner = Some(WoodBurner::new(spec)),
+        }
         Ok(())
     }
 
-    /// The log burner for `dt_s`: while anyone is at home it cooks, heats
-    /// the house and the hot water through its wetback at the rates HEEP
-    /// measured, from wood someone has split (D63), its carbon to the air
-    /// (D59). With no split wood the burner is cold.
     /// Opt into a wetback-heated hot-water cylinder (R4).
     pub fn enable_hot_water_cylinder(&mut self, cylinder: super::wood_burner::HotWaterCylinder) {
         self.hot_water = Some(cylinder);
@@ -4626,12 +4621,93 @@ impl IslandLife {
         Ok(ledger)
     }
 
+    /// Book the food that shivering burns, on top of what sitting or sleeping
+    /// through the cold costs.
+    fn shiver(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
+        for human in self.humans.registry.iter() {
+            let met = human.body.warmth.map_or(0.0, |w| w.shivering_met);
+            if met <= 0.0 || !matches!(human.profile.status, mk_core::human::HumanStatus::Alive) {
+                continue;
+            }
+            let kcal = self
+                .labour
+                .energy_kcal(&LabourBody::from_human(human), met, dt_s)
+                .map_err(IslandLifeError::Labour)?;
+            *self
+                .labour_kcal
+                .entry(human.agent_id().to_string())
+                .or_insert(0.0) += kcal;
+        }
+        Ok(())
+    }
+
+    /// Air temperature outside the founders' house (°C).
+    pub fn outdoors_at_home_c(&self) -> f64 {
+        let (r, c) = self.placed.location;
+        let at = |grid: &mk_core::grid::Grid2<f64>| {
+            super::levels::sample_coarse_at_medium(|a, b| *grid.get(a, b), &self.domain, r, c)
+        };
+        at(&self.physical.climate.surface_temperature) + at(&self.physical.diurnal_offset_k)
+            - crate::perception::KELVIN_TO_CELSIUS_OFFSET
+    }
+
+    /// Floor of the room with the burner in it (m²).
+    fn fire_room_m2(&self) -> f64 {
+        self.placed
+            .layout
+            .spaces
+            .iter()
+            .filter(|s| s.label == super::humans::FIRE_ROOM)
+            .map(|s| (s.rect_m.x1 - s.rect_m.x0) * (s.rect_m.y1 - s.rect_m.y0))
+            .sum()
+    }
+
+    /// Whether somebody is up at home and would feel cold sitting there with
+    /// no fire, in the warmest clothes they have.
+    fn somebody_at_home_is_cold(&self) -> bool {
+        use crate::humans::warmth::{Air, Warmth};
+        let air = Air {
+            temperature_c: self.outdoors_at_home_c(),
+            wind_m_s: 0.0,
+            roofed: true,
+            at_the_fire: true,
+        };
+        let sitting = crate::humans::lifecycle::SITTING_MET;
+        let core_c = crate::humans::body::CORE_SET_POINT_C;
+        if Warmth::feel(air, sitting, core_c, false).cold <= 0.0 {
+            return false;
+        }
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
+        self.humans.registry.iter().any(|h| {
+            matches!(h.profile.status, mk_core::human::HumanStatus::Alive)
+                && !h.circadian.asleep
+                && self.is_at_home(h.agent_id(), self.standing_cell(h.agent_id(), rows, cols))
+        })
+    }
+
+    /// The log burner for `dt_s`: while anyone is at home it cooks and warms
+    /// the water through its wetback at the rates HEEP measured, and when
+    /// they are cold it heats the lounge, from wood someone has split (D63),
+    /// its carbon to the air (D59). With no split wood the burner is cold.
     fn wood_burner_step(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
         let Some(burner) = self.wood_burner.as_ref() else {
             return Ok(());
         };
-        let wanted = burner.wanted_kg(self.people_at_home() > 0, dt_s);
+        let heating_kwh = if self.somebody_at_home_is_cold() {
+            burner
+                .spec
+                .heating_kwh(self.fire_room_m2(), self.outdoors_at_home_c(), dt_s)
+        } else {
+            0.0
+        };
+        let wanted = burner.wanted_kg(self.people_at_home() > 0, heating_kwh, dt_s);
         if wanted <= 0.0 {
+            if let Some(burner) = self.wood_burner.as_mut() {
+                burner.heating = false;
+            }
             return Ok(());
         }
         self.audited(|life, ledger| {
@@ -4652,6 +4728,7 @@ impl IslandLife {
                 .map_or(0.0, |b| b.spec.wetback_heat_kwh(wanted, burned, dt_s));
             if let Some(burner) = life.wood_burner.as_mut() {
                 burner.record(wanted, burned, dt_s);
+                burner.heating = heating_kwh > 0.0 && burned >= wanted;
             }
             if let Some(cyl) = life.hot_water.as_mut() {
                 let _ = cyl.step(wetback_kwh, 0.0, dt_s);
@@ -6277,7 +6354,17 @@ impl IslandLife {
                 let housed = self.housed_in_town();
                 let hungry_friends = self.hungry_friends();
                 self.tell_the_household_where_home_is();
+                let powered = self.town_homes_with_power();
+                let electric_c = self.electric_home_c()?;
                 let ctx = RegionalHumanContext {
+                    heating: super::humans::Heating {
+                        lounge_c: self
+                            .wood_burner
+                            .as_ref()
+                            .filter(|b| b.heating)
+                            .map(|b| b.spec.room_c),
+                        town: Some((electric_c, &powered)),
+                    },
                     jobs: &jobs,
                     town_homes: self.town_cell.map(|cell| (cell, &housed)),
                     counted_food: Some(super::humans::CountedFood {
@@ -6386,6 +6473,7 @@ impl IslandLife {
             }
             self.sleep_seconds = spent;
             self.human_store = store;
+            self.shiver(human_s as f64)?;
             for id in forget {
                 // The dead respire nothing and are owed no meal. Dropping
                 // these moves no carbon: the ledger sent their body's carbon
@@ -8479,7 +8567,14 @@ mod tests {
         life.wood_burner_step(3_600.0).unwrap();
         let after = life.wood_burner.clone().unwrap();
         let burned = wood - life.materials.stock_kg(Material::Wood);
-        let wanted = after.spec.burn_kg_per_s() * 3_600.0;
+        let heating = if life.somebody_at_home_is_cold() {
+            after
+                .spec
+                .heating_kwh(life.fire_room_m2(), life.outdoors_at_home_c(), 3_600.0)
+        } else {
+            0.0
+        };
+        let wanted = after.wanted_kg(true, heating, 3_600.0);
         assert!(
             (burned - wanted).abs() < 1e-9,
             "burned {burned} kg of {wanted}"
@@ -8488,6 +8583,111 @@ mod tests {
         assert!((life.split_wood_kg - (wood - burned)).abs() < 1e-9);
         assert_eq!(after.cold_s, burner.cold_s, "there was wood");
         assert_eq!(life.audits_closed, audits + 1, "the fire closed its books");
+    }
+
+    /// D52: on a freezing morning people in their warmest clothes still feel
+    /// cold, somebody at home lights the fire, and the cold go in to it and
+    /// are warm. With no split wood there is no fire, and shivering costs food.
+    #[test]
+    fn the_cold_go_in_to_the_fire_and_shiver_without_one() {
+        use crate::humans::warmth::WARMEST_CLO;
+        let mut scenario =
+            IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
+        scenario.estate_patch.tree_cap = 200;
+        let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
+        let run = |wood: bool| {
+            let mut life = IslandLife::bootstrap(scenario.clone(), canon.clone()).unwrap();
+            let (cell, area) = (
+                life.placed.location,
+                life.domain.cell_area_m2(DomainLevel::Medium),
+            );
+            life.audited(|life, ledger| {
+                life.materials
+                    .gather_biotic(Material::Wood, 50.0, &mut life.ecology, cell, area, ledger)
+                    .unwrap();
+            })
+            .unwrap();
+            life.split_wood_kg = if wood { 50.0 } else { 0.0 };
+            let too_warm_c = life.outdoors_at_home_c() + 5.0;
+            for offset in life.physical.diurnal_offset_k.data_mut() {
+                *offset -= too_warm_c;
+            }
+            assert!((life.outdoors_at_home_c() + 5.0).abs() < 1e-9);
+            let mut felt_cold = false;
+            let mut warmed = false;
+            let mut shivered = false;
+            for _ in 0..40 {
+                for id in ["Gem-D", "Gem-K"] {
+                    let h = life.humans.registry.get_human_mut(id).unwrap();
+                    h.circadian.asleep = false;
+                    h.needs.fatigue = 0.1;
+                }
+                life.advance(60).unwrap();
+                for id in ["Gem-D", "Gem-K"] {
+                    let h = life.humans.registry.get_human(id).unwrap();
+                    let warmth = h.body.warmth.unwrap();
+                    if h.needs.cold > 0.0 {
+                        felt_cold = true;
+                        assert_eq!(warmth.worn_clo, WARMEST_CLO, "in all they have");
+                    }
+                    shivered |= warmth.shivering_met > 0.0
+                        && life.labour_kcal.get(id).copied().unwrap_or(0.0) > 0.0;
+                    let by_the_burner = life.positions.0.get(id).is_some_and(|p| {
+                        life.placed.layout.spaces.iter().any(|s| {
+                            p.space == Space::Inside(s.id)
+                                && s.label == super::super::humans::FIRE_ROOM
+                        })
+                    });
+                    warmed |= by_the_burner && h.needs.cold == 0.0;
+                }
+            }
+            let lit = life.wood_burner.as_ref().unwrap().heating;
+            let restored = IslandLife::restore(life.canon.clone(), life.snapshot()).unwrap();
+            assert_eq!(restored.state_digest(), life.state_digest());
+            (felt_cold, lit, warmed, shivered)
+        };
+        assert_eq!(run(true), (true, true, true, true), "a fire");
+        // Without one only hard work warms them.
+        let (felt_cold, lit, _, shivered) = run(false);
+        assert!(felt_cold && !lit && shivered, "no wood");
+    }
+
+    /// D52: on a freezing night the homes with power are warm, and one cut off
+    /// is as cold as outdoors.
+    #[test]
+    fn a_town_home_without_power_is_cold() {
+        let mut scenario =
+            IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
+        scenario.estate_patch.tree_cap = 200;
+        let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
+        let mut life = IslandLife::bootstrap(scenario, canon).unwrap();
+        let too_warm_c = life.outdoors_at_home_c() + 15.0;
+        for offset in life.physical.diurnal_offset_k.data_mut() {
+            *offset -= too_warm_c;
+        }
+        let homes = &mut life.housing.as_mut().unwrap().homes;
+        homes[0].power_bill.connected = false;
+        let (cut_off, lit) = (homes[0].household.clone(), homes[1].household.clone());
+        let households = life.town_households();
+        let asleep = |life: &mut IslandLife, household: &str| {
+            let id = households[household][0].clone();
+            let human = life.humans.registry.get_human_mut(&id).unwrap();
+            human.circadian.asleep = true;
+            human.needs.fatigue = 0.9;
+            id
+        };
+        let (without, with) = (asleep(&mut life, &cut_off), asleep(&mut life, &lit));
+        life.advance(60).unwrap();
+        let clo = |id: &str| {
+            let human = life.humans.registry.get_human(id).unwrap();
+            human.body.warmth.unwrap().worn_clo
+        };
+        assert!(
+            clo(&without) > clo(&with) + 1.0,
+            "{} clo without power, {} with",
+            clo(&without),
+            clo(&with)
+        );
     }
 
     /// A founder who chooses to build, outdoors at the estate, frames the

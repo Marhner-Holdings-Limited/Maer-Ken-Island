@@ -74,6 +74,8 @@ pub struct ObservationFacts {
     pub daylight_factor: f64,
     /// Inside a room that can be darkened.
     pub indoors: bool,
+    /// The air on them, where the world knows it.
+    pub air: Option<super::warmth::Air>,
 }
 
 /// Assemble an observation from a cell's facts.
@@ -99,5 +101,6 @@ pub fn build_observation(f: &ObservationFacts) -> AgentWorldObservation {
         meals_are_counted: false,
         at_a_meal: false,
         friend_hunger: 0.0,
+        air: f.air,
     }
 }

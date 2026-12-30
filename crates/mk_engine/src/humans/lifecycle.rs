@@ -335,7 +335,27 @@ pub fn step_lifecycle(
     let activity_met = human
         .labour_met
         .or_else(|| activity_met_for(human.economy_action.kind, observation));
-    let activity = activity_met.map_or(1.0, |met| {
+    let warmth = observation.air.map(|air| {
+        let met = activity_met.unwrap_or(if human.circadian.asleep {
+            SLEEPING_MET
+        } else {
+            SITTING_MET
+        });
+        super::warmth::Warmth::feel(
+            air,
+            met,
+            human.body.body_temperature_c,
+            human.circadian.asleep,
+        )
+    });
+    // Shivering burns food as work does, on top of whatever they are doing.
+    let shivering_met = warmth.map_or(0.0, |w| w.shivering_met);
+    let working_met = if shivering_met > 0.0 {
+        Some(activity_met.unwrap_or(SITTING_MET) + shivering_met)
+    } else {
+        activity_met
+    };
+    let activity = working_met.map_or(1.0, |met| {
         (met / super::super::regional::labour::BASELINE_MET).max(1.0)
     });
     // On a step short enough to tell one meal from the next (the body
@@ -406,7 +426,12 @@ pub fn step_lifecycle(
     );
     if human.circadian.asleep
         && observation.meals_are_counted
-        && too_hungry_to_sleep(was_awake, observation.at_a_meal, &human.needs)
+        && kept_from_sleep(
+            was_awake,
+            observation.at_a_meal,
+            shivering_met > 0.0,
+            &human.needs,
+        )
     {
         human.circadian.asleep = false;
     }
@@ -416,6 +441,9 @@ pub fn step_lifecycle(
         effort,
         dt_years,
     );
+    if let Some(warmth) = warmth {
+        human.needs.cold = warmth.cold;
+    }
     consume_carried_rations(human);
     human.body = human.body.step(
         &human.needs,
@@ -424,6 +452,7 @@ pub fn step_lifecycle(
             shelter_quality: observation.shelter_quality,
             ambient_temperature_c: observation.ambient_temperature_c,
             inflammation: human.immune.inflammation,
+            warmth,
         },
     );
     human.immune = human.immune.step(
@@ -608,6 +637,8 @@ pub fn step_lifecycle(
 /// `crates/mk_engine/tests/human_realism.rs` checks them against the pack,
 /// so a pack revision cannot drift away from these silently.
 pub const WALKING_MET: f64 = 3.55;
+pub const SITTING_MET: f64 = 1.15;
+pub const SLEEPING_MET: f64 = 0.95;
 pub const HAND_MINING_MET: f64 = 6.75;
 pub const CARPENTRY_MET: f64 = 3.5;
 pub const SEXUAL_ACTIVITY_MET: f64 = 2.05;
@@ -635,19 +666,21 @@ pub fn meals_for(action: ActionKind, dt_hours: f64) -> super::needs::Meals {
 /// glycogen is gone. A choice, not a measurement.
 const HUNGER_KEEPS_AWAKE: f64 = 2.0 / 3.0;
 
-/// Whether food comes before sleep. Nobody nods off over their plate, short
+/// Whether food or warmth comes before sleep. Shivering keeps people up as
+/// hunger does. Nobody nods off over their plate, short
 /// of sleep they cannot resist. Hunger wakes a sleeper who has had some rest
 /// and keeps them up until they are properly tired again, so the starving
 /// sleep in short stretches.
-fn too_hungry_to_sleep(
+fn kept_from_sleep(
     was_awake: bool,
     at_a_meal: bool,
+    shivering: bool,
     needs: &super::needs::NeedsSnapshot,
 ) -> bool {
     use super::circadian::{
         DAY_MEAN_SLEEP_PRESSURE, INVOLUNTARY_SLEEP_PRESSURE, NORMAL_WAKING_SLEEP_PRESSURE,
     };
-    let hungry = needs.hunger >= HUNGER_KEEPS_AWAKE;
+    let hungry = shivering || needs.hunger >= HUNGER_KEEPS_AWAKE;
     let pressure = needs.fatigue;
     if was_awake {
         (at_a_meal && pressure < INVOLUNTARY_SLEEP_PRESSURE)
@@ -2407,7 +2440,7 @@ mod tests {
             n
         };
         let up = |was_awake, at_a_meal, hunger, fatigue| {
-            too_hungry_to_sleep(was_awake, at_a_meal, &needs(hunger, fatigue))
+            kept_from_sleep(was_awake, at_a_meal, false, &needs(hunger, fatigue))
         };
         // Fed people sleep as their clocks say.
         assert!(!up(true, false, 0.3, 0.6) && !up(false, false, 0.3, 0.1));
@@ -2416,5 +2449,8 @@ mod tests {
         // Hunger wakes the rested, not the exhausted.
         assert!(up(false, false, 0.8, 0.2) && !up(false, false, 0.8, 0.5));
         assert!(up(true, false, 0.8, 0.5) && !up(true, false, 0.8, 0.7));
+        // So does shivering.
+        assert!(kept_from_sleep(false, false, true, &needs(0.3, 0.2)));
+        assert!(!kept_from_sleep(false, false, true, &needs(0.3, 0.5)));
     }
 }

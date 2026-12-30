@@ -50,6 +50,7 @@ pub mod social_systems;
 pub mod spawn;
 pub mod technology;
 pub mod thought;
+pub mod warmth;
 
 pub use advanced_memory::AdvancedMemorySnapshot;
 pub use attention::AttentionSnapshot;

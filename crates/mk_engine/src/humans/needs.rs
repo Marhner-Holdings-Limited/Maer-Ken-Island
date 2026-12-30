@@ -210,6 +210,9 @@ pub struct NeedsSnapshot {
     /// Absent, so none, in states saved before company satisfied anybody.
     #[serde(default, skip_serializing_if = "is_none_at_all")]
     pub company: f64,
+    /// How cold they feel ([`super::warmth::Warmth::cold`]).
+    #[serde(default, skip_serializing_if = "is_none_at_all")]
+    pub cold: f64,
     pub status: SurvivalStatus,
 
     // Per-individual sensitivities/rates, taken from the canonical schema's
@@ -280,6 +283,7 @@ impl NeedsSnapshot {
             hunger: (1.0 - glucose).clamp(0.0, 1.0),
             thirst: 0.2,
             company: 0.0,
+            cold: 0.0,
             status: SurvivalStatus::Nourished,
             hunger_sensitivity,
             thirst_sensitivity,
@@ -421,6 +425,7 @@ impl NeedsSnapshot {
 
         Self {
             company: self.company,
+            cold: self.cold,
             glucose,
             hydration,
             fatigue,

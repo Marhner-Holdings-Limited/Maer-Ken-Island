@@ -1,0 +1,276 @@
+{
+ "id": "cold",
+ "domain": "humans",
+ "title": "Keeping warm: clothing, shivering and losing heat",
+ "retrieved": "2026-12-29",
+ "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+ "sources": [
+  {
+   "key": "iso11079",
+   "citation": "ISO 11079:2007, Ergonomics of the thermal environment: determination and interpretation of cold stress when using required clothing insulation (IREQ) and local cooling effects, Annexes A and F, as implemented and tested against Table F.1 in pythermalcomfort 4.9.1 (Tartarini and Schiavon; models/ireq.py, tests/test_ireq.py; MIT), retrieved 2026-12-29; the method is reviewed in Holmér, I. (2009) Industrial Health 47(3):228-234, doi:10.2486/indhealth.47.228",
+   "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "ashrae55",
+   "citation": "ANSI/ASHRAE Standard 55, garment and ensemble insulation tables, as tabulated in pythermalcomfort 4.9.1 (utilities.py, clo_individual_garments and clo_typical_ensembles), retrieved 2026-12-29",
+   "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "eyolfson2001",
+   "citation": "Eyolfson, D. A., Tikuisis, P., Xu, X., Weseen, G. and Giesbrecht, G. G. (2001) Measurement and prediction of peak shivering intensity in humans. Eur J Appl Physiol 84(1-2):100-106, doi:10.1007/s004210000329 (abstract, PubMed)",
+   "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "swiss_staging",
+   "citation": "The Swiss staging of accidental hypothermia, stage 2 (32-28 °C: impaired consciousness, not shivering), as evaluated by Deslarzes et al. (2016) Scand J Trauma Resusc Emerg Med 24:210 (doi:10.1186/s13049-016-0210-y) and its 2019 update (doi:10.1186/s13049-019-0636-0), retrieved 2026-12-29",
+   "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "lin_deng2008",
+   "citation": "Lin, Z. and Deng, S. (2008) A study on the thermal comfort in sleeping environments in the subtropics: measuring the total insulation values for the bedding systems commonly used in the subtropics. Building and Environment 43(5):905-916 (abstract), retrieved 2026-12-29",
+   "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "gagge",
+   "citation": "Gagge's two-node model of the body, as implemented in pythermalcomfort 4.9.1 (models/two_nodes_gagge.py), retrieved 2026-12-29",
+   "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "osczevski2005",
+   "citation": "Osczevski, R. and Bluestein, M. (2005) The new wind chill equivalent temperature chart. Bull. Am. Meteorol. Soc. 86(10):1453-1458, after Steadman (1971), as summarised by the authors' conference papers (ams.confex.com), retrieved 2026-12-29",
+   "licence": "Facts cited with attribution"
+  }
+ ],
+ "items": [
+  {
+   "key": "clothing_needed_for_comfort",
+   "description": "Basic clothing insulation that keeps somebody comfortable, at 85% humidity",
+   "unit": "mixed",
+   "source": "iso11079",
+   "confidence": "high",
+   "value": {
+    "table": {
+     "row_label": "case",
+     "columns": [
+      "air_c",
+      "wind_m_s",
+      "work_w_m2",
+      "walk_m_s",
+      "clo"
+     ],
+     "rows": [
+      {
+       "label": "0C_2ms_90W",
+       "values": [
+        0.0,
+        2.0,
+        90.0,
+        0.5,
+        3.1
+       ]
+      },
+      {
+       "label": "0C_2ms_145W",
+       "values": [
+        0.0,
+        2.0,
+        145.0,
+        0.5,
+        1.8
+       ]
+      },
+      {
+       "label": "-10C_2ms_90W",
+       "values": [
+        -10.0,
+        2.0,
+        90.0,
+        0.5,
+        4.4
+       ]
+      },
+      {
+       "label": "-20C_2ms_115W",
+       "values": [
+        -20.0,
+        2.0,
+        115.0,
+        0.5,
+        4.2
+       ]
+      },
+      {
+       "label": "-20C_7ms_115W",
+       "values": [
+        -20.0,
+        7.0,
+        115.0,
+        0.5,
+        5.9
+       ]
+      },
+      {
+       "label": "-30C_2ms_115W",
+       "values": [
+        -30.0,
+        2.0,
+        115.0,
+        0.5,
+        5.0
+       ]
+      },
+      {
+       "label": "-30C_5ms_175W",
+       "values": [
+        -30.0,
+        5.0,
+        175.0,
+        0.6084,
+        4.0
+       ]
+      }
+     ]
+    }
+   },
+   "note": "Table F.1, neutral criterion, the rows with radiant temperature equal to air temperature and clothing of air permeability 8; the walking speed is the table's, at least 0.5 m/s. The engine's own heat balance is held to these, and is used above the standard's 10 °C too."
+  },
+  {
+   "key": "warm_clothes",
+   "description": "A person's warmest clothes, each garment's insulation",
+   "unit": "clo",
+   "source": "ashrae55",
+   "confidence": "high",
+   "value": {
+    "table": {
+     "row_label": "garment",
+     "columns": [
+      "clo"
+     ],
+     "rows": [
+      {
+       "label": "mens_underwear",
+       "values": [
+        0.04
+       ]
+      },
+      {
+       "label": "long_underwear_top",
+       "values": [
+        0.2
+       ]
+      },
+      {
+       "label": "long_underwear_bottoms",
+       "values": [
+        0.15
+       ]
+      },
+      {
+       "label": "flannel_shirt",
+       "values": [
+        0.34
+       ]
+      },
+      {
+       "label": "thick_trousers",
+       "values": [
+        0.24
+       ]
+      },
+      {
+       "label": "thick_long_sleeved_jersey",
+       "values": [
+        0.36
+       ]
+      },
+      {
+       "label": "thick_double_breasted_coat",
+       "values": [
+        0.48
+       ]
+      },
+      {
+       "label": "thick_knee_socks",
+       "values": [
+        0.06
+       ]
+      },
+      {
+       "label": "boots",
+       "values": [
+        0.1
+       ]
+      }
+     ]
+    }
+   },
+   "note": "Which clothes people have is a choice; what each is worth is measured. A set of clothes is the sum of its garments."
+  },
+  {
+   "key": "summer_clothes",
+   "description": "Walking shorts and a short-sleeved shirt",
+   "unit": "clo",
+   "source": "ashrae55",
+   "confidence": "high",
+   "value": {
+    "point": 0.36
+   },
+   "note": "The lightest ensemble in the table."
+  },
+  {
+   "key": "warmest_bed",
+   "description": "The warmest of the bedding systems measured on a thermal manikin",
+   "unit": "clo",
+   "source": "lin_deng2008",
+   "confidence": "medium",
+   "value": {
+    "point": 4.89
+   },
+   "note": "Total insulation, air layer included, over mattress, nightwear and bedding; they ran from 0.90 clo."
+  },
+  {
+   "key": "peak_shivering",
+   "description": "Most heat people make by shivering, as a multiple of their resting metabolism",
+   "unit": "times rest",
+   "source": "eyolfson2001",
+   "confidence": "high",
+   "value": {
+    "point": 4.9
+   },
+   "note": "SD 0.8, 15 people cooled in water, at a core of 35.2 °C."
+  },
+  {
+   "key": "shivering_stops_below",
+   "description": "Core temperature below which people no longer shiver",
+   "unit": "°C",
+   "source": "swiss_staging",
+   "confidence": "medium",
+   "value": {
+    "point": 32.0
+   },
+   "note": "The stage is defined by the signs; temperature is typical, and the staging put about half to three fifths of real cases right."
+  },
+  {
+   "key": "heat_to_warm_a_body",
+   "description": "Heat capacity of the body",
+   "unit": "W·h/(kg·K)",
+   "source": "gagge",
+   "confidence": "high",
+   "value": {
+    "point": 0.97
+   },
+   "note": "The standard two-node figure."
+  },
+  {
+   "key": "wind_at_face_height",
+   "description": "Wind at face height as a share of the wind at 10 m",
+   "unit": "fraction",
+   "source": "osczevski2005",
+   "confidence": "medium",
+   "value": {
+    "point": 0.6667
+   },
+   "note": "Two thirds."
+  }
+ ]
+}

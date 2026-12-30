@@ -60,6 +60,8 @@ pub struct HousingModels {
     pub rent_share_of_pay: f64,
     /// Average draw of an occupied, connected home (kW).
     pub home_kw: f64,
+    /// How warm electric heating keeps a home's living room (°C).
+    pub electric_home_c: f64,
 }
 
 impl HousingModels {
@@ -75,6 +77,11 @@ impl HousingModels {
                 * CENTS_PER_DOLLAR as f64,
             rent_share_of_pay: point("income_related_rent_share_nz_2026")?,
             home_kw: point("household_electricity_kwh_per_icp_2024")? * 3_600.0 / SECONDS_PER_YEAR,
+            electric_home_c: library
+                .item(ReferenceDomain::Industry, "house_heating")
+                .and_then(|i| i.table())
+                .and_then(|t| t.get("electric_room_c", "value"))
+                .ok_or("industry/house_heating/electric_room_c is missing")?,
         })
     }
 
@@ -424,6 +431,27 @@ impl IslandLife {
             .into_iter()
             .filter(|(household, _)| let_to.contains(household.as_str()))
             .flat_map(|(_, members)| members)
+            .collect()
+    }
+
+    /// How warm electric heating keeps a home (°C). Its power is in the
+    /// average the meters already charge.
+    pub(super) fn electric_home_c(&self) -> Result<f64, IslandLifeError> {
+        Ok(self.housing_models()?.electric_home_c)
+    }
+
+    /// Those whose home in the town has power.
+    pub(super) fn town_homes_with_power(&self) -> BTreeSet<String> {
+        let Some(housing) = self.housing.as_ref().filter(|h| h.power.is_some()) else {
+            return BTreeSet::new();
+        };
+        let mut households = self.town_households();
+        housing
+            .homes
+            .iter()
+            .filter(|h| h.power_bill.connected && !h.tenancy.evicted)
+            .filter_map(|h| households.remove(&h.household))
+            .flatten()
             .collect()
     }
 

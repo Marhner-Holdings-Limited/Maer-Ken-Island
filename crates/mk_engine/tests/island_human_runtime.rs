@@ -80,6 +80,7 @@ fn ctx<'a>(b: &'a Base, energy: &'a EstateEnergy) -> RegionalHumanContext<'a> {
         jobs: &NO_JOBS,
         counted_food: None,
         town_homes: None,
+        heating: Default::default(),
         property: &b.placed.property,
         layout: &b.placed.layout,
         physical: &b.physical,
