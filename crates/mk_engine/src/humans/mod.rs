@@ -8,6 +8,7 @@ pub mod autonomy;
 pub mod body;
 pub mod bonds;
 pub mod brain_regions;
+pub mod character;
 pub mod circadian;
 pub mod cognition;
 pub mod comprehensive_emotion;
@@ -2082,6 +2083,9 @@ pub struct HumanBeing {
     /// vengeance expression — see [`dark_triad`] module docs. Stepped from
     /// real emotional state, not a pure profile projection.
     pub dark_triad: DarkTriadSnapshot,
+    /// How much of what they are like now is passing — see [`character`].
+    #[serde(default, skip_serializing_if = "character::Character::is_unset")]
+    pub character: character::Character,
     /// Activation/fatigue for the seven canon functional brain regions
     /// (Layer 1 of `ExtremeBrainDetailSchema`) — see [`brain_regions`]
     /// module docs. Stepped from real decision/emotion/memory/learning/
@@ -2403,6 +2407,10 @@ impl HumanBeing {
         profile.core_identity.biological_sex = biological_sex;
         let mut human = Self::from_profile(profile);
         human.dark_triad = DarkTriadSnapshot::sampled(&agent_id, biological_sex);
+        human.character =
+            character::Character::sampled(&mut human.profile, age_years, || rng.gen::<f64>());
+        human.attractor_control.settle(&human.profile);
+        human.refresh_phase11_layers();
         Ok(human)
     }
 
@@ -2610,6 +2618,7 @@ impl HumanBeing {
             emotion,
             comprehensive_emotion,
             dark_triad,
+            character: character::Character::default(),
             brain_regions,
             population_dynamics,
             neurochemistry,

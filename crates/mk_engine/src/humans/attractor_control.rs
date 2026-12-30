@@ -184,6 +184,14 @@ impl AttractorControlSnapshot {
         }
     }
 
+    /// Take the basins' places from what they are like now.
+    pub fn settle(&mut self, profile: &HumanProfile) {
+        let base = BaseBasins::from_temperament(profile);
+        self.stable_basin_depth = base.stable_depth;
+        self.stable_center = base.stable_center;
+        self.crisis_center = base.crisis_center;
+    }
+
     /// Advance the landscape dynamics by one tick: gradient flow pulls
     /// `psychological_position` toward whichever basin currently has the
     /// stronger local pull, perturbed by real physiological/social

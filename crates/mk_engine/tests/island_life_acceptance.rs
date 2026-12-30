@@ -322,7 +322,12 @@ const DAY: u64 = 86_400;
 /// hourly water audits), 0 food and water shortfalls, Gem-D body carbon
 /// 12.9/13.0 kg, Gem-K 10.4/10.4 kg, 73 and 75 minutes a day eating, 2.51 and
 /// 2.24 L a day drunk, asleep at home 54 of 54 and 53 of 53 hours.
-const WEEK_DIGEST: &str = "0c3e005348430b24b602dea26d0515413c9dda8029a653de9094f247bc16439c";
+///
+/// Re-pinned again on 2026-12-30, from 0c3e0053..., when temperament came to
+/// be inherited and to change with age (D54). The rest of the test passed
+/// first, with every figure as it was: the founders did the same things, and
+/// only the townspeople's traits had moved.
+const WEEK_DIGEST: &str = "56cff7c66f22befc72dcfb3fbf20933079c2a55b34892e4b4fff1ab690e4ed2f";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
