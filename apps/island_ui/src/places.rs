@@ -1,13 +1,13 @@
 //! What people have built out on the island, as map symbols (Phase 5 Task 3
 //! Step 2d): a house for each of the town's homes, and a derrick at each
-//! oil and gas field.
+//! oil and gas field. Wildfires are marked the same way, where they burn.
 //!
 //! Like the forest's marks they are drawn far larger than life. A house at
 //! the regional scale would be a thousandth of a pixel. The town's houses
 //! stand in rings around its own cell; the island does not say where each
 //! home is within it.
 
-use mk_island_api::{OilField, Terrain, Town};
+use mk_island_api::{Fire, OilField, Terrain, Town};
 
 use crate::scene::{regional_of, Point};
 
@@ -27,6 +27,8 @@ pub enum Kind {
     Derrick,
     /// One that has been worked out.
     SpentDerrick,
+    /// A wildfire's front.
+    Fire,
 }
 
 /// One symbol, placed in the regional frame.
@@ -56,8 +58,13 @@ fn stand(terrain: &Terrain, cell: (usize, usize), off: (f64, f64)) -> Option<Poi
     ))
 }
 
-/// Everything to draw for `town` and `fields`.
-pub fn symbols(terrain: &Terrain, town: Option<&Town>, fields: &[OilField]) -> Vec<Symbol> {
+/// Everything to draw for `town`, `fields` and `fires`.
+pub fn symbols(
+    terrain: &Terrain,
+    town: Option<&Town>,
+    fields: &[OilField],
+    fires: &[Fire],
+) -> Vec<Symbol> {
     let width = {
         let a = regional_of(terrain, 0.0, 0.0, 0.0);
         let b = regional_of(
@@ -106,6 +113,15 @@ pub fn symbols(terrain: &Terrain, town: Option<&Town>, fields: &[OilField]) -> V
             });
         }
     }
+    for fire in fires {
+        if let Some(base) = stand(terrain, fire.cell, (0.0, 0.0)) {
+            out.push(Symbol {
+                kind: Kind::Fire,
+                base,
+                width,
+            });
+        }
+    }
     out
 }
 
@@ -140,7 +156,7 @@ mod tests {
 
     #[test]
     fn every_home_is_drawn_once_and_none_on_top_of_another() {
-        let drawn = symbols(&terrain(), Some(&town(20)), &[]);
+        let drawn = symbols(&terrain(), Some(&town(20)), &[], &[]);
         assert_eq!(drawn.len(), 20);
         for (i, a) in drawn.iter().enumerate() {
             for b in &drawn[i + 1..] {
@@ -159,7 +175,7 @@ mod tests {
             remaining_oil_m3: oil,
             remaining_gas_gj: 0.0,
         };
-        let kinds: Vec<Kind> = symbols(&terrain(), Some(&t), &[field(1.0), field(0.0)])
+        let kinds: Vec<Kind> = symbols(&terrain(), Some(&t), &[field(1.0), field(0.0)], &[])
             .iter()
             .map(|s| s.kind)
             .collect();
@@ -181,12 +197,26 @@ mod tests {
             cell: None,
             ..town(3)
         };
-        assert!(symbols(&terrain(), Some(&unfounded), &[]).is_empty());
+        assert!(symbols(&terrain(), Some(&unfounded), &[], &[]).is_empty());
         let off = OilField {
             cell: (90, 90),
             remaining_oil_m3: 1.0,
             remaining_gas_gj: 0.0,
         };
-        assert!(symbols(&terrain(), None, &[off]).is_empty());
+        assert!(symbols(&terrain(), None, &[off], &[]).is_empty());
+    }
+
+    #[test]
+    fn a_wildfire_is_marked_where_it_burns() {
+        let fire = |cell| Fire {
+            cell,
+            burnt_km2: 0.5,
+            lit_at_s: 0,
+            lit_by_lightning: true,
+        };
+        let drawn = symbols(&terrain(), None, &[], &[fire((5, 7)), fire((90, 90))]);
+        assert_eq!(drawn.len(), 1);
+        assert_eq!(drawn[0].kind, Kind::Fire);
+        assert_eq!(drawn[0].base, regional_of(&terrain(), 750.0, 550.0, 10.0));
     }
 }

@@ -40,6 +40,12 @@ fn a_projection() -> IslandProjection {
     projection.land.rows = 960;
     projection.land.cell_size_m = 2_000.0;
     projection.stocks.audits_closed = 7;
+    projection.fires.push(mk_island_api::Fire {
+        cell: (8, 9),
+        burnt_km2: 1.25,
+        lit_at_s: 3_600,
+        lit_by_lightning: true,
+    });
     projection.digest.value = "628d33bc".to_string();
     projection.digest.at_tick = 33;
     projection.digest.current = true;
@@ -107,6 +113,7 @@ fn what_the_server_publishes_is_exactly_what_a_client_reads() {
     assert_eq!(read.estate.cell, (5, 6));
     assert_eq!(read.land.cell_size_m, 2_000.0);
     assert_eq!(read.stocks.audits_closed, 7);
+    assert_eq!(read.fires, projection.fires);
     assert_eq!(read.records_at_tick, 11);
     assert_eq!(read.economy_at_tick, 22);
     assert_eq!(read.digest.value, "628d33bc");

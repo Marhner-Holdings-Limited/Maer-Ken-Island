@@ -35,6 +35,9 @@ pub struct World {
     pub estate: Estate,
     pub land: Land,
     pub stocks: Stocks,
+    /// The wildfires burning now. Empty from a server older than the field.
+    #[serde(default)]
+    pub fires: Vec<Fire>,
     /// The tick the per-person records were last copied at.
     pub records_at_tick: u64,
     /// The tick the economy was last copied at.
@@ -199,6 +202,18 @@ pub struct Stocks {
     pub audits_closed: u64,
     pub food_shortfalls: u64,
     pub water_shortfalls: u64,
+}
+
+/// A wildfire that is burning.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Fire {
+    /// The medium-grid cell its front is in.
+    pub cell: (usize, usize),
+    /// Ground it has burnt so far (km²).
+    pub burnt_km2: f64,
+    pub lit_at_s: u64,
+    /// Lit by lightning, not by people.
+    pub lit_by_lightning: bool,
 }
 
 /// A property: who owns it, where it stands, what is on it.

@@ -219,6 +219,7 @@ body.ui-portal .site-footer .inner {
 .legend-dot.is-structure { background: #e8663c; }
 .legend-dot.is-town { background: #25bdb3; transform: rotate(45deg); border-radius: 1px; }
 .legend-dot.is-estate { background: #ffffff; border-radius: 2px; }
+.legend-dot.is-fire { background: #ff5a14; box-shadow: 0 0 0 1px #ffe08a; }
 
 .cell-strip {
   margin-top: 0.75rem;

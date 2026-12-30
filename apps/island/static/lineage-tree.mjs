@@ -637,7 +637,8 @@ function formatQty(value, digits = null) {
   const n = finiteNumber(value);
   if (n === null) return "—";
   const maxDigits = digits !== null ? digits : n < 10 ? 2 : 0;
-  return n.toLocaleString("en-US", { maximumFractionDigits: maxDigits });
+  // "negative" leaves the sign off a zero, such as the sum of no lights.
+  return n.toLocaleString("en-US", { maximumFractionDigits: maxDigits, signDisplay: "negative" });
 }
 
 function formatDollars(cents) {

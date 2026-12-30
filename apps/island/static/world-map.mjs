@@ -114,6 +114,25 @@ export function findNearestPersonAtScreen(
   return best;
 }
 
+// Where to draw each wildfire, and how big: its burnt ground to scale, but
+// never too small to see.
+export function fireMarks(fires, ground, view, width, height) {
+  if (!Array.isArray(fires) || !view?.ready || !ground?.cellM) return [];
+  return fires
+    .filter((fire) => Array.isArray(fire?.cell) && fire.cell.length === 2)
+    .map(({ cell: [row, col], burnt_km2: km2 }) => {
+      const [x, y] = metresToScreen(
+        view,
+        width,
+        height,
+        (col + 0.5) * ground.cellM,
+        (row + 0.5) * ground.cellM,
+      );
+      const acrossM = Math.sqrt((Math.max(0, km2 || 0) * 1e6) / Math.PI);
+      return { x, y, radius: Math.max(6, acrossM / view.mpp) };
+    });
+}
+
 export function formatMetres(m) {
   return m >= 2000 ? `${(m / 1000).toFixed(1)} km` : `${m.toFixed(0)} m`;
 }
@@ -330,6 +349,16 @@ export function createWorldMap({
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(sx, sy, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    for (const { x, y, radius } of fireMarks(mapWorld?.fires, ground, view, w, h)) {
+      ctx.fillStyle = "rgba(255, 90, 20, 0.55)";
+      ctx.strokeStyle = "#ffe08a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }

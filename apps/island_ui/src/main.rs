@@ -1215,7 +1215,7 @@ fn plant_the_forest(
     info!("the island's woods: {total} marks from the standing biomass");
 }
 
-/// Draw the town's houses and the oil fields' derricks, again whenever what
+/// Draw the town's houses, the oil fields' derricks and the wildfires, again whenever what
 /// they show has changed. They go with the ground, like the woods.
 fn mark_the_places(
     mut commands: Commands,
@@ -1229,7 +1229,12 @@ fn mark_the_places(
         return;
     };
     let latest = &scene.latest.0;
-    let symbols = places::symbols(ground, (*latest.town).as_ref(), &latest.oil_fields);
+    let symbols = places::symbols(
+        ground,
+        (*latest.town).as_ref(),
+        &latest.oil_fields,
+        &latest.world.fires,
+    );
     if *drawn == symbols {
         return;
     }
@@ -1243,7 +1248,7 @@ fn mark_the_places(
     };
     for symbol in &symbols {
         let w = symbol.width;
-        // A house is a block; a derrick is a tall thin spire.
+        // A house is a block, a derrick a tall thin spire, a fire a low glow.
         let (mesh, lift, colour) = match symbol.kind {
             places::Kind::Home => (
                 Mesh::from(Cuboid::new(w, 0.8 * w, w)),
@@ -1265,6 +1270,11 @@ fn mark_the_places(
                 1.5 * w,
                 Color::srgb(0.35, 0.33, 0.32),
             ),
+            places::Kind::Fire => (
+                Mesh::from(Cone::new(0.7 * w, 1.6 * w)),
+                0.8 * w,
+                Color::srgb(1.0, 0.4, 0.05),
+            ),
         };
         commands.spawn((
             Ground,
@@ -1272,6 +1282,11 @@ fn mark_the_places(
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(materials.add(StandardMaterial {
                 base_color: colour,
+                emissive: if symbol.kind == places::Kind::Fire {
+                    LinearRgba::rgb(4.0, 1.0, 0.1)
+                } else {
+                    LinearRgba::BLACK
+                },
                 perceptual_roughness: 0.8,
                 ..default()
             })),
