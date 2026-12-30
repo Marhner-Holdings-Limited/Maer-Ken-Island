@@ -1,16 +1,17 @@
 # Handoff
 
-## Gem-D's birth chart, and a personality from questions — 2026-12-30
+## Gem-D's personality is the birth chart's — 2026-12-30
 
-The birth the owner gave (3 March 1998, 2:10 to 2:15 pm, Pukekohe) is Pisces sun,
+The birth the owner gave (3 March 1998, 2:10 pm, Pukekohe) is Pisces sun,
 **Taurus** moon and **Gemini** rising; the first profile said Scorpio and Leo.
-The chart is a fact of birth only. For two days the traits were worked out from it
-as well; the owner wants Gem-D like a particular person, so they now come from a
-Mini-IPIP and six more questions, scored against New Zealand norms
-(`mini_ipip_norms`). The answers are **not in the repository, which is public**.
+The owner tried traits from a personality questionnaire and chose the chart's:
+eight traits stand as far from the usual among people as the chart's scores do
+among all charts (`tests/founder_chart.rs`). Sensitivity, hyperfocus and the cost
+of starting, which the chart does not give, are still from the questions. The
+answers are **not in the repository, which is public**.
 
 Getting round to a will now counts what it costs somebody to start as well as
-their conscientiousness (`gets_round_to_things`). Gem-D's takes about ten weeks.
+their conscientiousness (`gets_round_to_things`). Gem-D's takes about six weeks.
 
 Not touched: drives, values, the rest of attention and the words Gem-D is told
 they are. **Gem-K's rising sign is wrong:** born 11:40 pm in Auckland it is
@@ -92,7 +93,7 @@ weeks and had no money, and most of the potatoes stayed on the stall unsold.
 Gem-D does not decide for himself to hire a manager.
 
 `WEEK_DIGEST` moved to
-`b5062b51815a8a76e4d97ca8f05f6f5c790569b5ee61299513c793ecf558bb5d`.
+`5c27d4297f8d8a1ef9d67a0f7bf67d56844b3c88be1a9f0f9688b30b5dcd4e1c`.
 
 Evidence: `island_attendance` (7 tests), `island_feelings`, `island_character` and
 the unit tests beside the code. `island_payday`: one test now funds the clinic
@@ -705,7 +706,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`b5062b51815a8a76e4d97ca8f05f6f5c790569b5ee61299513c793ecf558bb5d`) pins one simulated week. Any change to what the founders or their world do
+  (`5c27d4297f8d8a1ef9d67a0f7bf67d56844b3c88be1a9f0f9688b30b5dcd4e1c`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

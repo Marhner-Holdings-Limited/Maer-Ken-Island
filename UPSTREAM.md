@@ -493,4 +493,4 @@ Human behaviour.
 3. `mk_engine::humans::autonomy` — on duty, people choose only between work and the body's needs, and work scores higher (`DUTY`). Off duty nothing changes.
 4. `mk_engine::organisms::property` — the founders' estate is Gem-D's alone (owner, 2026-12-28) and named for him. Gem-K's room, computer and account stay.
 5. `mk_engine::organisms::property` — `is_founders_estate` finds the estate by its id, since it may come to belong to somebody other than Gem-D.
-6. `mk_engine::humans` — Gem-D's moon, rising sign and elements are worked out from the birth time (owner, 2026-12-28), also in `gem_d_gemini_identity.json`; nine temperament traits, hyperfocus and the cost of starting tasks are from questions answered for Gem-D (2026-12-30).
+6. `mk_engine::humans` — Gem-D's moon, rising sign, elements and eight temperament traits are worked out from the birth time (owner, 2026-12-30), the signs also in `gem_d_gemini_identity.json`; sensitivity, hyperfocus and the cost of starting tasks are from questions answered for Gem-D.
