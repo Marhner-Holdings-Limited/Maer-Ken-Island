@@ -7,7 +7,9 @@ use std::sync::{Arc, OnceLock};
 
 use mk_core::canon::CanonLocked;
 use mk_engine::humans::emotion::Feeling;
-use mk_engine::regional::actions::{NativeTimedActionCommand, TimedActionRequest};
+use mk_engine::regional::actions::{
+    ActiveTimedActionKind, NativeTimedActionCommand, TimedActionRequest,
+};
 use mk_engine::regional::economy::enterprise::Payslip;
 use mk_engine::regional::economy::money::Holder;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
@@ -625,4 +627,69 @@ fn two_people_build_faster_than_one() {
         (0.45..0.65).contains(&ratio),
         "{together_s} s for {alone_s} s"
     );
+}
+
+/// Friends who are not close enough to be asked to share their home still
+/// come out and help build one, and it warms both sides.
+#[test]
+fn friends_come_and_help_somebody_build() {
+    let mut life = island();
+    let (_, tenant) = first_home(&life);
+    let household = |id: &str| mk_engine::regional::town::household_of(id).map(str::to_string);
+    let theirs = household(&tenant);
+    let (family, others): (Vec<String>, Vec<String>) = life
+        .townsfolk
+        .iter()
+        .cloned()
+        .partition(|id| household(id) == theirs);
+    for a in &family {
+        for b in &others {
+            life.humans.spend_time_together(a, b, 100.0);
+        }
+    }
+    life.housing.as_mut().unwrap().homes[0].tenancy.evicted = true;
+    let helping = |life: &IslandLife| {
+        life.actions
+            .active
+            .iter()
+            .find_map(|(id, a)| match &a.kind {
+                ActiveTimedActionKind::LendAHand { to } if others.contains(id) => {
+                    Some((id.clone(), to.clone()))
+                }
+                _ => None,
+            })
+    };
+    let mut minutes = 0;
+    while helping(&life).is_none() {
+        assert!(minutes < 21 * 24 * 60, "nobody came to help in three weeks");
+        assert!(
+            life.housing.as_ref().unwrap().guests.is_empty(),
+            "friends, but not close ones"
+        );
+        life.advance(60).unwrap();
+        minutes += 1;
+    }
+    let (friend, builder) = helping(&life).unwrap();
+    println!("{friend} was helping {builder} after {minutes} minutes");
+    assert!(family.contains(&builder));
+    let feels = |id: &str, feeling: Feeling| {
+        let human = life.humans.registry.get_human(id).unwrap();
+        human.emotion.stirred(feeling)
+    };
+    assert!(feels(&builder, Feeling::Gratitude) > 0.1);
+    let restored = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    assert_eq!(restored.state_digest(), life.state_digest());
+
+    // They go home again.
+    let town = life.town_cell.unwrap();
+    for _ in 0..3 * 36 {
+        life.advance(HOUR).unwrap();
+    }
+    let mut home = false;
+    for _ in 0..36 {
+        life.advance(HOUR).unwrap();
+        let human = life.humans.registry.get_human(&friend).unwrap();
+        home |= (human.position.row as usize, human.position.col as usize) == town;
+    }
+    assert!(home, "{friend} never went home");
 }
