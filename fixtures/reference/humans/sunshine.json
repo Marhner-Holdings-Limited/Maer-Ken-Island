@@ -1,0 +1,298 @@
+{
+ "id": "sunshine",
+ "domain": "humans",
+ "title": "The heat sunshine puts on a person out of doors",
+ "retrieved": "2026-12-30",
+ "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+ "sources": [
+  {
+   "key": "solarcal",
+   "citation": "The effective radiant field method for sunshine on people in ANSI/ASHRAE Standard 55-2023, with Fanger's (1970) projected areas, as implemented in pythermalcomfort 4.9.1 (Tartarini and Schiavon; models/solar_gain.py; MIT), retrieved 2026-12-30",
+   "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "iso7933",
+   "citation": "ISO 7933:2023, predicted heat strain, as implemented in pythermalcomfort 4.9.1 (models/phs.py; MIT), retrieved 2026-12-30",
+   "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "kasten_1980",
+   "citation": "Kasten, F. and Czeplak, G. (1980) Solar and terrestrial radiation dependent on the amount and type of cloud. Solar Energy 24(2), 177-189, doi:10.1016/0038-092X(80)90391-6, as given by Ahamed, M. S., Guo, H. and Tanino, K. (2017) CSBE17057, Equation 1, https://library.csbe-scgab.ca/docs/meetings/2017/CSBE17057.pdf",
+   "licence": "Facts cited with attribution"
+  }
+ ],
+ "items": [
+  {
+   "key": "sunshine_on_a_body",
+   "description": "Share of a standing body that faces its surroundings; short-wave light it and its clothes absorb; long-wave they absorb; light from the open sky over light straight from the sun; heat radiated for each degree (W/(m2 K))",
+   "unit": "see columns",
+   "source": "solarcal",
+   "confidence": "high",
+   "value": {
+    "table": {
+     "row_label": "posture",
+     "columns": [
+      "facing",
+      "absorbs_light",
+      "absorbs_heat",
+      "sky_over_sun",
+      "radiated"
+     ],
+     "rows": [
+      {
+       "label": "standing",
+       "values": [
+        0.725,
+        0.7,
+        0.95,
+        0.2,
+        6.0
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "key": "body_facing_the_sun",
+   "description": "Share of a standing body's facing area that the sun sees, by its height in the sky",
+   "unit": "fraction",
+   "source": "solarcal",
+   "confidence": "high",
+   "note": "Mean over every way the person can be turned, from the table of thirteen directions.",
+   "value": {
+    "table": {
+     "row_label": "altitude_deg",
+     "columns": [
+      "share"
+     ],
+     "rows": [
+      {
+       "label": "0",
+       "values": [
+        0.299
+       ]
+      },
+      {
+       "label": "15",
+       "values": [
+        0.299
+       ]
+      },
+      {
+       "label": "30",
+       "values": [
+        0.2683
+       ]
+      },
+      {
+       "label": "45",
+       "values": [
+        0.2194
+       ]
+      },
+      {
+       "label": "60",
+       "values": [
+        0.1739
+       ]
+      },
+      {
+       "label": "75",
+       "values": [
+        0.122
+       ]
+      },
+      {
+       "label": "90",
+       "values": [
+        0.082
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "key": "cloud_and_sunshine",
+   "description": "Light under a sky with a share n of cloud, over that under a clear one: 1 - cut n^power",
+   "unit": "see columns",
+   "source": "kasten_1980",
+   "confidence": "medium",
+   "value": {
+    "table": {
+     "row_label": "model",
+     "columns": [
+      "cut",
+      "power"
+     ],
+     "rows": [
+      {
+       "label": "kasten_czeplak",
+       "values": [
+        0.75,
+        3.4
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "key": "sunshine_by_the_reference_code",
+   "description": "Heat put on a standing body in the open over ground that reflects 0.21, by the sun's height and the light straight from it",
+   "unit": "W/m2",
+   "source": "solarcal",
+   "confidence": "high",
+   "note": "Computed with pythermalcomfort 4.9.1, mean over every way the person can be turned.",
+   "value": {
+    "table": {
+     "row_label": "case",
+     "columns": [
+      "altitude_deg",
+      "direct_w_m2",
+      "heat_w_m2"
+     ],
+     "rows": [
+      {
+       "label": "15deg",
+       "values": [
+        15,
+        500,
+        119.43
+       ]
+      },
+      {
+       "label": "30deg",
+       "values": [
+        30,
+        700,
+        165.22
+       ]
+      },
+      {
+       "label": "45deg",
+       "values": [
+        45,
+        800,
+        177.21
+       ]
+      },
+      {
+       "label": "60deg",
+       "values": [
+        60,
+        900,
+        185.49
+       ]
+      },
+      {
+       "label": "75deg",
+       "values": [
+        75,
+        900,
+        165.59
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "key": "eight_hours_in_the_sun_by_the_reference_code",
+   "description": "Water lost and core temperature after eight hours of work with hotter things about than the air, 1.80 m and 75 kg, acclimatized",
+   "unit": "mixed",
+   "source": "iso7933",
+   "confidence": "high",
+   "note": "Computed with pythermalcomfort 4.9.1. A walking speed of 0 is somebody standing.",
+   "value": {
+    "table": {
+     "row_label": "case",
+     "columns": [
+      "air_c",
+      "radiant_c",
+      "humidity",
+      "wind_m_s",
+      "walk_m_s",
+      "work_w",
+      "clo",
+      "water_lost_kg",
+      "core_c"
+     ],
+     "rows": [
+      {
+       "label": "25C_55C_250W",
+       "values": [
+        25,
+        55,
+        0.5,
+        0.3,
+        0,
+        250,
+        0.5,
+        3.838,
+        37.371
+       ]
+      },
+      {
+       "label": "20C_50C_300W",
+       "values": [
+        20,
+        50,
+        0.6,
+        1.0,
+        0,
+        300,
+        0.36,
+        2.411,
+        37.394
+       ]
+      },
+      {
+       "label": "30C_60C_300W",
+       "values": [
+        30,
+        60,
+        0.5,
+        1.0,
+        0,
+        300,
+        0.5,
+        4.707,
+        37.575
+       ]
+      },
+      {
+       "label": "18C_45C_390W",
+       "values": [
+        18,
+        45,
+        0.7,
+        0.3,
+        1.3333,
+        390,
+        0.36,
+        2.203,
+        37.473
+       ]
+      },
+      {
+       "label": "28C_45C_450W",
+       "values": [
+        28,
+        45,
+        0.6,
+        2.0,
+        0,
+        450,
+        0.5,
+        4.583,
+        37.888
+       ]
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

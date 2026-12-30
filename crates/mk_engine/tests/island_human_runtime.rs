@@ -143,6 +143,35 @@ fn a_fire_is_a_danger_where_it_burns_and_nowhere_else() {
     assert!(see((here.0 + 1, here.1)) < 1.0);
 }
 
+#[test]
+fn the_sun_warms_people_outdoors_and_not_under_a_roof() {
+    let b = base();
+    let (humans, positions) =
+        bootstrap_regional_humans(&b.placed.property, &b.placed.layout, &b.domain).unwrap();
+    let cell = humans.registry.get_human("Gem-D").unwrap().position;
+    let occ = occupancy(b, &[cell]);
+    let mut physical = b.physical.clone();
+    let mut sun = |toa_w_m2: f64, positions: &HumanEstatePositions| {
+        physical.insolation.toa_w_m2.data_mut().fill(toa_w_m2);
+        let ctx = RegionalHumanContext {
+            physical: &physical,
+            ..ctx(b, &b.energy)
+        };
+        let air = observe(&ctx, positions, &occ, 0, &cell, "Gem-D")
+            .air
+            .unwrap();
+        assert!(air.shade_near || air.sun_w_m2 == 0.0);
+        air.sun_w_m2
+    };
+    let outdoors = HumanEstatePositions::default();
+    let noon = sun(1_000.0, &outdoors);
+    assert!((1.0..250.0).contains(&noon), "{noon} W/m2");
+    assert!(sun(200.0, &outdoors) < noon);
+    assert_eq!(sun(0.0, &outdoors), 0.0);
+    // In bed at home.
+    assert_eq!(sun(1_000.0, &positions), 0.0);
+}
+
 fn space_named(b: &Base, label: &str) -> Space {
     Space::Inside(
         b.placed

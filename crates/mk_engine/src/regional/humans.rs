@@ -32,6 +32,7 @@ use crate::agents::{AgentWorldObservation, GridPosition};
 use crate::humans::observation::{
     biome_shelter_quality, build_observation, property_grants_computer, ObservationFacts,
 };
+use crate::humans::sunshine::Sunshine;
 use crate::humans::warmth::{Air, WIND_AT_BODY_HEIGHT};
 use crate::humans::HumanSystem;
 use crate::organisms::property::{PropertyBuildingKind, PropertySystem, StarterProperty};
@@ -373,6 +374,34 @@ pub fn observe(
     observe_under(ctx, positions, occupancy, tick, position, agent_id, peak)
 }
 
+/// The sunshine over medium `cell`, of which trees shade `canopy`.
+fn sunshine_at(ctx: &RegionalHumanContext<'_>, cell: (usize, usize), canopy: f64) -> Sunshine {
+    use super::climate;
+    let physical = ctx.physical;
+    let sample = |grid: &Grid2<f64>| {
+        sample_coarse_at_medium(|a, b| *grid.get(a, b), ctx.domain, cell.0, cell.1)
+    };
+    let above_w_m2 = sample(&physical.insolation.toa_w_m2);
+    let orbit = crate::orbit::step_orbit(ctx.canon, physical.sim_time_seconds);
+    let straight_w_m2 = ctx.canon.solar_constant_w_m2 / (orbit.r_over_a * orbit.r_over_a);
+    let elevation_m = ctx
+        .physical
+        .geophysics
+        .elevation_m
+        .get(cell.0, cell.1)
+        .max(0.0);
+    let through = (climate::CLEAR_SKY_TRANSMITTANCE
+        + climate::CLEAR_SKY_TRANSMITTANCE_PER_M * elevation_m)
+        .min(1.0);
+    Sunshine {
+        clear_w_m2: above_w_m2 * through,
+        height: above_w_m2 / straight_w_m2,
+        cloud: climate::cloud_share(sample(&physical.weather.precipitation)),
+        ground_reflects: climate::LAND_ALBEDO,
+        shaded: canopy,
+    }
+}
+
 /// [`observe`], given the [`peak_insolation`] everyone looking this step
 /// shares.
 fn observe_under(
@@ -495,6 +524,7 @@ fn observe_under(
             .filter(|(_, homes)| in_town_home && homes.contains(agent_id))
             .map(|(c, _)| c)
     };
+    let canopy = biome.map_or(0.0, |b| mk_core::biomes::biome_properties(b).canopy_cover);
     let wind_m_s = if roofed {
         0.0
     } else {
@@ -520,6 +550,15 @@ fn observe_under(
         wind_m_s,
         roofed,
         at_the_fire: by_the_burner || in_town_home,
+        sun_w_m2: if roofed {
+            0.0
+        } else {
+            sunshine_at(ctx, (r, c), canopy).on_a_body_w_m2()
+        },
+        // Any tree will do, or the side of a building.
+        shade_near: canopy > 0.0
+            || here.is_some()
+            || ctx.town_homes.is_some_and(|(cell, _)| cell == (r, c)),
     };
     let mut observation = build_observation(&ObservationFacts {
         tick,

@@ -362,7 +362,8 @@ pub fn step_lifecycle(
         height_cm: human.body.height_cm,
         weight_kg: human.body.weight_kg,
     };
-    let warmth = observation.air.map(|air| {
+    let on_them = observation.air.map(|air| air_on(human, air));
+    let warmth = on_them.map(|air| {
         super::warmth::Warmth::feel(
             air,
             met,
@@ -381,7 +382,7 @@ pub fn step_lifecycle(
     let activity = working_met.map_or(1.0, |met| {
         (met / super::super::regional::labour::BASELINE_MET).max(1.0)
     });
-    let heat = observation.air.zip(warmth).map(|(air, warmth)| {
+    let heat = on_them.zip(warmth).map(|(air, warmth)| {
         human.body.heat.unwrap_or_default().step(
             air,
             met + shivering_met,
@@ -775,6 +776,21 @@ pub fn drinks_for(action: ActionKind, dt_hours: f64) -> super::needs::Drinks {
 /// Whether `action` is one a human drinks during.
 pub fn is_drinking(action: ActionKind) -> bool {
     matches!(action, ActionKind::SeekWater)
+}
+
+/// The air on somebody where they choose to be in it: whoever is hot and has
+/// nothing to do goes and sits in the shade.
+fn air_on(human: &HumanBeing, air: super::warmth::Air) -> super::warmth::Air {
+    let resting = human.labour_met.is_none()
+        && matches!(
+            human.economy_action.kind,
+            ActionKind::Rest | ActionKind::SeekShelter
+        );
+    if resting && human.needs.hot > 0.0 {
+        air.out_of_the_sun()
+    } else {
+        air
+    }
 }
 
 /// The metabolic equivalent of `action` where the packs give one, given what
@@ -2029,6 +2045,32 @@ mod tests {
                 human.attractor_control.crisis_center
             )
         );
+    }
+
+    #[test]
+    fn the_hot_rest_in_the_shade_and_the_busy_stay_in_the_sun() {
+        let air = super::super::warmth::Air {
+            temperature_c: 28.0,
+            wind_m_s: 1.0,
+            humidity: 0.6,
+            roofed: false,
+            at_the_fire: false,
+            sun_w_m2: 180.0,
+            shade_near: true,
+        };
+        let mut human = HumanBeing::new("sunny".to_string(), BiologicalSex::Female);
+        human.economy_action.kind = ActionKind::Rest;
+        human.needs.hot = 0.0;
+        assert_eq!(air_on(&human, air).sun_w_m2, 180.0);
+        human.needs.hot = 0.3;
+        assert_eq!(air_on(&human, air).sun_w_m2, 0.0);
+        let bare = super::super::warmth::Air {
+            shade_near: false,
+            ..air
+        };
+        assert_eq!(air_on(&human, bare).sun_w_m2, 180.0);
+        human.labour_met = Some(4.0);
+        assert_eq!(air_on(&human, air).sun_w_m2, 180.0);
     }
 
     #[test]
