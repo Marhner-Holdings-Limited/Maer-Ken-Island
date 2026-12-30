@@ -1920,6 +1920,7 @@ impl WorldState {
                 wage_need: 0.0,
                 way_to_work: None,
                 laden_walking_met: None,
+                work_pull: None,
                 meals_are_counted: false,
                 at_a_meal: false,
                 friend_hunger: 0.0,

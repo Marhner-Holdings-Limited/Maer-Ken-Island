@@ -398,3 +398,68 @@ fn a_household_that_buys_its_home_owes_the_bank_and_no_more_rent() {
     let restored = IslandLife::restore(canon(), serde_json::from_str(&json).unwrap()).unwrap();
     assert_eq!(restored.housing, life.housing);
 }
+
+/// Whoever is put out builds a hut out of town, in their own time and out of
+/// wood they cut, and it keeps the weather off them.
+#[test]
+fn whoever_is_put_out_builds_themselves_a_hut() {
+    let mut life = island();
+    let (house_label, tenant) = first_home(&life);
+    let household = |life: &IslandLife| {
+        life.townsfolk
+            .iter()
+            .filter(|id| {
+                mk_engine::regional::town::household_of(id)
+                    == mk_engine::regional::town::household_of(&tenant)
+            })
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    fall_behind(&mut life);
+    life.advance(2 * DAY).unwrap();
+    assert!(life.economy.structures.is_empty(), "everybody has a home");
+    life.submit_native_timed_action(NativeTimedActionCommand {
+        inhabitant_id: "Gem-K".into(),
+        request: TimedActionRequest::EvictTenant { house_label },
+    })
+    .expect("the landlord may");
+    let mut hours = 0;
+    while life.builders.is_empty() && hours < 21 * 24 {
+        life.advance(HOUR).unwrap();
+        hours += 1;
+    }
+    let (id, builder) = life.builders.iter().next().expect("a hut in three weeks");
+    println!("{builder} had a hut after {hours} hours");
+    assert!(household(&life).contains(builder));
+    let hut = life
+        .economy
+        .structures
+        .iter()
+        .find(|s| s.id == *id)
+        .unwrap();
+    let cell = (hut.position.row as usize, hut.position.col as usize);
+    assert_ne!(Some(cell), life.town_cell);
+    let roofs = life.built_roofs();
+    for id in household(&life) {
+        assert!(roofs.over(&id, cell) >= 0.8, "{id} lives there too");
+    }
+    assert_eq!(roofs.over("Gem-D", cell), 0.0, "and nobody else does");
+
+    // One hut does, and a save keeps whose it is.
+    let restored = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    assert_eq!(restored.builders, life.builders);
+    assert_eq!(restored.state_digest(), life.state_digest());
+    let builder = builder.clone();
+    let mut nights = (0, 0);
+    for _ in 0..5 * 36 {
+        life.advance(HOUR).unwrap();
+        let human = life.humans.registry.get_human(&builder).unwrap();
+        if human.circadian.asleep {
+            let there = (human.position.row as usize, human.position.col as usize) == cell;
+            nights = (nights.0 + u32::from(there), nights.1 + 1);
+        }
+    }
+    println!("asleep in it {} of {} hours", nights.0, nights.1);
+    assert!(nights.0 * 2 > nights.1, "they live in it");
+    assert_eq!(life.builders.len(), 1);
+}

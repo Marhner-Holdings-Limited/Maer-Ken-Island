@@ -10,6 +10,7 @@
 //! thing to conscious beings with free will who can be who they want to be
 //! and do what they want to do").
 
+pub use crate::agents::WorkPull;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -31,6 +32,7 @@ pub enum Work {
     Craft,
     TendFire,
     ServeTown,
+    Cook,
 }
 
 /// What a person may want to become. Drawn from their personality at
@@ -59,7 +61,7 @@ impl Work {
             | Work::Hunt => Some(Calling::Provider),
             Work::Build | Work::Craft => Some(Calling::Builder),
             Work::Pan => Some(Calling::Prospector),
-            Work::TendFire | Work::ServeTown => Some(Calling::Caretaker),
+            Work::TendFire | Work::ServeTown | Work::Cook => Some(Calling::Caretaker),
             Work::Rest => None,
         }
     }
@@ -116,6 +118,9 @@ pub struct Will {
     /// gold, kg per day there), by the place's id.
     #[serde(default)]
     pub places: BTreeMap<u32, f64>,
+    /// The day they last took something from each kind of work.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub last_day: BTreeMap<Work, u64>,
 }
 
 /// How fast liking and callings move with each outcome. A modelling
@@ -141,6 +146,7 @@ impl Will {
             callings,
             openness: openness.clamp(0.0, 1.0),
             places: BTreeMap::new(),
+            last_day: BTreeMap::new(),
         }
     }
 
@@ -263,6 +269,29 @@ impl Will {
         }
     }
 
+    /// Which of the estate's kinds of work draws them, against the others:
+    /// bringing in wood, panning for gold, or building.
+    pub fn work_pull(&self) -> WorkPull {
+        let gather = 0.5 * (self.aspiration_score(Work::Fell) + self.aspiration_score(Work::Haul));
+        let mine = self.aspiration_score(Work::Pan);
+        let build = self.aspiration_score(Work::Build);
+        let mean = (gather + mine + build) / 3.0;
+        WorkPull {
+            gather: gather - mean,
+            mine: mine - mean,
+            build: build - mean,
+        }
+    }
+
+    /// What came of doing `work` on `day`. A day of it is one lesson,
+    /// however many logs or meals that was, or whatever comes in the smallest
+    /// pieces would be what everybody wants to be.
+    pub fn learn_on(&mut self, day: u64, work: Work, outcome: f64) {
+        if self.last_day.insert(work, day) != Some(day) {
+            self.learn(work, outcome);
+        }
+    }
+
     /// What came of doing `work`: `outcome` from -1 (hurt, failed,
     /// exhausted) to 1 (it answered the need and went well).
     pub fn learn(&mut self, work: Work, outcome: f64) {
@@ -320,6 +349,29 @@ impl Wills {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_calling_turns_somebody_to_one_work_and_not_to_more_of_it() {
+        let prospector = Will::new(0.0, [0.1, 0.1, 0.7, 0.1]).work_pull();
+        assert!(prospector.mine > 0.0 && prospector.gather < 0.0 && prospector.build < 0.0);
+        let sum = prospector.mine + prospector.gather + prospector.build;
+        assert!(sum.abs() < 1e-12, "{sum}");
+        let undecided = Will::new(0.0, [0.25; 4]).work_pull();
+        assert!(undecided.mine.abs() < 1e-12 && undecided.build.abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_day_of_a_kind_of_work_is_one_lesson() {
+        let mut will = Will::new(0.0, [0.25; 4]);
+        for _ in 0..20 {
+            will.learn_on(3, Work::Cook, 0.5);
+        }
+        let once = will.liking[&Work::Cook];
+        assert!((once - LEARNING * 0.5).abs() < 1e-12, "{once}");
+        will.learn_on(4, Work::Cook, 0.5);
+        assert!(will.liking[&Work::Cook] > once);
+        assert!(will.callings[&Calling::Caretaker] > 0.0);
+    }
 
     #[test]
     fn people_go_back_to_the_place_that_paid() {

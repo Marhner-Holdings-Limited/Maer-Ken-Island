@@ -14,6 +14,7 @@ use mk_island::{DomainLevel, IslandDomain};
 use serde::{Deserialize, Serialize};
 
 use super::at_sea::{Mooring, Swimmer, ANCHOR_S};
+use super::choice::Work;
 use super::economy::enterprise::PayReference;
 use super::embodiment::{CognitionProvider, EmbodimentError, MINIMUM_ADULT_CONSENT_AGE_YEARS};
 use super::estate_layout::Space;
@@ -23,7 +24,7 @@ use super::humans::{medium_cell_of, EstatePosition};
 use super::industry::fishery::{FishStock, FisheryError, FisheryModel, Resilience};
 use super::labour::{LabourBody, LabourError, LabourTool};
 use super::life::{
-    IslandLife, IslandLifeError, AWAKE_AT_HOME_ACTIVITY, EXCRETION_TO_SOIL_FRACTION,
+    IslandLife, IslandLifeError, AWAKE_AT_HOME_ACTIVITY, EXCRETION_TO_SOIL_FRACTION, WORK_DONE,
 };
 use super::materials::{composition, Material, SOIL_DRINKABLE_FRACTION};
 use super::resources::{ResourceError, SecondaryModels, SiteKind};
@@ -998,7 +999,7 @@ fn structure_floor_m2(id: RecipeId) -> f64 {
     }
 }
 
-fn min_structure_wood_kg(id: RecipeId) -> f64 {
+pub(super) fn min_structure_wood_kg(id: RecipeId) -> f64 {
     match id {
         RecipeId::WoodenShelter => 40.0,
         RecipeId::Storage => 60.0,
@@ -1028,6 +1029,7 @@ impl IslandLife {
             self.society.credit_holding(id, Material::Meat, caught_kg);
             self.skills
                 .practise(&self.learning, id, Task::Foraging, 1.0, now_s as f64);
+            self.came_of(id, Work::Fish, WORK_DONE);
         }
         Ok(caught_kg)
     }
@@ -2229,6 +2231,7 @@ impl IslandLife {
                     );
                     self.skills
                         .practise(&self.learning, &id, Task::Building, 1.0, now_s);
+                    self.came_of(&id, Work::Build, WORK_DONE);
                     amount = wood_kg;
                 }
                 // The boat and its people are where they got to already.
@@ -2291,6 +2294,7 @@ impl IslandLife {
                         self.society.credit_holding(&id, Material::Wood, harvested);
                         self.skills
                             .practise(&self.learning, &id, Task::Felling, 1.0, now_s);
+                        self.came_of(&id, Work::Fell, WORK_DONE);
                     }
                     amount = harvested;
                 }
@@ -2315,6 +2319,8 @@ impl IslandLife {
                     }
                     self.skills
                         .practise(&self.learning, &id, Task::Panning, 1.0, now_s);
+                    let outcome = if amount > 0.0 { WORK_DONE } else { -WORK_DONE };
+                    self.came_of(&id, Work::Pan, outcome);
                 }
                 ActiveTimedActionKind::QuarryStone { kg_wanted } => {
                     if self
@@ -2361,12 +2367,14 @@ impl IslandLife {
                         GridPosition::new(row as i32, col as i32),
                         self.tick,
                     ) {
+                        self.builders.insert(placed_id, id.clone());
                         if let Some(parcel) = self.society.parcels.get_mut(&(row, col)) {
                             parcel.structure_ids.push(placed_id);
                         }
                     }
                     self.skills
                         .practise(&self.learning, &id, Task::Building, 1.0, now_s);
+                    self.came_of(&id, Work::Build, WORK_DONE);
                     amount = wood_kg;
                 }
                 ActiveTimedActionKind::ConsumeFood {

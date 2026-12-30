@@ -334,7 +334,8 @@ impl AutonomousMind {
                 // need-serving actions: what its hierarchy expects to relieve
                 // the goal deficit, and what its critic has learned did.
                 + policy.map_or(0.0, |p| p.decision_bias(action))
- + mood_score(action, mood_points);
+ + mood_score(action, mood_points)
+                + calling_score(action, observation);
             // Someone who feels themselves dying wants to live.
             let score = dying.map_or(score, |d| d.weigh(action, score, needs));
             if score > best_score {
@@ -608,6 +609,26 @@ fn incentive(
 
 fn fitness(needs: &NeedsSnapshot) -> f64 {
     needs.glucose * 0.45 + needs.hydration * 0.35 + (1.0 - needs.fatigue) * 0.20
+}
+
+/// How far what somebody wants to become turns them to one kind of work
+/// rather than another. A choice: a whole calling and a full liking for one
+/// kind weigh at most as much as doubling the odds of it by mood does.
+const CALLING_SCORE: f64 = 0.1;
+
+/// Nobody hungry or thirsty enough to feel it follows a calling instead:
+/// those drives are several times as strong.
+fn calling_score(action: ActionKind, observation: &AgentWorldObservation) -> f64 {
+    let Some(pull) = observation.work_pull else {
+        return 0.0;
+    };
+    CALLING_SCORE
+        * match action {
+            ActionKind::Gather => pull.gather,
+            ActionKind::Mine => pull.mine,
+            ActionKind::Build => pull.build,
+            _ => 0.0,
+        }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -998,6 +1019,84 @@ mod tests {
         let (saved, broke) = (worked(0.05, 0.25), worked(1.0, 0.25));
         assert!(saved > 0 && saved < broke, "{saved} then {broke}");
         assert_eq!(worked(1.0, 0.8), 0, "nobody is made to work tired");
+    }
+
+    /// Where there is work to be had, somebody drawn to mining mines more
+    /// and somebody drawn to building builds more, at the cost of the other
+    /// work and not of the rest of their day.
+    #[test]
+    fn a_calling_picks_the_work_and_not_how_much_of_it() {
+        let profile = HumanProfile::from_canonical_schema(
+            HumanId::new(1),
+            HumanSchema::canonical_minimal("calling_test"),
+        );
+        let registry = RngRegistry::new([7; 32]);
+        let day = |pull: Option<crate::agents::WorkPull>| {
+            let mut needs = NeedsSnapshot::from_profile(&profile);
+            needs.hunger = 0.0;
+            needs.thirst = 0.0;
+            needs.fatigue = 0.0;
+            let observation = AgentWorldObservation {
+                work_pull: pull,
+                resource_abundance: 0.8,
+                shelter_quality: 1.0,
+                social_density: 0.0,
+                hazard_index: 1.0,
+                ..AgentWorldObservation::default()
+            };
+            // Three kinds of work they have come to value alike.
+            let mut mind = AutonomousMind::default();
+            let work = [ActionKind::Gather, ActionKind::Mine, ActionKind::Build];
+            for known in &mut mind.preferences {
+                if work.contains(&known.action) {
+                    known.value = 0.5;
+                }
+            }
+            // Gathering, mining, building.
+            let mut count = [0_u32; 3];
+            for tick in 0..2_000 {
+                let kind = mind
+                    .clone()
+                    .choose_action(
+                        &needs,
+                        &observation,
+                        &GeneticsSnapshot::from_profile(&profile),
+                        &CarryingState::new(),
+                        &DarkTriadSnapshot::from_profile(&profile),
+                        &CoreSystemsSnapshot::from_profile(&profile),
+                        &ReproductiveSystemSnapshot::from_profile(&profile),
+                        &NeurochemistrySnapshot::from_profile(&profile),
+                        None,
+                        None,
+                        1,
+                        tick,
+                        &registry,
+                    )
+                    .kind;
+                for (n, k) in count.iter_mut().zip(&work) {
+                    *n += u32::from(*k == kind);
+                }
+            }
+            count
+        };
+        let pull = |gather, mine, build| {
+            Some(crate::agents::WorkPull {
+                gather,
+                mine,
+                build,
+            })
+        };
+        let undecided = day(None);
+        let provider = day(pull(0.5, -0.25, -0.25));
+        let prospector = day(pull(-0.25, 0.5, -0.25));
+        let builder = day(pull(-0.25, -0.25, 0.5));
+        assert!(provider[0] > 2 * undecided[0], "{provider:?} {undecided:?}");
+        assert!(prospector[1] > undecided[1], "{prospector:?} {undecided:?}");
+        assert!(builder[2] > 2 * undecided[2], "{builder:?} {undecided:?}");
+        let all = |counts: [u32; 3]| counts.iter().sum::<u32>();
+        for who in [provider, prospector, builder] {
+            assert_eq!(all(who), all(undecided), "nobody works more for it");
+        }
     }
 
     /// A hungry friend moves people to give, the callous less.
