@@ -130,6 +130,11 @@ const STORE_LOW_DAYS: f64 = 0.5;
 /// produce a representable body/material transfer or a meaningful shortfall.
 const FOOD_NEED_ROUNDING_EPSILON_KGC: f64 = 1.0e-12;
 
+/// A pot with no more than this in it is empty (kg, or kg C): rounding can
+/// leave less than the material ledger can hand out, and whoever waited to
+/// eat it would sit there until they starved. A choice.
+pub(super) const EMPTY_POT_KG: f64 = 1.0e-9;
+
 /// Wall-clock time spent in each major part of the island step. Runtime-only
 /// instrumentation: never hashed, saved or read by the simulation.
 #[derive(Debug, Clone, Copy, Default)]
@@ -4934,7 +4939,7 @@ impl IslandLife {
             return Ok(pantry_kg);
         };
         let ready_kg = burner.kitchen.cooked_kg.min(pantry_kg);
-        if ready_kg > 0.0 {
+        if ready_kg > EMPTY_POT_KG {
             return Ok(ready_kg);
         }
         let now = self.sim_time_s;
@@ -9206,6 +9211,13 @@ mod tests {
         let (first, second) = (takes(&mut life), takes(&mut life));
         assert!(f64::from(first) > 1.6 * f64::from(minutes), "{first}");
         assert!(second < first && second > minutes, "{second} {first}");
+
+        // A speck that rounding left in the pot is not a dinner.
+        life.wood_burner.as_mut().unwrap().kitchen.cooked_kg = 1.0e-19;
+        life.sim_time_s += 60;
+        assert_eq!(life.cook_or_serve("Gem-K", 60.0).unwrap(), 0.0);
+        let kitchen = &mut life.wood_burner.as_mut().unwrap().kitchen;
+        assert!(kitchen.on_the_stove.take().is_some(), "they cook again");
 
         life.wood_burner.as_mut().unwrap().kitchen.cooked_kg = 0.0;
         life.split_wood_kg = 0.0;

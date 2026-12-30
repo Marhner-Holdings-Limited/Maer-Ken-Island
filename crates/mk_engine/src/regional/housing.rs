@@ -39,7 +39,7 @@ use super::energy::HydroSupply;
 use super::hydrology::{discharge_m3_s, Diversion};
 use super::industry::grid::Line;
 use super::labour::LabourError;
-use super::life::{answers_the_body, IslandLife, IslandLifeError};
+use super::life::{answers_the_body, IslandLife, IslandLifeError, EMPTY_POT_KG};
 use super::materials::{composition, Material};
 use super::town;
 use crate::humans::feelings;
@@ -547,7 +547,7 @@ impl IslandLife {
         let Some(before) = kitchen(self) else {
             return Ok(f64::INFINITY);
         };
-        if before.cooked_kgc > 0.0 {
+        if before.cooked_kgc > EMPTY_POT_KG {
             return Ok(before.cooked_kgc);
         }
         let now = self.sim_time_s;

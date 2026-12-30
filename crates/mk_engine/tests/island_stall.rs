@@ -476,3 +476,27 @@ fn a_town_household_cooks_before_it_eats() {
     assert!(kitchen(&life).cooked_kgc < ready);
     life.audit_society().unwrap();
 }
+
+/// Rounding leaves a speck of carbon in the pot that nobody can eat. It is
+/// an empty pot: the household cooks again instead of sitting at the table
+/// beside a full larder until they starve.
+#[test]
+fn a_speck_left_in_the_pot_is_not_a_meal() {
+    let mut life = island();
+    stock_the_stall(&mut life);
+    strip_the_island_of_food(&mut life);
+    let id = hungry_townsperson(&mut life);
+    give_money(&mut life, &id, 5_000);
+    advance_until(&mut life, 2 * DAY, |l| {
+        l.society.holding(&id, Material::PlantFood) > 0.0
+    });
+    let home = household_of(&id).unwrap().to_string();
+    let homes = &mut life.housing.as_mut().unwrap().homes;
+    let at = homes.iter().position(|h| h.household == home).unwrap();
+    homes[at].kitchen.cooked_kgc = 1.084_202_172_485_504_4e-19;
+    homes[at].kitchen.on_the_cooker = None;
+    advance_until(&mut life, DAY, |l| {
+        let kitchen = &l.housing.as_ref().unwrap().homes[at].kitchen;
+        kitchen.on_the_cooker.is_some() || kitchen.cooked_kgc > 1e-3
+    });
+}
