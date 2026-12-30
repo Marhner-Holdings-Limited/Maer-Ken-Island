@@ -27,6 +27,7 @@ pub mod feelings;
 pub mod formal_predictive_processing;
 pub mod genetics;
 pub mod growth;
+pub mod heat;
 pub mod immune;
 pub mod language;
 pub mod learning;

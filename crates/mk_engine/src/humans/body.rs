@@ -74,6 +74,9 @@ pub struct BodySnapshot {
     /// known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warmth: Option<super::warmth::Warmth>,
+    /// How it stands against the heat, where the weather on them is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heat: Option<super::heat::Heat>,
 }
 
 fn is_zero(x: &f64) -> bool {
@@ -118,6 +121,8 @@ pub struct BodyEnvironment {
     /// How they stand against the cold, where the weather on them is known;
     /// otherwise shelter and temperature alone set it.
     pub warmth: Option<super::warmth::Warmth>,
+    /// The same against the heat.
+    pub heat: Option<super::heat::Heat>,
 }
 
 /// Healthy core-temperature set-point (°C).
@@ -199,6 +204,7 @@ impl BodySnapshot {
             injury: 0.0,
             infection: 0.0,
             warmth: None,
+            heat: None,
         }
     }
 
@@ -257,7 +263,10 @@ impl BodySnapshot {
             Some(_) => 0.0,
             None => (THERMONEUTRAL_LOW_C - exposure).max(0.0) * COLD_LOAD_PER_C,
         };
-        let heat_load = (exposure - THERMONEUTRAL_HIGH_C).max(0.0) * HEAT_LOAD_PER_C;
+        let heat_load = match environment.heat {
+            Some(_) => 0.0,
+            None => (exposure - THERMONEUTRAL_HIGH_C).max(0.0) * HEAT_LOAD_PER_C,
+        };
         let target_core = CORE_SET_POINT_C + MAX_FEVER_C * environment.inflammation.clamp(0.0, 1.0)
             - cold_load
             + heat_load;
@@ -266,12 +275,16 @@ impl BodySnapshot {
         let falls_c = environment.warmth.map_or(0.0, |w| {
             w.core_falls_c(self.height_cm, self.weight_kg, dt_hours * 3_600.0)
         });
+        // Work and hot weather raise the core on top of all else, at their
+        // own pace.
+        let over = |heat: Option<super::heat::Heat>| heat.map_or(0.0, |h| h.over_c());
+        let cool_c = self.body_temperature_c - over(self.heat);
         // A body losing heat it cannot replace does not warm up.
-        let body_temperature_c = if falls_c > 0.0 && target_core >= self.body_temperature_c {
-            self.body_temperature_c - falls_c
+        let body_temperature_c = if falls_c > 0.0 && target_core >= cool_c {
+            cool_c - falls_c
         } else {
-            self.body_temperature_c + (target_core - self.body_temperature_c) * core_blend - falls_c
-        };
+            cool_c + (target_core - cool_c) * core_blend - falls_c
+        } + over(environment.heat);
 
         // Cellular energy charge: glucose reserves converted at this
         // human's own glucose→ATP efficiency.
@@ -293,6 +306,7 @@ impl BodySnapshot {
             hygiene,
             injury,
             warmth: environment.warmth,
+            heat: environment.heat,
             ..self.clone()
         }
     }
@@ -332,6 +346,7 @@ impl BodySnapshot {
             injury: 0.0,
             infection: 0.0,
             warmth: None,
+            heat: None,
         }
     }
 }
@@ -360,6 +375,7 @@ mod tests {
             ambient_temperature_c: 20.0,
             inflammation: 0.0,
             warmth: None,
+            heat: None,
         }
     }
 
@@ -469,6 +485,7 @@ mod tests {
                     shelter_quality: shelter,
                     ambient_temperature_c: ambient,
                     warmth: None,
+                    heat: None,
                     inflammation,
                 },
             )

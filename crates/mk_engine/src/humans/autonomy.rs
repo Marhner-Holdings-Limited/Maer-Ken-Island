@@ -647,7 +647,7 @@ fn drive_for(
             };
             (needs.fatigue * 0.35 + (1.0 - observation.shelter_quality) * 0.65).max(cold)
         }
-        ActionKind::Rest => needs.fatigue * 0.9,
+        ActionKind::Rest => (needs.fatigue * 0.9).max(needs.hot),
         ActionKind::SocialApproach => {
             // Company satisfies, as food does: without that people sought it
             // most of every waking hour, however much they had just had.

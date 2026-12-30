@@ -498,7 +498,7 @@ impl TimedActionState {
 
     /// Override autonomous movement/seeking while a human has an active timed
     /// action so `apply_movement`/`directed_seek_step` cannot hijack them,
-    /// while pausing for urgent hydration or food needs.
+    /// while pausing for urgent hydration or food needs, or to cool down.
     pub fn decision_override(&self, human: &HumanBeing) -> Option<AgentAction> {
         if let Some(action) = self.active.get(human.agent_id()) {
             let crossing_water = matches!(
@@ -533,6 +533,12 @@ impl TimedActionState {
                 Some(AgentAction {
                     kind: ActionKind::SeekFood,
                     intensity: 0.8,
+                })
+            } else if human.needs.hot >= 1.0 {
+                // Where ISO 7933 has people stop work.
+                Some(AgentAction {
+                    kind: ActionKind::Rest,
+                    intensity: 1.0,
                 })
             } else {
                 Some(AgentAction {
@@ -2382,6 +2388,7 @@ impl IslandLife {
                         let kgc = eaten * composition(material).carbon_per_kg;
                         let owed = self.respired_since_meal.get(&id).copied().unwrap_or(0.0);
                         self.feed_body(&id, kgc, owed);
+                        self.water_from_food(&id, material, eaten);
                         self.respired_since_meal
                             .insert(id.clone(), (owed - kgc).max(0.0));
                     }

@@ -309,7 +309,14 @@ const DAY: u64 = 86_400;
 /// ledger audits (167 hourly water audits), 0 food and water shortfalls, Gem-D
 /// body carbon 12.9/13.0 kg, Gem-K 10.4/10.4 kg, 72 and 75 minutes a day
 /// eating; 14.1 to 18.8 °C outside, no fire, cold for 14 and 21 minutes.
-const WEEK_DIGEST: &str = "6aa72e5f0e5f21d17ed839506de9bae6b1d532d8f650b607cf9432bc542d2ce2";
+///
+/// Re-pinned again on 2026-12-30, from 6aa72e5f..., when people came to sweat
+/// and warm up at work, and to get water from their food (D52, D80). The rest
+/// of the test passed first: 55,219 ledger audits (167 hourly water audits),
+/// 0 food and water shortfalls, Gem-D body carbon 13.0/13.0 kg, Gem-K
+/// 10.4/10.4 kg, 73 and 75 minutes a day eating, 2.52 and 2.24 L a day drunk,
+/// 7.4 and 8.2 kg sweated in the week.
+const WEEK_DIGEST: &str = "6b4c197ffd8b2884f59aa12b211e61cbc2febed6191a52f41d5b766785fbaa31";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -443,6 +450,9 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
     let (mut coldest, mut warmest, mut heated) = (f64::MAX, f64::MIN, 0);
     let mut chilled: std::collections::BTreeMap<&str, (u32, u32, f64)> =
         std::collections::BTreeMap::new();
+    // (kg sweated, hottest they felt, highest core temperature).
+    let mut sweated: std::collections::BTreeMap<&str, (f64, f64, f64)> =
+        std::collections::BTreeMap::new();
     for minute in 1..=(7 * 24 * 60) {
         w.advance(60).unwrap();
         coldest = coldest.min(w.outdoors_at_home_c());
@@ -454,6 +464,10 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
             chill.0 += u32::from(h.needs.cold > 0.0);
             chill.1 += u32::from(h.body.warmth.is_some_and(|b| b.shivering_met > 0.0));
             chill.2 = chill.2.min(h.body.body_temperature_c);
+            let sweat = sweated.entry(id).or_insert((0.0, 0.0, 0.0));
+            sweat.0 += h.body.heat.map_or(0.0, |b| b.lost_kg);
+            sweat.1 = h.needs.hot.max(sweat.1);
+            sweat.2 = h.body.body_temperature_c.max(sweat.2);
             let meals = fed.entry(id).or_insert((0, 1.0));
             // Out gathering, they are eating only while they stop to eat:
             // the walk and the picking are work.
@@ -484,6 +498,7 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
         "outside the house {coldest:.1} to {warmest:.1} °C, lounge heated {heated} minutes; \
          cold, shivering (minutes) and lowest core (°C): {chilled:?}"
     );
+    println!("sweated (kg in the week), hottest felt, highest core (°C): {sweated:?}");
     println!("digest {}", hex(w.state_digest()));
     let deferred_digest = hex(w.state_digest());
     println!(

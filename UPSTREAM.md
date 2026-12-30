@@ -573,3 +573,5 @@ Human behaviour and biology. All of it applies only where the world says what ai
 2. `mk_engine::humans::body` — `BodySnapshot::warmth`; with it, cold no longer pulls the core toward a set point. The core falls by the heat the body loses.
 3. `mk_engine::humans::needs` — `NeedsSnapshot::cold`. `autonomy` seeks shelter by it, and `thought` and `dialogue` can think and speak of it.
 4. `mk_engine::humans::lifecycle` — shivering burns energy and keeps people awake.
+5. `mk_engine::humans::heat` (2026-12-30) — new: sweating and warming up at work and in the heat, by ISO 7933. `BodySnapshot::heat` and `NeedsSnapshot::hot`; `EffortFocus::sweated` replaces the inherited loss of water by temperature and activity, and the inherited heat load on the core goes with it. `autonomy` rests by it, and `thought` and `dialogue` can think and speak of it.
+6. `mk_engine::humans::warmth` — humidity comes from the weather, and people dress for the heat still in them.

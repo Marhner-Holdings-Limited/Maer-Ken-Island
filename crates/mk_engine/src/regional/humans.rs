@@ -112,6 +112,7 @@ pub struct RegionalHumanContext<'a> {
     pub counted_food: Option<CountedFood<'a>>,
     /// The rooms that are heated now.
     pub heating: Heating<'a>,
+    pub canon: &'a mk_core::canon::CanonLocked,
 }
 
 /// The rooms that are heated now.
@@ -500,8 +501,20 @@ fn observe_under(
         let north = sample_coarse_at_medium(|a, b| wind.get(a, b).v_north, domain, r, c);
         east.hypot(north) * WIND_AT_BODY_HEIGHT * (1.0 - biome_shelter_quality(biome))
     };
+    let temperature_c = heated_c.map_or(outdoors_c, |c| c.max(outdoors_c));
+    // Warming a room leaves its vapour as it was, so it is drier.
+    let (cr, cc) = super::levels::coarse_of_medium(domain, r, c);
+    let humidity = super::weather::relative_humidity_at(
+        ctx.canon,
+        &physical.weather,
+        physical.vapour_remaining.as_ref(),
+        temperature_c + KELVIN_TO_CELSIUS_OFFSET,
+        cr,
+        cc,
+    );
     let air = Air {
-        temperature_c: heated_c.map_or(outdoors_c, |c| c.max(outdoors_c)),
+        temperature_c,
+        humidity,
         wind_m_s,
         roofed,
         at_the_fire: by_the_burner || in_town_home,

@@ -414,6 +414,11 @@ pub fn sections(human: &HumanBeing, summary: &HumanSummary, folder: Option<&str>
                 "How cold they feel; at the top they start to shiver.",
             ),
             scale(
+                "Heat",
+                human.needs.hot,
+                "How hot they feel; at the top they have to stop work.",
+            ),
+            scale(
                 "Physical tension",
                 body.tension,
                 "Muscular and autonomic load.",

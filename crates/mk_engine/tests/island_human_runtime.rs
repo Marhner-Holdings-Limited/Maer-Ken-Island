@@ -24,6 +24,7 @@ use mk_island::{DomainLevel, IslandDomain, IslandScenario};
 const M: DomainLevel = DomainLevel::Medium;
 
 struct Base {
+    canon: Arc<CanonLocked>,
     domain: IslandDomain,
     physical: RegionalPhysicalState,
     ecology: RegionalEcologyState,
@@ -66,6 +67,7 @@ fn base() -> &'static Base {
             .unwrap();
         let energy = EstateEnergy::from_config(&scenario.estate_energy, estate);
         Base {
+            canon,
             domain,
             physical,
             ecology,
@@ -81,6 +83,7 @@ fn ctx<'a>(b: &'a Base, energy: &'a EstateEnergy) -> RegionalHumanContext<'a> {
         counted_food: None,
         town_homes: None,
         heating: Default::default(),
+        canon: &b.canon,
         property: &b.placed.property,
         layout: &b.placed.layout,
         physical: &b.physical,

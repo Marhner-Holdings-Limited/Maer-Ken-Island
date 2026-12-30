@@ -335,15 +335,20 @@ pub fn step_lifecycle(
     let activity_met = human
         .labour_met
         .or_else(|| activity_met_for(human.economy_action.kind, observation));
+    let met = activity_met.unwrap_or(if human.circadian.asleep {
+        SLEEPING_MET
+    } else {
+        SITTING_MET
+    });
+    let size = super::heat::Size {
+        height_cm: human.body.height_cm,
+        weight_kg: human.body.weight_kg,
+    };
     let warmth = observation.air.map(|air| {
-        let met = activity_met.unwrap_or(if human.circadian.asleep {
-            SLEEPING_MET
-        } else {
-            SITTING_MET
-        });
         super::warmth::Warmth::feel(
             air,
             met,
+            human.body.heat.map_or(0.0, |h| h.left_over_met(met, size)),
             human.body.body_temperature_c,
             human.circadian.asleep,
         )
@@ -357,6 +362,20 @@ pub fn step_lifecycle(
     };
     let activity = working_met.map_or(1.0, |met| {
         (met / super::super::regional::labour::BASELINE_MET).max(1.0)
+    });
+    let heat = observation.air.zip(warmth).map(|(air, warmth)| {
+        human.body.heat.unwrap_or_default().step(
+            air,
+            met + shivering_met,
+            // Nobody sees how fast somebody walks at other work.
+            (activity_met == Some(WALKING_MET)).then_some(WALKING_M_S),
+            warmth.worn_clo,
+            size,
+            dt_years.max(0.0) / super::rates::HOUR_YEARS * 3_600.0,
+        )
+    });
+    let sweated = heat.map(|h| {
+        h.lost_kg / (super::needs::HYDRATION_RESERVE_SHARE * human.body.weight_kg).max(0.1)
     });
     // On a step short enough to tell one meal from the next (the body
     // clock's resolution, `circadian::MAX_RESOLVED_STEP_HOURS`), food and
@@ -382,6 +401,7 @@ pub fn step_lifecycle(
             activity,
             meals,
             drinks,
+            sweated,
         },
         super::ActionKind::SeekWater => super::needs::EffortFocus {
             food: 1.0,
@@ -390,6 +410,7 @@ pub fn step_lifecycle(
             activity,
             meals,
             drinks,
+            sweated,
         },
         super::ActionKind::SeekShelter | super::ActionKind::Rest | super::ActionKind::Build => {
             super::needs::EffortFocus {
@@ -399,12 +420,14 @@ pub fn step_lifecycle(
                 activity,
                 meals,
                 drinks,
+                sweated,
             }
         }
         _ => super::needs::EffortFocus {
             activity,
             meals,
             drinks,
+            sweated,
             ..super::needs::EffortFocus::none()
         },
     };
@@ -444,6 +467,9 @@ pub fn step_lifecycle(
     if let Some(warmth) = warmth {
         human.needs.cold = warmth.cold;
     }
+    if let Some(heat) = heat {
+        human.needs.hot = heat.felt();
+    }
     consume_carried_rations(human);
     human.body = human.body.step(
         &human.needs,
@@ -453,6 +479,7 @@ pub fn step_lifecycle(
             ambient_temperature_c: observation.ambient_temperature_c,
             inflammation: human.immune.inflammation,
             warmth,
+            heat,
         },
     );
     human.immune = human.immune.step(
@@ -637,6 +664,8 @@ pub fn step_lifecycle(
 /// `crates/mk_engine/tests/human_realism.rs` checks them against the pack,
 /// so a pack revision cannot drift away from these silently.
 pub const WALKING_MET: f64 = 3.55;
+/// The pace that goes with it (4.8 km/h, m/s).
+const WALKING_M_S: f64 = 4.8 / 3.6;
 pub const SITTING_MET: f64 = 1.15;
 pub const SLEEPING_MET: f64 = 0.95;
 pub const HAND_MINING_MET: f64 = 6.75;
