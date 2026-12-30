@@ -197,11 +197,19 @@ fn a_remembered_patch_that_has_gone_is_found_bare_and_not_gone_back_to() {
 #[test]
 fn a_full_patch_next_door_beats_a_picked_over_one_underfoot() {
     let mut life = island();
+    // They see the ground around them only by day, and the island starts at
+    // night.
+    let town = life.town_cell.expect("the island has a town");
+    while life.is_dark_at(town) {
+        life.advance(STEP).expect("a minute passes");
+    }
     let (id, town) = hungry_townsperson(&mut life);
     let i = index(&life, town);
     let edible = life.ecology.edible.as_mut().unwrap();
     assert!(edible.kgc_m2[i] > 0.0, "the town's cell grows food");
     edible.kgc_m2[i] *= 0.01;
+    // Whatever they set out for while it was full, they choose again.
+    life.foraging.remove(&id);
     let went = first_trip(&mut life, &id).expect("a trip for food");
     assert_ne!(went, town, "stayed to pick over a hundredth of a crop");
 }

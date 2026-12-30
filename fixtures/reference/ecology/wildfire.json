@@ -273,6 +273,7 @@
    "unit": "fraction",
    "source": "jolly_2022",
    "confidence": "low",
+   "note": "Low because the interval is ninefold wide and few of the fires reviewed were severe, while the fires here spread unchecked. The studies are of many kinds of animal, not of the island's herbivores.",
    "value": {
     "point": 0.03
    }
