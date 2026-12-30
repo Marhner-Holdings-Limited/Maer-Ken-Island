@@ -32,6 +32,7 @@ use crate::agents::{AgentWorldObservation, GridPosition};
 use crate::humans::observation::{
     biome_shelter_quality, build_observation, property_grants_computer, ObservationFacts,
 };
+use crate::humans::warmth::{Air, WIND_AT_BODY_HEIGHT};
 use crate::humans::HumanSystem;
 use crate::organisms::property::{PropertyBuildingKind, PropertySystem, StarterProperty};
 use crate::perception::{
@@ -109,7 +110,21 @@ pub struct RegionalHumanContext<'a> {
     /// Set where the island feeds bodies what people have really eaten: what
     /// there is to eat, which is then what they see.
     pub counted_food: Option<CountedFood<'a>>,
+    /// The rooms that are heated now.
+    pub heating: Heating<'a>,
 }
+
+/// The rooms that are heated now.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Heating<'a> {
+    /// How warm the fire keeps the founders' lounge (°C), while it is lit.
+    pub lounge_c: Option<f64>,
+    /// How warm the town's homes with power are (°C), and who lives in them.
+    pub town: Option<(f64, &'a std::collections::BTreeSet<String>)>,
+}
+
+/// The room in the founders' house with the log burner in it.
+pub(crate) const FIRE_ROOM: &str = "Lounge";
 
 /// What there really is to eat on the island.
 #[derive(Debug, Clone, Copy)]
@@ -463,9 +478,38 @@ fn observe_under(
     } else {
         0.0
     };
+    // The air on them: the weather's, with trees breaking the wind as far as
+    // they cover the ground; still under a roof; and warm in a heated room.
+    let outdoors_c = temperature_k - KELVIN_TO_CELSIUS_OFFSET;
+    let by_the_burner = house_room.is_some_and(|room| room.label == FIRE_ROOM);
+    let in_town_home = town_shelter > 0.0;
+    let roofed = building_shelter.is_some() || in_town_home;
+    let heated_c = if by_the_burner {
+        ctx.heating.lounge_c
+    } else {
+        ctx.heating
+            .town
+            .filter(|(_, homes)| in_town_home && homes.contains(agent_id))
+            .map(|(c, _)| c)
+    };
+    let wind_m_s = if roofed {
+        0.0
+    } else {
+        let wind = &physical.weather.wind;
+        let east = sample_coarse_at_medium(|a, b| wind.get(a, b).u_east, domain, r, c);
+        let north = sample_coarse_at_medium(|a, b| wind.get(a, b).v_north, domain, r, c);
+        east.hypot(north) * WIND_AT_BODY_HEIGHT * (1.0 - biome_shelter_quality(biome))
+    };
+    let air = Air {
+        temperature_c: heated_c.map_or(outdoors_c, |c| c.max(outdoors_c)),
+        wind_m_s,
+        roofed,
+        at_the_fire: by_the_burner || in_town_home,
+    };
     let mut observation = build_observation(&ObservationFacts {
         tick,
-        ambient_temperature_c: temperature_k - KELVIN_TO_CELSIUS_OFFSET,
+        air: Some(air),
+        ambient_temperature_c: outdoors_c,
         hydration_access: hydration,
         resource_abundance: abundance,
         shelter_quality: biome_shelter_quality(biome)
@@ -622,12 +666,16 @@ pub fn step_regional_humans_with_decisions(
             leaving.push(id.to_string());
             continue;
         }
-        let to_bed = human.circadian.asleep
-            || human.circadian.is_bedtime(human.needs.fatigue)
-            || human.economy_action.kind == crate::humans::ActionKind::SeekShelter;
+        let bedtime = human.circadian.asleep || human.circadian.is_bedtime(human.needs.fatigue);
+        let to_bed = bedtime || human.economy_action.kind == crate::humans::ActionKind::SeekShelter;
         let bedroom = to_bed
             .then(|| {
-                let label = format!("{id}'s Bedroom");
+                // The cold go to the fire, not to bed.
+                let label = if human.needs.cold > 0.0 && !bedtime {
+                    FIRE_ROOM.to_string()
+                } else {
+                    format!("{id}'s Bedroom")
+                };
                 ctx.layout.spaces.iter().find(|s| s.label == label)
             })
             .flatten();

@@ -402,6 +402,17 @@ pub fn sections(human: &HumanBeing, summary: &HumanSummary, folder: Option<&str>
                 format!("{:.0}% saturation", body.sp_o2 * 100.0),
             ),
             measure("Temperature", body.body_temperature_c, 1, "°C"),
+            measure(
+                "Clothing",
+                body.warmth.map_or(0.0, |w| w.worn_clo),
+                1,
+                "clo",
+            ),
+            scale(
+                "Cold",
+                human.needs.cold,
+                "How cold they feel; at the top they start to shiver.",
+            ),
             scale(
                 "Physical tension",
                 body.tension,

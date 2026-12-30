@@ -414,6 +414,10 @@ pub struct AgentWorldObservation {
     /// How hungry a friend is whom they could feed, 0 to 1.
     #[serde(default)]
     pub friend_hunger: f64,
+    /// The air on them, where the world knows it. Without it the body falls
+    /// back on `ambient_temperature_c` and the shelter about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub air: Option<crate::humans::warmth::Air>,
 }
 
 fn full_daylight() -> f64 {
@@ -443,6 +447,7 @@ impl Default for AgentWorldObservation {
             meals_are_counted: false,
             at_a_meal: false,
             friend_hunger: 0.0,
+            air: None,
         }
     }
 }

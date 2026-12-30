@@ -39,6 +39,11 @@
       "key": "heep2005",
       "citation": "Isaacs, N. (ed.) et al. (2005). Energy Use in New Zealand Households: Report on the Year 9 Analysis for the Household Energy End-use Project (HEEP). BRANZ Study Report SR141, Judgeford. Section 6.6.1 (net calorific value of wood, after Baines).",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "heep2006_heating",
+      "citation": "Isaacs, N. (ed.) et al. (2006). Energy Use in New Zealand Households: Report on the Year 10 Analysis for the Household Energy End-use Project (HEEP). BRANZ Study Report SR155, Judgeford. Table 40 (winter evening living room temperature by heater type), Table 47 (heat losses of post-1978 houses) and section 8.4 (appliance efficiencies), retrieved 2026-12-29",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -187,6 +192,48 @@
         "point": 4.0
       },
       "note": "SR141 gives 14.5 MJ/kg, about 4.0 kWh/kg, for air-dry wood; dry wood is 18.7 MJ/kg. HEEP itself adopted 3.5 kWh/kg assuming a quarter of the wood is fresh-cut; the store's wood is seasoned (D40)."
+    },
+    {
+      "key": "house_heating",
+      "description": "How fast a post-1978 New Zealand house loses heat, what an enclosed solid-fuel burner makes of its wood, and how warm living rooms are kept on winter evenings",
+      "unit": "mixed",
+      "source": "heep2006_heating",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "term",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "heat_loss_w_per_m2_k",
+              "values": [
+                3.8
+              ]
+            },
+            {
+              "label": "enclosed_burner_efficiency",
+              "values": [
+                0.6
+              ]
+            },
+            {
+              "label": "enclosed_burner_room_c",
+              "values": [
+                18.8
+              ]
+            },
+            {
+              "label": "electric_room_c",
+              "values": [
+                16.9
+              ]
+            }
+          ]
+        }
+      },
+      "note": "SR155 Table 47 (SE 0.1, air leakage included), section 8.4 and Table 40. The loss is a whole house's per square metre of its floor, used here for one room."
     }
   ]
 }

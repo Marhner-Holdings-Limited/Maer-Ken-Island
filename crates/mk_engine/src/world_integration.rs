@@ -1922,6 +1922,7 @@ impl WorldState {
                 meals_are_counted: false,
                 at_a_meal: false,
                 friend_hunger: 0.0,
+                air: None,
             };
 
             let audit = self.agents_state.agents[i].step(&observation, &self.rng);
@@ -2168,6 +2169,7 @@ impl WorldState {
                     lamp_lux: 0.0,
                     daylight_factor: 1.0,
                     indoors: false,
+                    air: None,
                 },
             )
         };

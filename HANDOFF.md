@@ -1,5 +1,24 @@
 # Handoff
 
+## People dress for the weather, feel the cold and light the fire — 2026-12-30
+
+- `humans/warmth.rs`: people put on what the air, the wind and their work call
+  for, up to the warmest clothes they have. Past that they feel cold, then
+  shiver, which costs food, and past that they cool. The heat balance is ISO
+  11079's; figures in `fixtures/reference/humans/cold.json`. D52.
+- The cold go indoors, and to the fire. The founders' log burner now heats the
+  lounge only when somebody awake at home would be cold there without it, and
+  burns what the room loses. It used to burn 4,446 kWh a year of heating
+  whatever the weather. D59.
+- Homes in the town with power are warm; without it they are as cold as outdoors.
+- Everybody has one full set of clothes. Nobody makes, buys or wears them out,
+  and rain does not wet them. Heat still uses the inherited constants.
+- The week's digest is now
+  `6aa72e5f0e5f21d17ed839506de9bae6b1d532d8f650b607cf9432bc542d2ce2`.
+  It was 14 to 19 °C, so nobody lit the fire. The founders sat out in the wind
+  a little cold for 14 and 21 minutes. Every other check of the week passed
+  first.
+
 ## People have to be together to talk or touch — 2026-12-29
 
 - A map cell is 2 km wide. People could talk to, give to, make love to, hit
@@ -912,7 +931,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`92d7b96fb6c6a5be3bd3032be5483953dfada5dfa42f08dad5a5d465afa3d698`) pins one simulated week. Any change to what the founders or their world do
+  (`6aa72e5f0e5f21d17ed839506de9bae6b1d532d8f650b607cf9432bc542d2ce2`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

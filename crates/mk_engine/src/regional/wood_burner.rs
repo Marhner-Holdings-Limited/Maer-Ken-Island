@@ -2,20 +2,23 @@
 //! deviation D59).
 //!
 //! The island is the start of a civilisation: a house begins with a log
-//! burner that cooks on its top and in its oven, heats the house and,
+//! burner that cooks on its top and in its oven, warms the lounge and,
 //! through the wetback coil behind its firebox, the hot water cylinder.
 //! Gas or electric stoves come only when someone buys one and has it put
 //! in. The burner's use is what New Zealand houses with each solid-fuel
 //! end-use measured (BRANZ SR155, Table 3, gross energy):
 //!
 //! - **Cooking**, a solid-fuel range's 942 kWh a year.
-//! - **Space heating**, a solid-fuel heater's 4,446 kWh a year.
 //! - **Hot water**, a wetback's 908 kWh a year.
 //!
-//! It burns that energy as a steady rate while anyone is at home, from wood
-//! someone has split (D63), at air-dry wood's net calorific value (BRANZ
-//! SR141, §6.6.1). With no split wood the burner is cold, and the time at
-//! home without it is counted.
+//! It burns that energy as a steady rate while anyone is at home. The room is
+//! heated when somebody awake at home would be cold without it: then the fire
+//! burns what the room loses (HEEP's heat loss of a post-1978 house, per
+//! square metre), through an enclosed burner's 60%, to hold the 18.8 °C such
+//! rooms were measured at. The rest of the house stays as cold as it is
+//! outdoors. All of it is wood someone has split (D63), at air-dry wood's
+//! net calorific value (BRANZ SR141, §6.6.1). With no split wood the burner
+//! is cold, and the time at home without it is counted.
 
 use serde::{Deserialize, Serialize};
 
@@ -30,13 +33,21 @@ const JOULES_PER_KWH: f64 = 3_600_000.0;
 /// The figures the burner runs on, read from the packs.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WoodBurnerSpec {
-    /// Gross wood energy a year for cooking, space heating and the wetback
-    /// (kWh).
+    /// Gross wood energy a year for cooking and the wetback (kWh).
     pub cooking_kwh_per_year: f64,
-    pub heating_kwh_per_year: f64,
     pub wetback_kwh_per_year: f64,
     /// Net calorific value of air-dry wood (kWh/kg).
     pub wood_kwh_per_kg: f64,
+    /// Heat a house loses per square metre of floor for each degree it is
+    /// warmer than outdoors (W/(m²·K)).
+    #[serde(default)]
+    pub loss_w_m2_k: f64,
+    /// Share of the wood's energy that warms the room.
+    #[serde(default)]
+    pub efficiency: f64,
+    /// How warm the burner keeps its room (°C).
+    #[serde(default)]
+    pub room_c: f64,
 }
 
 impl WoodBurnerSpec {
@@ -53,45 +64,42 @@ impl WoodBurnerSpec {
             .item(d, "air_dry_wood_net_calorific_value")
             .and_then(|i| i.point())
             .ok_or("air_dry_wood_net_calorific_value")?;
+        let heating = |label: &str| {
+            library
+                .item(d, "house_heating")
+                .and_then(|i| i.table())
+                .and_then(|t| t.get(label, "value"))
+                .ok_or_else(|| format!("house_heating/{label}"))
+        };
         if wood_kwh_per_kg <= 0.0 || wood_kwh_per_kg.is_nan() {
             return Err("air_dry_wood_net_calorific_value must be positive".to_string());
         }
         Ok(Self {
             cooking_kwh_per_year: use_kwh("range")?,
-            heating_kwh_per_year: use_kwh("heating")?,
             wetback_kwh_per_year: use_kwh("wetback")?,
             wood_kwh_per_kg,
+            loss_w_m2_k: heating("heat_loss_w_per_m2_k")?,
+            efficiency: heating("enclosed_burner_efficiency")?,
+            room_c: heating("enclosed_burner_room_c")?,
         })
     }
 
-    /// Wood the burner takes per second while anyone is at home (kg/s).
-    pub fn burn_kg_per_s(&self) -> f64 {
-        (self.cooking_kwh_per_year + self.heating_kwh_per_year + self.wetback_kwh_per_year)
-            / self.wood_kwh_per_kg.max(f64::MIN_POSITIVE)
-            / EARTH_YEAR_S
-    }
-
-    /// Wood the burner wants over `dt_s` (kg) when space-heating demand scales
-    /// with outdoor temperature below `config.base_temp_c`.
-    pub fn wanted_kg_for_outdoor_temp(
-        &self,
-        anyone_home: bool,
-        outdoor_temp_c: f64,
-        config: &HeatingDemandConfig,
-        dt_s: f64,
-    ) -> f64 {
-        if !anyone_home
-            || !(dt_s.is_finite() && dt_s > 0.0)
-            || !outdoor_temp_c.is_finite()
-            || !config.is_valid()
-        {
+    /// Wood energy (kWh) that keeps `room_m2` warm for `dt_s` with it
+    /// `outdoors_c` outside.
+    pub fn heating_kwh(&self, room_m2: f64, outdoors_c: f64, dt_s: f64) -> f64 {
+        if self.efficiency <= 0.0 {
             return 0.0;
         }
-        let mult = config.heating_multiplier(outdoor_temp_c);
-        let annual_kwh = self.cooking_kwh_per_year
-            + self.heating_kwh_per_year * mult
-            + self.wetback_kwh_per_year;
-        annual_kwh / self.wood_kwh_per_kg.max(f64::MIN_POSITIVE) / EARTH_YEAR_S * dt_s
+        let lost_w = self.loss_w_m2_k * room_m2 * (self.room_c - outdoors_c).max(0.0);
+        lost_w / self.efficiency * dt_s / JOULES_PER_KWH
+    }
+
+    /// Wood the burner takes per second for cooking and hot water while
+    /// anyone is at home (kg/s).
+    pub fn burn_kg_per_s(&self) -> f64 {
+        (self.cooking_kwh_per_year + self.wetback_kwh_per_year)
+            / self.wood_kwh_per_kg.max(f64::MIN_POSITIVE)
+            / EARTH_YEAR_S
     }
 
     /// Wetback thermal energy delivered to the hot-water cylinder (kWh) over
@@ -108,38 +116,6 @@ impl WoodBurnerSpec {
         }
         let frac = (burned_kg / wanted_kg).clamp(0.0, 1.0);
         self.wetback_kwh_per_year * (dt_s / EARTH_YEAR_S) * frac
-    }
-}
-
-/// Parameters scaling space-heating demand with outdoor temperature.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct HeatingDemandConfig {
-    /// Balance temperature (°C) below which space heating is required.
-    pub base_temp_c: f64,
-    /// Reference degree-day temperature delta (°C) corresponding to 1.0x HEEP
-    /// annual space-heating demand.
-    pub design_delta_t_c: f64,
-    pub min_heating_fraction: f64,
-    pub max_heating_fraction: f64,
-}
-
-impl HeatingDemandConfig {
-    pub fn is_valid(&self) -> bool {
-        self.base_temp_c.is_finite()
-            && self.design_delta_t_c.is_finite()
-            && self.design_delta_t_c > 0.0
-            && self.min_heating_fraction.is_finite()
-            && self.min_heating_fraction >= 0.0
-            && self.max_heating_fraction.is_finite()
-            && self.max_heating_fraction >= self.min_heating_fraction
-    }
-
-    pub fn heating_multiplier(&self, outdoor_temp_c: f64) -> f64 {
-        if !self.is_valid() || !outdoor_temp_c.is_finite() {
-            return 0.0;
-        }
-        let raw = (self.base_temp_c - outdoor_temp_c).max(0.0) / self.design_delta_t_c;
-        raw.clamp(self.min_heating_fraction, self.max_heating_fraction)
     }
 }
 
@@ -287,6 +263,9 @@ pub struct WoodBurner {
     pub wood_burned_kg: f64,
     /// Seconds someone was at home with no split wood to burn.
     pub cold_s: f64,
+    /// Whether it is warming the room now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub heating: bool,
 }
 
 impl WoodBurner {
@@ -295,15 +274,18 @@ impl WoodBurner {
             spec,
             wood_burned_kg: 0.0,
             cold_s: 0.0,
+            heating: false,
         }
     }
 
-    /// Wood the burner wants for `dt_s` (kg): none if nobody is at home.
-    pub fn wanted_kg(&self, anyone_home: bool, dt_s: f64) -> f64 {
+    /// Wood the burner wants for `dt_s` (kg), with `heating_kwh` to warm the
+    /// room: none if nobody is at home.
+    pub fn wanted_kg(&self, anyone_home: bool, heating_kwh: f64, dt_s: f64) -> f64 {
         if !anyone_home || !(dt_s.is_finite() && dt_s > 0.0) {
             return 0.0;
         }
         self.spec.burn_kg_per_s() * dt_s
+            + heating_kwh.max(0.0) / self.spec.wood_kwh_per_kg.max(f64::MIN_POSITIVE)
     }
 
     /// Record a step that burned `burned_kg` of the `wanted_kg` it wanted
@@ -326,27 +308,27 @@ mod tests {
     }
 
     #[test]
-    fn a_year_at_home_burns_heeps_solid_fuel_cooking_heating_and_wetback() {
+    fn a_year_at_home_burns_heeps_solid_fuel_cooking_and_wetback() {
         let mut burner = WoodBurner::new(spec());
         let mut kg = 0.0;
         for _ in 0..365 {
-            let want = burner.wanted_kg(true, 86_400.0);
+            let want = burner.wanted_kg(true, 0.0, 86_400.0);
             burner.record(want, want, 86_400.0);
             kg += want;
         }
-        // 942 + 4,446 + 908 kWh at 4.0 kWh/kg: 1,574 kg a year.
+        // 942 + 908 kWh at 4.0 kWh/kg: 463 kg a year.
         let kwh = kg * burner.spec.wood_kwh_per_kg;
-        assert!((kwh / 6_296.0 - 365.0 / 365.25).abs() < 1e-9, "{kwh} kWh");
+        assert!((kwh / 1_850.0 - 365.0 / 365.25).abs() < 1e-9, "{kwh} kWh");
         assert_eq!(burner.wood_burned_kg, kg);
         assert_eq!(burner.cold_s, 0.0);
         // An empty house burns nothing.
-        assert_eq!(burner.wanted_kg(false, 86_400.0), 0.0);
+        assert_eq!(burner.wanted_kg(false, 5.0, 86_400.0), 0.0);
     }
 
     #[test]
     fn without_split_wood_the_burner_is_cold() {
         let mut burner = WoodBurner::new(spec());
-        let want = burner.wanted_kg(true, 3_600.0);
+        let want = burner.wanted_kg(true, 1.0, 3_600.0);
         burner.record(want, 0.25 * want, 3_600.0);
         assert!((burner.cold_s - 2_700.0).abs() < 1e-9);
         assert_eq!(burner.wood_burned_kg, 0.25 * want);
@@ -361,17 +343,7 @@ mod tests {
         // Warm cylinder for 24 hours with wetback heat and periodic draws.
         let dt_s = 3_600.0;
         for hour in 0..24 {
-            let want = s.wanted_kg_for_outdoor_temp(
-                true,
-                10.0,
-                &HeatingDemandConfig {
-                    base_temp_c: 18.0,
-                    design_delta_t_c: 8.0,
-                    min_heating_fraction: 0.0,
-                    max_heating_fraction: 2.5,
-                },
-                dt_s,
-            );
+            let want = s.burn_kg_per_s() * dt_s;
             let wetback = s.wetback_heat_kwh(want, want, dt_s);
             let draw = if hour == 7 || hour == 19 { 0.5 } else { 0.0 };
             cyl.step(wetback, draw, dt_s).unwrap();
@@ -391,22 +363,22 @@ mod tests {
     }
 
     #[test]
-    fn outdoor_temperature_scales_heating_demand_and_caps_overtemp_dump() {
-        let s = spec();
-        let cfg = HeatingDemandConfig {
-            base_temp_c: 18.0,
-            design_delta_t_c: 8.0,
-            min_heating_fraction: 0.0,
-            max_heating_fraction: 2.5,
-        };
-        let cold_want = s.wanted_kg_for_outdoor_temp(true, 2.0, &cfg, 3_600.0);
-        let warm_want = s.wanted_kg_for_outdoor_temp(true, 22.0, &cfg, 3_600.0);
-        assert!(cold_want > warm_want);
-        assert_eq!(s.wanted_kg_for_outdoor_temp(false, 2.0, &cfg, 3_600.0), 0.0);
-
+    fn a_full_cylinder_dumps_what_it_cannot_hold() {
         let mut cyl = HotWaterCylinder::new(100.0, 80.0, 15.0, 85.0, 20.0, 0.0).unwrap();
         let step = cyl.step(5.0, 0.0, 3_600.0).unwrap();
         assert_eq!(step.end_temp_c, 85.0);
         assert!(step.dumped_kwh > 0.0);
+    }
+
+    /// The fire burns what the room loses, more the colder it is out, and
+    /// nothing when it is as warm out as in.
+    #[test]
+    fn the_fire_burns_what_the_room_loses() {
+        let s = spec();
+        // 25 m² at 3.8 W/(m²·K), 10 °C colder out, from a 60% burner.
+        let hour = s.heating_kwh(25.0, s.room_c - 10.0, 3_600.0);
+        assert!((hour - 25.0 * 3.8 * 10.0 / 0.6 / 1_000.0).abs() < 1e-9);
+        assert!(s.heating_kwh(25.0, 0.0, 3_600.0) > hour);
+        assert_eq!(s.heating_kwh(25.0, 25.0, 3_600.0), 0.0);
     }
 }

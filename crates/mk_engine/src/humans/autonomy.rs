@@ -638,7 +638,14 @@ fn drive_for(
         ActionKind::SeekFood => needs.hunger * (0.6 + observation.caloric_access * 0.4),
         ActionKind::SeekWater => needs.thirst * (0.6 + observation.hydration_access * 0.4),
         ActionKind::SeekShelter => {
-            needs.fatigue * 0.35 + (1.0 - observation.shelter_quality) * 0.65
+            // The cold drives people in as far as they feel it, until there
+            // is nowhere warmer for them to go.
+            let cold = if observation.air.is_some_and(|air| air.at_the_fire) {
+                0.0
+            } else {
+                needs.cold
+            };
+            (needs.fatigue * 0.35 + (1.0 - observation.shelter_quality) * 0.65).max(cold)
         }
         ActionKind::Rest => needs.fatigue * 0.9,
         ActionKind::SocialApproach => {

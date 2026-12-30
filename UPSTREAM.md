@@ -564,3 +564,12 @@ Human behaviour.
 
 1. `mk_engine::humans` — new `Whereabouts` and `HumanBeing::whereabouts`: people are together in the same cell, or both at home in one house (`house_ground`, set by the island each step and never saved). Talking, giving, making love, hitting, seeing somebody hit, and finding company all use it. They used to reach the next cell, and the founders talked at any distance.
 2. `mk_engine::humans` — somebody looking for company who is already with somebody no longer wanders off to the next cell.
+
+## Keeping warm (2026-12-29)
+
+Human behaviour and biology. All of it applies only where the world says what air is on somebody (`AgentWorldObservation::air`, set by the island); the planetary world gives none and keeps the inherited constants.
+
+1. `mk_engine::humans::warmth` — new: clothing, feeling cold, shivering and losing core heat, by ISO 11079.
+2. `mk_engine::humans::body` — `BodySnapshot::warmth`; with it, cold no longer pulls the core toward a set point. The core falls by the heat the body loses.
+3. `mk_engine::humans::needs` — `NeedsSnapshot::cold`. `autonomy` seeks shelter by it, and `thought` and `dialogue` can think and speak of it.
+4. `mk_engine::humans::lifecycle` — shivering burns energy and keeps people awake.
