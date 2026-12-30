@@ -31,6 +31,30 @@ pub struct Air {
     pub roofed: bool,
     /// In the warmest room they can get to.
     pub at_the_fire: bool,
+    /// Heat the sun puts on them where they stand (W per m² of skin).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub sun_w_m2: f64,
+    /// Whether there is anything near to get into the shade of.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shade_near: bool,
+}
+
+fn is_zero(x: &f64) -> bool {
+    *x == 0.0
+}
+
+impl Air {
+    /// The same air in the shade, if there is any.
+    pub fn out_of_the_sun(self) -> Self {
+        if self.shade_near {
+            Self {
+                sun_w_m2: 0.0,
+                ..self
+            }
+        } else {
+            self
+        }
+    }
 }
 
 /// How a body stands against the cold.
@@ -120,7 +144,10 @@ fn stored_w_m2(air: Air, met: f64, walk_m_s: f64, clo: f64, skin: Skin) -> f64 {
     let breath = made
         * (0.0173 * (saturated_kpa(breath_c) - outside_kpa)
             + 0.0014 * (breath_c - air.temperature_c));
-    made - sweat - breath - (skin_c - air.temperature_c) / dry
+    // The sun warms the outside of the clothes, so only its heat that would
+    // have had to cross the air about them comes to the skin.
+    let felt_c = air.temperature_c + air.sun_w_m2 * still_air / surface;
+    made - sweat - breath - (skin_c - felt_c) / dry
 }
 
 /// The clothing (clo) that holds a body in balance, up to `most`.
@@ -215,6 +242,8 @@ mod tests {
             humidity: 0.85,
             roofed: false,
             at_the_fire: false,
+            sun_w_m2: 0.0,
+            shade_near: false,
         }
     }
 
@@ -322,6 +351,24 @@ mod tests {
         };
         assert_eq!(asleep(true).cold, 0.0, "{:?}", asleep(true));
         assert!(asleep(false).shivering_met > 0.0);
+    }
+
+    #[test]
+    fn the_sun_saves_a_jersey() {
+        let shade = out(10.0, 1.0);
+        let sun = Air {
+            sun_w_m2: 150.0,
+            shade_near: true,
+            ..shade
+        };
+        let wears = |air| Warmth::feel(air, 1.8, 0.0, 37.0, false).worn_clo;
+        assert!(
+            wears(sun) < wears(shade) - 0.2,
+            "{} {}",
+            wears(sun),
+            wears(shade)
+        );
+        assert_eq!(wears(sun.out_of_the_sun()), wears(shade));
     }
 
     #[test]

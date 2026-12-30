@@ -1,5 +1,22 @@
 # Handoff
 
+## The sun warms people, and the hot sit in the shade — 2026-12-30
+
+- `humans/sunshine.rs`: light straight from the sun, from the sky and off the
+  ground warms whoever is out of doors, as ASHRAE Standard 55 counts it. Cloud
+  and trees take it away and a roof stops it. In the cold it saves a jersey;
+  in the heat it makes people sweat more. Whoever is hot and resting sits in the
+  shade when a tree or a building is near. Held to the code the standard's
+  figures come from; `fixtures/reference/humans/sunshine.json`. D52.
+- Rain still stands in for cloud, as it does in the climate. Nobody walks off to
+  find shade, and nobody burns.
+- The world now sends the fires that are burning, and every map draws them.
+  The public page's map no longer covers the list of inhabitants.
+- The week's digest is now
+  `655f369f9d87db0a46a69172fc325928088e9a4c7bee3b40d9570ddc8105c987`.
+  Every other check of the week passed first. It was a cool week, so the
+  founders sweated and drank as before.
+
 ## Fires in the wild — 2026-12-30
 
 - `regional/wildfire.rs`: lightning and people light fires as often as in New
@@ -1000,7 +1017,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`56cff7c66f22befc72dcfb3fbf20933079c2a55b34892e4b4fff1ab690e4ed2f`) pins one simulated week. Any change to what the founders or their world do
+  (`655f369f9d87db0a46a69172fc325928088e9a4c7bee3b40d9570ddc8105c987`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

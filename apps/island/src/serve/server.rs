@@ -973,6 +973,7 @@ pub fn routes_with_config(
                         "land": current.land,
                         "estate": current.estate,
                         "stocks": current.stocks,
+                        "fires": current.fires,
                         "people": current.people,
                         "records_at_tick": current.records_at_tick,
                         "read_only": true,

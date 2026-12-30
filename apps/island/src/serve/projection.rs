@@ -31,7 +31,7 @@ use serde::Serialize;
 /// [`Terrain`] holds two of the island's own grids.
 pub use mk_island_api::{
     Building, Cell, Clock, Conversation, ConversationLine, Digest, Economy, EconomyEntry, Estate,
-    Item, Land, Person, Property, SpaceChoice, Stocks, Structure, TimelineEntry, Tree, Trees,
+    Fire, Item, Land, Person, Property, SpaceChoice, Stocks, Structure, TimelineEntry, Tree, Trees,
     World,
 };
 
@@ -68,6 +68,8 @@ pub struct IslandProjection {
     pub estate: Estate,
     pub land: Land,
     pub stocks: Stocks,
+    /// The wildfires burning now.
+    pub fires: Vec<Fire>,
     /// Every islander's full canonical record, by agent id.
     ///
     /// Not in the JSON: this is what the per-person page reads, one at a
@@ -658,6 +660,7 @@ impl IslandProjection {
             estate: estate(life),
             land,
             stocks: stocks(life),
+            fires: fires(life),
             records,
             records_at_tick,
             properties,
@@ -1642,6 +1645,19 @@ fn industry(life: &IslandLife) -> Industry {
 
 /// How many of the latest payslips the industry page lists.
 const PAYSLIPS_SHOWN: usize = 50;
+
+fn fires(life: &IslandLife) -> Vec<Fire> {
+    life.wildfires
+        .burning
+        .iter()
+        .map(|fire| Fire {
+            cell: fire.cell,
+            burnt_km2: fire.burnt_km2,
+            lit_at_s: fire.lit_at_s,
+            lit_by_lightning: fire.lit_by_lightning,
+        })
+        .collect()
+}
 
 fn stocks(life: &IslandLife) -> Stocks {
     use mk_core::flux::Reservoir;

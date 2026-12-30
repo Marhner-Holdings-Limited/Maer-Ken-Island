@@ -204,6 +204,12 @@ const VALLEY_DTR_GAIN: f64 = 0.4;
 /// Local solar time of the daily temperature maximum, as a fraction of
 /// the local day (14:00 of 24 h).
 const PEAK_FRACTION_OF_DAY: f64 = 14.0 / 24.0;
+/// Share of the sky under cloud where `rain_mm_day` falls: rain stands in for
+/// cloud, which the island does not follow.
+pub(super) fn cloud_share(rain_mm_day: f64) -> f64 {
+    (rain_mm_day / OVERCAST_RAIN_MM_DAY).clamp(0.0, 1.0)
+}
+
 /// Lapse rate of potential temperature above the boundary layer (K/m),
 /// into which the daytime convective layer grows: the ERA5 median at
 /// FLUXNET sites, alike for short vegetation, savanna and forest (Panwar &
@@ -451,8 +457,7 @@ pub fn diurnal_range_k(
                 .exp();
             let fe =
                 evaporative_fraction(temperature_k, pressure_pa, *forcing.soil_moisture.get(r, c));
-            let cloud =
-                (forcing.precipitation_mm_day.get(r, c) / OVERCAST_RAIN_MM_DAY).clamp(0.0, 1.0);
+            let cloud = cloud_share(*forcing.precipitation_mm_day.get(r, c));
             let share = surface
                 .land_range_share
                 .get(r * cols + c)

@@ -29,6 +29,7 @@ import {
 } from "/static/app.js";
 import { cellEnvironmentDetails, createCellSelectionGate } from "/static/cell-details.mjs";
 import { formatIndustryInspectors } from "/static/lineage-tree.mjs";
+import { fireMarks } from "/static/world-map.mjs";
 
 const panels = {
   inspectors: document.getElementById("inspectors-panel"),
@@ -245,7 +246,7 @@ function dollars(cents) {
 
 /** A quantity to a sensible number of figures. */
 function qty(x) {
-  return x.toLocaleString(undefined, { maximumFractionDigits: x < 10 ? 2 : 0 });
+  return x.toLocaleString(undefined, { maximumFractionDigits: x < 10 ? 2 : 0, signDisplay: "negative" });
 }
 
 async function showIndustry() {
@@ -844,6 +845,17 @@ function draw() {
     ctx.stroke();
   }
 
+  const [mapWidth, mapHeight] = [canvas.clientWidth, canvas.clientHeight];
+  for (const { x, y, radius } of fireMarks(mapWorld.fires, ground, view, mapWidth, mapHeight)) {
+    ctx.fillStyle = "rgba(255, 90, 20, 0.55)";
+    ctx.strokeStyle = "#ffe08a";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
   // People last, so somebody standing on a structure is still visible.
   //
   // Drawn at their own metres where the island has them, and only at the
@@ -948,6 +960,11 @@ function sayScale(canvas) {
     ...(townPoint
       ? [document.createTextNode(" "), el("span", "The town", { class: "map-key-town" }),
          document.createTextNode(" in turquoise.")]
+      : []),
+    ...(mapWorld?.fires?.length
+      ? [document.createTextNode(" "),
+         el("span", count(mapWorld.fires.length, "wildfire", "wildfires"), { class: "map-key-fire" }),
+         document.createTextNode(" burning, ringed in yellow.")]
       : []),
   ];
   const where =

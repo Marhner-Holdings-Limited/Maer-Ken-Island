@@ -51,6 +51,7 @@ pub mod sleep;
 pub mod social_cognition;
 pub mod social_systems;
 pub mod spawn;
+pub mod sunshine;
 pub mod technology;
 pub mod thought;
 pub mod warmth;

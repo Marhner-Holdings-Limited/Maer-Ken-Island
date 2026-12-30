@@ -385,6 +385,11 @@ test("formatIndustryInspectors formats all 7 sectors with graceful fallbacks and
   assert.equal(partial.town.status, "inactive");
 });
 
+test("nothing used reads as zero, not as minus zero", () => {
+  const { power } = formatIndustryInspectors({ power: { power: true, lights_on: 0, lights_kw: -0 } });
+  assert.equal(power.metrics.find((m) => m.label === "Lights on").value, "0 (0 kW)");
+});
+
 test("dashboard modules obey strict read-only and no-markup-injection invariants", async () => {
   const lineageSrc = await readFile(new URL("../static/lineage-tree.mjs", import.meta.url), "utf8");
   const peopleSrc = await readFile(new URL("../static/people.js", import.meta.url), "utf8");

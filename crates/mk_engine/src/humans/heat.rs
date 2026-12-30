@@ -74,6 +74,9 @@ struct Balance {
     work: f64,
     vapour_kpa: f64,
     air_c: f64,
+    /// How hot what is about them would have to be to warm them as the sun
+    /// does (°C).
+    radiant_c: f64,
     air_m_s: f64,
     clo: f64,
     /// Heat lost by breathing, and the part of it that is vapour (W/m²).
@@ -94,6 +97,7 @@ impl Balance {
     /// their limbs move from how hard they work.
     fn new(air: Air, met: f64, walks_m_s: Option<f64>, clo: f64) -> Self {
         let air_c = air.temperature_c.clamp(AIR_C.0, AIR_C.1);
+        let radiant_c = air_c + super::sunshine::as_radiant_heat_c(air.sun_w_m2.max(0.0));
         let vapour_kpa = saturated_kpa(air_c) * air.humidity;
         let air_m_s = air.wind_m_s.clamp(0.0, FASTEST_AIR_M_S);
         let clo = clo.clamp(CLOTHES_CLO.0, CLOTHES_CLO.1);
@@ -129,6 +133,7 @@ impl Balance {
             work,
             vapour_kpa,
             air_c,
+            radiant_c,
             air_m_s,
             clo,
             breath: 0.001516 * work * (breath_c - air_c) + breath_vapour,
@@ -136,44 +141,48 @@ impl Balance {
             surface,
             clothing: total - bare * still_air / surface,
             vapour_resistance: total / permeability / 16.7,
-            // The clothes start a tenth of a degree off the air.
-            convection: forced.max(2.38 * 0.1_f64.powf(0.25)),
+            // Warm clothes stir the air themselves. The standard starts them a
+            // tenth of a degree off what is about them.
+            convection: forced.max(2.38 * (radiant_c + 0.1 - air_c).powf(0.25)),
         }
     }
 
     /// Skin temperature they settle at (°C).
     fn skin_c(&self, rectal_c: f64) -> f64 {
-        let dressed = 12.165 + (0.02017 + 0.04361) * self.air_c + 0.19354 * self.vapour_kpa
-            - 0.25315 * self.air_m_s
-            + 0.005346 * self.work
-            + 0.51274 * rectal_c;
-        let bare = 7.191 + (0.064 + 0.061) * self.air_c + 0.198 * self.vapour_kpa
+        let dressed =
+            12.165 + 0.02017 * self.air_c + 0.04361 * self.radiant_c + 0.19354 * self.vapour_kpa
+                - 0.25315 * self.air_m_s
+                + 0.005346 * self.work
+                + 0.51274 * rectal_c;
+        let bare = 7.191 + 0.064 * self.air_c + 0.061 * self.radiant_c + 0.198 * self.vapour_kpa
             - 0.348 * self.air_m_s
             + 0.616 * rectal_c;
         bare + (dressed - bare) * (2.5 * (self.clo - 0.2)).clamp(0.0, 1.0)
     }
 
-    /// Heat the clothes pass to the air by contact and radiation (W/m²), with
-    /// everything about them at the air's temperature.
+    /// Heat the clothes pass on by contact with the air and by radiation
+    /// (W/m²): below zero, what they take in.
     fn dry_w_m2(&self, skin_c: f64) -> f64 {
         // Standing; cotton all but blocks what a bare skin would radiate.
         const RADIATING: f64 = 0.77 * 5.67e-8 * ((1.0 - 0.54) * 0.97 + 0.54 * (1.0 - 0.42));
-        let air_k = self.air_c + 273.0;
+        let about_k = self.radiant_c + 273.0;
         let mut clothes_c = self.air_c + 0.1;
-        let mut taken = 0.0;
+        let mut passed = 0.0;
         for _ in 0..40 {
             let clothes_k = clothes_c + 273.0;
             let radiation =
-                RADIATING * (clothes_k * clothes_k + air_k * air_k) * (clothes_k + air_k);
-            taken = self.surface * (self.convection + radiation);
-            let next =
-                (taken * self.air_c + skin_c / self.clothing) / (taken + 1.0 / self.clothing);
+                RADIATING * (clothes_k * clothes_k + about_k * about_k) * (clothes_k + about_k);
+            let taken = self.surface * (self.convection + radiation);
+            let outside =
+                self.surface * (self.convection * self.air_c + radiation * self.radiant_c);
+            passed = taken * clothes_c - outside;
+            let next = (outside + skin_c / self.clothing) / (taken + 1.0 / self.clothing);
             if (next - clothes_c).abs() <= 0.001 {
                 break;
             }
             clothes_c = 0.5 * (clothes_c + next);
         }
-        taken * (clothes_c - self.air_c)
+        passed
     }
 }
 
@@ -361,6 +370,8 @@ mod tests {
             humidity,
             roofed: false,
             at_the_fire: false,
+            sun_w_m2: 0.0,
+            shade_near: true,
         }
     }
 
@@ -395,6 +406,48 @@ mod tests {
                 row.label,
                 after.core_c
             );
+        }
+    }
+
+    /// The same against that code with hotter things about than the air, which
+    /// is how the standard takes the sun.
+    #[test]
+    fn eight_hours_in_the_sun_come_out_as_the_reference_code_has_them() {
+        let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
+        let table = library
+            .item(
+                ReferenceDomain::Humans,
+                "eight_hours_in_the_sun_by_the_reference_code",
+            )
+            .and_then(|i| i.table())
+            .unwrap();
+        assert!(!table.rows.is_empty());
+        for row in &table.rows {
+            let get = |c: &str| table.get(&row.label, c).unwrap();
+            let skin_m2 = crate::humans::warmth::skin_m2(180.0, 75.0);
+            let met = get("work_w") / skin_m2 / MET_W_M2;
+            let walks = Some(get("walk_m_s")).filter(|w| *w > 0.0);
+            let shade = air(get("air_c"), get("wind_m_s"), get("humidity"));
+            let sun_w_m2 =
+                (get("radiant_c") - get("air_c")) / crate::humans::sunshine::as_radiant_heat_c(1.0);
+            let about = Air { sun_w_m2, ..shade };
+            let eight = |air| Heat::default().step(air, met, walks, get("clo"), MAN, 8.0 * 3_600.0);
+            let after = eight(about);
+            let b = Balance::new(about, met, walks, get("clo"));
+            let resting = breath_w_m2(WORK_W_M2.0, b.air_c, b.vapour_kpa);
+            let lost = after.lost_kg + resting * 480.0 * KG_PER_W_MIN * skin_m2;
+            assert!(
+                (lost / get("water_lost_kg") - 1.0).abs() < 0.025,
+                "{}: lost {lost:.2} kg",
+                row.label
+            );
+            assert!(
+                (after.core_c - get("core_c")).abs() < 0.3,
+                "{}: core {:.2}",
+                row.label,
+                after.core_c
+            );
+            assert!(after.lost_kg > eight(about.out_of_the_sun()).lost_kg);
         }
     }
 

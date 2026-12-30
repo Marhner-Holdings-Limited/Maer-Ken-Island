@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   clampMapView,
   findNearestPersonAtScreen,
+  fireMarks,
   metresToScreen,
   personMarkerStyle,
   personWorldPosition,
@@ -56,4 +57,20 @@ test("findNearestPersonAtScreen locates a clicked inhabitant within hit radius",
   const found = findNearestPersonAtScreen(people, ground, view, 800, 600, sx, sy, 12);
   assert.equal(found?.agent_id, "Gem-D");
   assert.equal(findNearestPersonAtScreen(people, ground, view, 800, 600, 10, 10, 12), null);
+});
+
+test("a wildfire is drawn on its cell, to scale but never too small to see", () => {
+  const ground = { cellM: 2000 };
+  const view = { cx: 9000, cy: 7000, mpp: 100, ready: true };
+  const fires = [
+    { cell: [3, 4], burnt_km2: 0.001 },
+    { cell: [3, 5], burnt_km2: 100 },
+    { cell: null, burnt_km2: 1 },
+  ];
+  const [small, big, ...rest] = fireMarks(fires, ground, view, 800, 600);
+  assert.equal(rest.length, 0);
+  assert.deepEqual([small.x, small.y, small.radius], [400, 300, 6]);
+  assert.equal(big.x, 420);
+  assert.ok(Math.abs(Math.PI * (big.radius * view.mpp) ** 2 - 100e6) < 1);
+  assert.deepEqual(fireMarks(undefined, ground, view, 800, 600), []);
 });

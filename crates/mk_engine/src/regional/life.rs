@@ -4737,6 +4737,8 @@ impl IslandLife {
             humidity: self.humidity_at_home(),
             roofed: true,
             at_the_fire: true,
+            sun_w_m2: 0.0,
+            shade_near: true,
         };
         let sitting = crate::humans::lifecycle::SITTING_MET;
         let core_c = crate::humans::body::CORE_SET_POINT_C;
