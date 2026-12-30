@@ -8,10 +8,14 @@
 //! in. The burner's use is what New Zealand houses with each solid-fuel
 //! end-use measured (BRANZ SR155, Table 3, gross energy):
 //!
-//! - **Cooking**, a solid-fuel range's 942 kWh a year.
-//! - **Hot water**, a wetback's 908 kWh a year.
+//! - **Cooking**, a solid-fuel range's 942 kWh a year, shared among the 2.90
+//!   people such houses held, so a meal takes wood by how much is cooked.
+//! - **Hot water**, a wetback's 908 kWh a year, as a steady rate while anyone
+//!   is at home.
 //!
-//! It burns that energy as a steady rate while anyone is at home. The room is
+//! Whoever sits down first cooks for everyone at home, for as long as
+//! Americans spend preparing what they eat, and then they eat (`Kitchen`).
+//! With no split wood they eat it as it is. The room is
 //! heated when somebody awake at home would be cold without it: then the fire
 //! burns what the room loses (HEEP's heat loss of a post-1978 house, per
 //! square metre), through an enclosed burner's 60%, to hold the 18.8 °C such
@@ -25,7 +29,8 @@ use serde::{Deserialize, Serialize};
 use crate::validation::{ReferenceDomain, ReferenceLibrary};
 
 /// The length of the year HEEP's annual figures are per (an Earth year, s).
-const EARTH_YEAR_S: f64 = 365.25 * 86_400.0;
+const DAYS_PER_YEAR: f64 = 365.25;
+const EARTH_YEAR_S: f64 = DAYS_PER_YEAR * 86_400.0;
 /// Specific heat capacity of liquid water in kWh / (kg * K): 4184 J / 3.6e6 J/kWh.
 const WATER_HEAT_CAPACITY_KWH_PER_KG_K: f64 = 4_184.0 / 3_600_000.0;
 const JOULES_PER_KWH: f64 = 3_600_000.0;
@@ -33,8 +38,16 @@ const JOULES_PER_KWH: f64 = 3_600_000.0;
 /// The figures the burner runs on, read from the packs.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WoodBurnerSpec {
-    /// Gross wood energy a year for cooking and the wetback (kWh).
-    pub cooking_kwh_per_year: f64,
+    /// Gross wood energy to cook what one person eats in a day (kWh).
+    #[serde(default)]
+    pub cooking_kwh_per_person_day: f64,
+    /// Time it takes somebody to prepare it (s).
+    #[serde(default)]
+    pub cooking_s_per_person_day: f64,
+    /// Effort of doing so (MET).
+    #[serde(default)]
+    pub cooking_met: f64,
+    /// Gross wood energy a year for the wetback (kWh).
     pub wetback_kwh_per_year: f64,
     /// Net calorific value of air-dry wood (kWh/kg).
     pub wood_kwh_per_kg: f64,
@@ -71,11 +84,26 @@ impl WoodBurnerSpec {
                 .and_then(|t| t.get(label, "value"))
                 .ok_or_else(|| format!("house_heating/{label}"))
         };
+        let occupants = library
+            .item(d, "measured_house_occupants")
+            .and_then(|i| i.point())
+            .filter(|n| *n > 0.0)
+            .ok_or("measured_house_occupants")?;
+        let preparation_h = library
+            .item(d, "food_preparation")
+            .and_then(|i| i.table())
+            .and_then(|t| t.get("everybody", "hours"))
+            .ok_or("food_preparation/everybody")?;
         if wood_kwh_per_kg <= 0.0 || wood_kwh_per_kg.is_nan() {
             return Err("air_dry_wood_net_calorific_value must be positive".to_string());
         }
         Ok(Self {
-            cooking_kwh_per_year: use_kwh("range")?,
+            cooking_kwh_per_person_day: use_kwh("range")? / DAYS_PER_YEAR / occupants,
+            cooking_s_per_person_day: preparation_h * 3_600.0,
+            cooking_met: library
+                .item(d, "cooking_met")
+                .and_then(|i| i.point())
+                .ok_or("cooking_met")?,
             wetback_kwh_per_year: use_kwh("wetback")?,
             wood_kwh_per_kg,
             loss_w_m2_k: heating("heat_loss_w_per_m2_k")?,
@@ -94,12 +122,15 @@ impl WoodBurnerSpec {
         lost_w / self.efficiency * dt_s / JOULES_PER_KWH
     }
 
-    /// Wood the burner takes per second for cooking and hot water while
-    /// anyone is at home (kg/s).
+    /// Wood to cook what `days` people eat in a day (kg).
+    pub fn cooking_kg(&self, days: f64) -> f64 {
+        self.cooking_kwh_per_person_day * days / self.wood_kwh_per_kg.max(f64::MIN_POSITIVE)
+    }
+
+    /// Wood the burner takes per second for hot water while anyone is at
+    /// home (kg/s).
     pub fn burn_kg_per_s(&self) -> f64 {
-        (self.cooking_kwh_per_year + self.wetback_kwh_per_year)
-            / self.wood_kwh_per_kg.max(f64::MIN_POSITIVE)
-            / EARTH_YEAR_S
+        self.wetback_kwh_per_year / self.wood_kwh_per_kg.max(f64::MIN_POSITIVE) / EARTH_YEAR_S
     }
 
     /// Wetback thermal energy delivered to the hot-water cylinder (kWh) over
@@ -266,6 +297,33 @@ pub struct WoodBurner {
     /// Whether it is warming the room now.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub heating: bool,
+    #[serde(default, skip_serializing_if = "Kitchen::is_bare")]
+    pub kitchen: Kitchen,
+}
+
+/// What is on the stove, and what is cooked and waiting to be eaten.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Kitchen {
+    /// Cooked food nobody has eaten yet (kg), still part of the pantry.
+    pub cooked_kg: f64,
+    pub on_the_stove: Option<Dish>,
+}
+
+/// Food being cooked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Dish {
+    pub food_kg: f64,
+    /// Work (s) and wood (kg) it still needs.
+    pub left_s: f64,
+    pub wood_left_kg: f64,
+    /// When somebody last saw to it, so that two cooks are no quicker.
+    pub tended_at_s: u64,
+}
+
+impl Kitchen {
+    fn is_bare(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 impl WoodBurner {
@@ -275,6 +333,7 @@ impl WoodBurner {
             wood_burned_kg: 0.0,
             cold_s: 0.0,
             heating: false,
+            kitchen: Kitchen::default(),
         }
     }
 
@@ -308,7 +367,7 @@ mod tests {
     }
 
     #[test]
-    fn a_year_at_home_burns_heeps_solid_fuel_cooking_and_wetback() {
+    fn a_year_at_home_burns_heeps_wetback_and_a_house_cooks_as_heeps_did() {
         let mut burner = WoodBurner::new(spec());
         let mut kg = 0.0;
         for _ in 0..365 {
@@ -316,9 +375,13 @@ mod tests {
             burner.record(want, want, 86_400.0);
             kg += want;
         }
-        // 942 + 908 kWh at 4.0 kWh/kg: 463 kg a year.
+        // 908 kWh at 4.0 kWh/kg: 227 kg a year.
         let kwh = kg * burner.spec.wood_kwh_per_kg;
-        assert!((kwh / 1_850.0 - 365.0 / 365.25).abs() < 1e-9, "{kwh} kWh");
+        assert!((kwh / 908.0 - 365.0 / 365.25).abs() < 1e-9, "{kwh} kWh");
+        // A house of 2.90 eating all year cooks on 942 kWh, and two people
+        // on less.
+        let cooked = burner.spec.cooking_kg(2.90 * 365.25) * burner.spec.wood_kwh_per_kg;
+        assert!((cooked - 942.0).abs() < 1e-9, "{cooked} kWh");
         assert_eq!(burner.wood_burned_kg, kg);
         assert_eq!(burner.cold_s, 0.0);
         // An empty house burns nothing.

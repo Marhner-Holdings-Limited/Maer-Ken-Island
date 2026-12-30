@@ -680,3 +680,79 @@ fn an_outside_agent_decides_for_itself_when_to_process_the_pay() {
     until_paid(&mut life);
     assert_eq!(processed_by(&life), Some(nurse));
 }
+
+/// Somebody of their own mind on the clinic's staff, who owns none of it.
+fn native_staff(life: &IslandLife) -> String {
+    let money = life.money.as_ref().unwrap();
+    let staff = &clinic(life).staff;
+    staff
+        .iter()
+        .find(|s| life.townsfolk.contains(&s.person) && !money.owns_a_share(&s.person))
+        .expect("the practice has somebody of its own")
+        .person
+        .clone()
+}
+
+#[test]
+fn whoever_is_never_paid_walks_out_and_is_still_owed() {
+    let mut life = island();
+    let worker = native_staff(&life);
+    let post = clinic(&life).staff.iter().position(|s| s.person == worker);
+    let everything = balance(&life, &clinic(&life).holder());
+    if everything > 0 {
+        let clinic = clinic(&life).holder();
+        move_money(&mut life, &clinic, &Holder::Bank, everything);
+    }
+    let savings = bank_the_founders_money(&mut life);
+    let liked = life.what_they_want(&worker);
+
+    let mut paydays = 0;
+    while clinic(&life).staff.iter().any(|s| s.person == worker) {
+        assert!(paydays < 12, "they work half a year for nothing");
+        let staffed = life.money.as_mut().unwrap();
+        staffed
+            .register_enterprise(town::HEALTH)
+            .record_hours(&pay(), &worker, 10.0)
+            .unwrap();
+        reach_payday(&mut life);
+        paydays += 1;
+    }
+    let soured = life.what_they_want(&worker);
+    let work = mk_engine::regional::choice::Work::ServeTown;
+    assert!(soured.aspiration_score(work) < liked.aspiration_score(work));
+    let due = |life: &IslandLife| {
+        let gone = &clinic(life).former;
+        gone.iter()
+            .find(|s| s.person == worker)
+            .map(|s| s.wages_owed)
+    };
+    assert!(due(&life).unwrap() > 0, "leaving does not settle the debt");
+    assert_eq!(clinic(&life).vacancies[0].left_by, worker);
+
+    // It saves, and nobody takes the post of a business that does not pay.
+    let mut life = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    life.advance(STEP).unwrap();
+    life.audit_society().unwrap();
+    for _ in 0..86_400 / STEP {
+        life.advance(STEP).unwrap();
+    }
+    assert!(!clinic(&life).vacancies.is_empty());
+
+    // Once it pays what it owes, they have their money.
+    give_it_back(&mut life, savings);
+    fund(&mut life, 2_000_000).unwrap();
+    let had = balance(&life, &person(&worker));
+    reach_payday(&mut life);
+    assert_eq!(due(&life), None, "paid in full");
+    assert!(balance(&life, &person(&worker)) > had);
+
+    // Only somebody who knows the work may take it up: they come back to
+    // their own post, or it stays open.
+    for _ in 0..86_400 / STEP {
+        life.advance(STEP).unwrap();
+    }
+    let back = clinic(&life).staff.iter().position(|s| s.person == worker);
+    assert!(back == post || clinic(&life).vacancies.iter().any(|v| v.left_by == worker));
+    let restored = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    assert_eq!(restored.state_digest(), life.state_digest());
+}

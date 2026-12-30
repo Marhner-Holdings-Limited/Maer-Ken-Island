@@ -271,6 +271,9 @@ pub fn world_detail(
     if let Some(physique) = here.and_then(|p| p.physique.as_ref()) {
         sections.push(view::physique_section(physique));
     }
+    if let Some(vocation) = here.and_then(|p| p.vocation.as_ref()) {
+        sections.push(view::vocation_section(vocation));
+    }
     serde_json::json!({
         "summary": summary,
         "folder": serde_json::Value::Null,

@@ -1,0 +1,76 @@
+{
+  "id": "voice",
+  "domain": "humans",
+  "title": "How loud people's voices are",
+  "retrieved": "2026-12-30",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "pearsons_1977",
+      "citation": "Pearsons, K. S., Bennett, R. L. and Fidell, S. (1977). Speech Levels in Various Noise Environments. EPA-600/1-77-025, U.S. Environmental Protection Agency, Washington DC. Table of voice levels by effort. Scan: https://www.nonoise.org/epa/Roll2/roll2doc16.pdf.",
+      "licence": "US government work; facts cited with attribution"
+    }
+  ],
+  "items": [
+    {
+      "key": "voice_level_at_1_m",
+      "description": "Average A-weighted level of speech one metre in front of the talker, by how hard they were asked to speak",
+      "unit": "dB(A)",
+      "source": "pearsons_1977",
+      "confidence": "high",
+      "note": "Measured in an anechoic room. Standard deviations are 4 to 9 dB. A shout asked for in a laboratory; screams were not measured.",
+      "value": {
+        "table": {
+          "row_label": "effort",
+          "columns": [
+            "men",
+            "women",
+            "children"
+          ],
+          "rows": [
+            {
+              "label": "casual",
+              "values": [
+                52.0,
+                50.0,
+                53.0
+              ]
+            },
+            {
+              "label": "normal",
+              "values": [
+                58.0,
+                55.0,
+                58.0
+              ]
+            },
+            {
+              "label": "raised",
+              "values": [
+                65.0,
+                63.0,
+                65.0
+              ]
+            },
+            {
+              "label": "loud",
+              "values": [
+                76.0,
+                71.0,
+                74.0
+              ]
+            },
+            {
+              "label": "shout",
+              "values": [
+                89.0,
+                82.0,
+                82.0
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

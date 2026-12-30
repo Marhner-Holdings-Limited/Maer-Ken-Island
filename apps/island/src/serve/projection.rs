@@ -1033,6 +1033,7 @@ fn people(life: &IslandLife) -> Vec<Person> {
                         fat_kg: f.fat_kg(mass_kg),
                     }
                 }),
+                vocation: Some(vocation(life, id)),
                 cognition_provider: Some(
                     match life.cognition_provider(id) {
                         mk_engine::regional::embodiment::CognitionProvider::Native => "Native",
@@ -1619,8 +1620,7 @@ fn industry(life: &IslandLife) -> Industry {
                 last_close: e.closes.last().cloned(),
                 payslips: e.payslips.len(),
                 wages_owed_cents: e
-                    .staff
-                    .iter()
+                    .on_the_books()
                     .map(|s| s.wages_owed + s.kiwisaver_owed)
                     .sum(),
                 pay_waiting: e.payroll_due_s.is_some(),
@@ -1750,5 +1750,31 @@ pub fn gzipped(bytes: &[u8]) -> Vec<u8> {
             eprintln!("warning: gzip encoding failed unexpectedly: {err}");
             Vec::new()
         }
+    }
+}
+/// What `id` wants from their work, and how good they are at it.
+fn vocation(life: &mk_engine::regional::life::IslandLife, id: &str) -> mk_island_api::Vocation {
+    fn strongest<T: std::fmt::Debug>(
+        all: impl IntoIterator<Item = (T, f64)>,
+    ) -> Vec<(String, f64)> {
+        let mut all: Vec<(String, f64)> = all
+            .into_iter()
+            .map(|(what, how_much)| (format!("{what:?}"), how_much))
+            .collect();
+        all.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        all
+    }
+    let will = life.what_they_want(id);
+    mk_island_api::Vocation {
+        works_at: life
+            .money
+            .iter()
+            .flat_map(|m| &m.enterprises)
+            .filter(|e| e.staff.iter().any(|s| s.person == id))
+            .map(|e| e.name.clone())
+            .collect(),
+        callings: strongest(will.callings),
+        liking: strongest(will.liking),
+        pace: strongest(life.how_good_they_are(id)),
     }
 }

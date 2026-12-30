@@ -27,6 +27,8 @@ use crate::validation::{ReferenceDomain, ReferenceLibrary};
 const FULL_TIME_HOURS: f64 = FORTNIGHT_HOURS * 26.0;
 /// Key of the draw for an accident.
 const ACCIDENT_EPOCH: u32 = 0x4143_4349;
+/// Key of the draw for a wound going bad.
+const WOUND_EPOCH: u32 = 0x574F_554E;
 
 /// Kinds of work whose dangers differ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -127,6 +129,8 @@ struct Danger {
 pub struct AccidentModel {
     dangers: [Danger; TRADES.len()],
     over_a_week: f64,
+    /// Chance that an injury breaks the skin and what gets in takes hold.
+    goes_bad: f64,
 }
 
 impl AccidentModel {
@@ -154,11 +158,22 @@ impl AccidentModel {
                 fatal: of("work_injury_fatal", trade)? / 1.0e5 / FULL_TIME_HOURS,
             };
         }
+        let claims = item("work_injury_types")?
+            .table()
+            .ok_or("humans/work_injury_types is not a table")?;
+        let cuts = claims
+            .get("Laceration, puncture, sting", "claims")
+            .ok_or("humans/work_injury_types has no cuts")?;
+        let all: f64 = claims.rows.iter().flat_map(|row| &row.values).sum();
+        let infected = item("cuts_infected")?
+            .point()
+            .ok_or("humans/cuts_infected is not a number")?;
         Ok(Self {
             dangers,
             over_a_week: item("work_injury_over_a_week")?
                 .point()
                 .ok_or("humans/work_injury_over_a_week is not a number")?,
+            goes_bad: cuts / all * infected,
         })
     }
 
@@ -236,6 +251,22 @@ impl IslandLife {
         Ok(())
     }
 
+    /// Now and then what lives on the skin gets in through a cut (D84).
+    fn wound_may_go_bad(&mut self, id: &str) {
+        let Some(human) = self.humans.registry.get_human(id) else {
+            return;
+        };
+        let draw = self.rng.gen_f64_01(mk_core::rng::RngKey::new(
+            mk_core::rng::SubsystemId::Humans,
+            human.profile.human_id.0 as u32,
+            WOUND_EPOCH,
+            self.sim_time_s,
+        ));
+        if draw < self.accident_model.goes_bad && !self.illness.infections.contains_key(id) {
+            self.fall_ill(id);
+        }
+    }
+
     /// `id` is hurt: their body takes the injury, they feel it, and their
     /// household needs the doctor.
     pub(super) fn hurt_at_work(&mut self, id: &str, trade: Trade, harm: Harm, injury: f64) {
@@ -261,6 +292,7 @@ impl IslandLife {
         if killed {
             return;
         }
+        self.wound_may_go_bad(id);
         let household = self.town_household(id);
         if let Some(home) = self.housing.as_mut().and_then(|housing| {
             housing
@@ -376,6 +408,29 @@ mod tests {
             }
         }
         assert!(life.accidents.iter().any(|a| a.trade == Trade::Health));
+    }
+
+    #[test]
+    fn a_wound_at_work_can_go_bad_as_often_as_cuts_do() {
+        // A sixth of injuries break the skin, and 2.6% of those go bad.
+        let share = model().goes_bad;
+        assert!(
+            (share - 31_812.0 / 200_595.0 * 0.026).abs() < 1e-12,
+            "{share}"
+        );
+
+        let mut life = island();
+        let ill = |life: &IslandLife| life.illness.infections.contains_key("Gem-D");
+        for (goes_bad, expected) in [(0.0, false), (1.0, true)] {
+            life.accident_model.goes_bad = goes_bad;
+            life.hurt_at_work("Gem-D", Trade::Forestry, Harm::Minor, 0.1);
+            assert_eq!(ill(&life), expected);
+        }
+        // A second wound does not start the first one's illness over.
+        let first = life.illness.infections["Gem-D"].clone();
+        life.sim_time_s += 3_600;
+        life.hurt_at_work("Gem-D", Trade::Forestry, Harm::Minor, 0.1);
+        assert_eq!(life.illness.infections["Gem-D"], first);
     }
 
     #[test]

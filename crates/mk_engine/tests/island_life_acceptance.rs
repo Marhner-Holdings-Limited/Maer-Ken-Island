@@ -341,7 +341,14 @@ const DAY: u64 = 86_400;
 /// of them of the water), no shortfall of food or water, body carbon 12.9 of
 /// 13.0 and 10.4 of 10.4 kg, eating 73 and 75 minutes a day, asleep at home
 /// 54 of 54 and 53 of 53 hours, and 623 trades.
-const WEEK_DIGEST: &str = "4c7f190979e0cd1a5355e0141286377c0f0637cf4ae127bdab65dc6703fe438a";
+///
+/// Re-pinned again on 2026-12-30, from 4c7f1909..., when dinner came to be
+/// cooked for however many are at home before it is eaten (D59), by people
+/// who learn how (D64), whoever is attacked to shout (D53) and cuts to go bad
+/// (D84). The rest of the test passed first: 55,051 audits closed, nobody
+/// went short of food or water, and both founders slept at home, 107 of 107
+/// hours.
+const WEEK_DIGEST: &str = "47dcbc1d27e672adb8e584327e5aac024165a80a7a76b96ad6da5a9e357ae0f4";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

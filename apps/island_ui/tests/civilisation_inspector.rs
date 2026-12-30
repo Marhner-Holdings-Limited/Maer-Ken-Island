@@ -16,6 +16,7 @@ fn person(agent_id: &str, age_years: f64, provider: Option<&str>, parents: Vec<&
         body_carbon_kg: Some(12.0),
         height_m: 1.72,
         physique: None,
+        vocation: None,
         cognition_provider: provider.map(str::to_string),
         parent_ids: parents.into_iter().map(str::to_string).collect(),
     }

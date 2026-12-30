@@ -254,6 +254,50 @@ pub fn physique_section(p: &mk_island_api::Physique) -> Section {
     )
 }
 
+/// What they want to become, the work they like, and what they are good at.
+pub fn vocation_section(v: &mk_island_api::Vocation) -> Section {
+    let mut fields = vec![text(
+        "Works at",
+        if v.works_at.is_empty() {
+            "Nowhere: they have no job".to_string()
+        } else {
+            v.works_at.join(", ")
+        },
+    )];
+    fields.extend(v.callings.iter().map(|(calling, weight)| {
+        scale(
+            &format!("Wants to be: {}", spaced(calling).to_lowercase()),
+            *weight,
+            "How much it matters to them. It grows when that work goes well.",
+        )
+    }));
+    fields.extend(v.liking.iter().map(|(work, liking)| {
+        noted(
+            &format!("Feels about: {}", spaced(work).to_lowercase()),
+            match liking {
+                l if *l >= 0.3 => "Likes it",
+                l if *l > 0.0 => "Warming to it",
+                l if *l > -0.3 => "Going off it",
+                _ => "Dislikes it",
+            },
+            "From how it has gone for them, and whether it paid.",
+        )
+    }));
+    fields.extend(v.pace.iter().map(|(task, pace)| {
+        scale(
+            &format!("Good at: {}", spaced(task).to_lowercase()),
+            *pace,
+            "Their pace against somebody well practised. It fades without use.",
+        )
+    }));
+    section(
+        "vocation",
+        "Work and what they want",
+        "Nobody gives anybody a calling: it is who they are and how things went.",
+        fields,
+    )
+}
+
 pub fn family_section(human: &HumanBeing, everyone: &[&HumanBeing]) -> Section {
     // Each of the three states in its own words: dormant is not dead.
     let named = |h: &HumanBeing| match h.profile.status {

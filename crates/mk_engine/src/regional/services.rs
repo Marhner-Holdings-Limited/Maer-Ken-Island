@@ -74,7 +74,10 @@ impl IslandLife {
             .money
             .as_ref()
             .and_then(|m| m.enterprise(town::SCHOOL))
-            .map_or(0, |e| e.staff.iter().filter(|s| !s.admin).count());
+            .map_or(0, |e| {
+                e.staff.iter().filter(|s| !s.admin).count()
+                    + e.vacancies.iter().filter(|v| !v.admin).count()
+            });
         let fortnights = month_s as f64 / (14 * ROSTER_DAY_S) as f64;
         let full = teachers as f64 * FORTNIGHT_HOURS * fortnights;
         if full > 0.0 {

@@ -352,11 +352,14 @@ impl IslandLife {
             .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))
     }
 
-    /// The practice's doctor is hired first (`town::general_practice`).
+    /// The practice's doctor is hired first (`town::general_practice`). If
+    /// they have left, the nurse is not the doctor for it: there is none.
     pub(super) fn town_doctor(&self) -> Option<String> {
-        self.money
-            .as_ref()?
-            .enterprise(town::HEALTH)?
+        let practice = self.money.as_ref()?.enterprise(town::HEALTH)?;
+        if practice.vacancies.iter().any(|v| v.place == 0) {
+            return None;
+        }
+        practice
             .staff
             .iter()
             .find(|s| !s.admin)

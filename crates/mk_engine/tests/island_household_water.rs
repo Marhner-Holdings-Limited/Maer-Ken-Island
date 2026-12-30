@@ -98,7 +98,8 @@ fn the_house_draws_its_water_from_a_tank_on_its_own_roof() {
     // audit above; whatever it wanted and could not burn was time cold.
     let now = life.wood_burner.clone().unwrap();
     let burned = now.wood_burned_kg - burner.wood_burned_kg;
-    let day_kg = burner.spec.burn_kg_per_s() * 86_400.0;
+    // Two people who work eat up to two quiet days' food in one.
+    let day_kg = burner.spec.burn_kg_per_s() * 86_400.0 + burner.spec.cooking_kg(2.0 * 2.0);
     assert!(
         burned >= 0.0 && burned <= day_kg + 1e-9,
         "the burner burned {burned} kg of a day's {day_kg} kg"

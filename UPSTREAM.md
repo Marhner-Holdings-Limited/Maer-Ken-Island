@@ -591,3 +591,4 @@ Human biology, in every world.
 7. `mk_engine::humans::lifecycle` — newborns take build and skin from their parents instead of a fresh draw.
 8. `mk_engine::humans::milestones` (2026-12-30) — new: the ages at which each child learns to move about and to speak. `HumanSystem::step_on` swaps what a baby cannot do yet, and `dialogue` gives small children the words they have.
 9. `mk_engine::agents::AgentWorldObservation::laden_walking_met` — what walking costs somebody with a child in their arms; `lifecycle` charges it. Only the island sets it.
+10. `mk_engine::humans::HumanSystem::take_attacked` (2026-12-30) — who was attacked and lived in the step just taken, and `sleep::shout_db`, how loud their shout is. Only the island asks.

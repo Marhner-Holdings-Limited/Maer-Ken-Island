@@ -22,7 +22,7 @@ use super::labour::LabourError;
 use super::life::{mother_of, IslandLife, IslandLifeError, HUNGRY, WATER_KG_PER_KCAL};
 use super::materials::{composition, respired_carbon_kg_per_kcal, Material};
 use crate::humans::lifecycle::FED_BY_HAND_YEARS;
-use crate::humans::sleep::{cry_db, Slumber};
+use crate::humans::sleep::{cry_db, shout_db, Slumber};
 use crate::validation::{ReferenceDomain, ReferenceLibrary};
 
 const DAY_S: f64 = 86_400.0;
@@ -287,6 +287,34 @@ impl IslandLife {
     /// same home, or `nearest` lying beside it anywhere else. Returns them
     /// with the sleep they were woken from.
     fn cry_out(&mut self, child: &str, nearest: &str) -> Vec<(String, Slumber)> {
+        self.wake_those_who_hear(child, Some(nearest), cry_db)
+    }
+
+    /// Whoever has just been attacked shouts, and may wake those asleep in
+    /// the same home (D53). They stay awake.
+    pub(super) fn the_attacked_shout(&mut self) {
+        for id in self.humans.take_attacked() {
+            let Some(h) = self.humans.registry.get_human(&id) else {
+                continue;
+            };
+            if h.circadian.asleep || !matches!(h.profile.status, HumanStatus::Alive) {
+                continue;
+            }
+            let (sex, age) = (*h.biological_sex(), h.development.age_years);
+            self.wake_those_who_hear(&id, None, |away_m| shout_db(away_m, sex, age));
+        }
+    }
+
+    /// `child`, or anybody else, makes a noise of `level_db` at each distance
+    /// (m), and wakes some of those asleep in the same home, or `nearest`
+    /// lying beside them anywhere else. Returns them with the sleep they were
+    /// woken from.
+    fn wake_those_who_hear(
+        &mut self,
+        child: &str,
+        nearest: Option<&str>,
+        level_db: impl Fn(f64) -> f64,
+    ) -> Vec<(String, Slumber)> {
         let cell = self.stands_at(child);
         let home = self.town_household(child);
         let at_home = if home.is_some() {
@@ -309,12 +337,12 @@ impl IslandLife {
                     && (home.is_some() || self.is_at_home(id, cell));
                 let away = if same_roof {
                     self.sleeps_away_m(child, id)
-                } else if id == nearest {
+                } else if nearest == Some(id) {
                     BESIDE_M
                 } else {
                     return None;
                 };
-                Some((id.to_string(), cry_db(away)))
+                Some((id.to_string(), level_db(away)))
             })
             .collect();
         let cries = self.humans.registry.get_human(child);
@@ -738,6 +766,41 @@ mod tests {
         assert!(beside > across && across > 0, "{beside} and {across}");
         assert!(beside < 400, "not every cry wakes even those beside it");
         assert_eq!(far, 0);
+    }
+
+    /// Somebody attacked in the house in the night shouts, and does not
+    /// always wake the other one, who stays up if woken.
+    #[test]
+    fn somebody_attacked_shouts_and_wakes_the_house() {
+        let mut life = island();
+        life.positions
+            .0
+            .insert("Gem-K".into(), life.positions.0["Gem-D"]);
+        let mut woke = 0;
+        for shouting in [true, false] {
+            for _ in 0..200 {
+                life.sim_time_s += 60;
+                for (id, asleep) in [("Gem-D", false), ("Gem-K", true)] {
+                    let h = life.humans.registry.get_human_mut(id).unwrap();
+                    h.circadian.asleep = asleep;
+                    h.circadian.slumber = None;
+                }
+                if shouting {
+                    life.humans.attack_for_test("Gem-D");
+                }
+                life.the_attacked_shout();
+                let up = !life
+                    .humans
+                    .registry
+                    .get_human("Gem-K")
+                    .unwrap()
+                    .circadian
+                    .asleep;
+                assert!(shouting || !up, "nobody wakes to silence");
+                woke += usize::from(up);
+            }
+        }
+        assert!((1..200).contains(&woke), "{woke} of 200");
     }
 
     #[test]
