@@ -348,7 +348,18 @@ const DAY: u64 = 86_400;
 /// (D84). The rest of the test passed first: 55,051 audits closed, nobody
 /// went short of food or water, and both founders slept at home, 107 of 107
 /// hours.
-const WEEK_DIGEST: &str = "47dcbc1d27e672adb8e584327e5aac024165a80a7a76b96ad6da5a9e357ae0f4";
+///
+/// Re-pinned again on 2026-12-30, from 47dcbc1d..., when people came to be
+/// hurt at home as well as at work (D51), and what somebody wants to become
+/// to turn them to one kind of work rather than another (R14, D47). The rest
+/// of the test passed first: 55,043 audits closed, nobody went short of food
+/// or water, and both founders slept at home, 106 of 106 hours.
+///
+/// Re-pinned again on 2026-12-30, from cbfb6c07..., when some of the town came
+/// to spend their time learning to doctor, nurse or teach (R14, D91). The
+/// rest of the test passed first: 55,296 audits closed, nobody went short of
+/// food or water, and both founders slept at home, 53 of 53 hours.
+const WEEK_DIGEST: &str = "93af7bd9479752aaddc55b9863e058fa2521353f119a1eaa34737aa3065bc7f3";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

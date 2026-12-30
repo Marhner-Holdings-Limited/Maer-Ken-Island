@@ -118,6 +118,10 @@ pub struct RegionalHumanContext<'a> {
     pub canon: &'a mk_core::canon::CanonLocked,
     /// What walking costs (MET) those with a small child in their arms.
     pub laden: &'a BTreeMap<String, f64>,
+    /// The roofs people have built for themselves.
+    pub roofs: &'a super::own_roof::Roofs,
+    /// Which work draws those who have more than one kind to choose from.
+    pub work_pull: &'a BTreeMap<String, super::choice::WorkPull>,
 }
 
 /// The rooms that are heated now.
@@ -512,12 +516,13 @@ fn observe_under(
     } else {
         0.0
     };
+    let own_roof = ctx.roofs.over(agent_id, (r, c));
     // The air on them: the weather's, with trees breaking the wind as far as
     // they cover the ground; still under a roof; and warm in a heated room.
     let outdoors_c = temperature_k - KELVIN_TO_CELSIUS_OFFSET;
     let by_the_burner = house_room.is_some_and(|room| room.label == FIRE_ROOM);
     let in_town_home = town_shelter > 0.0;
-    let roofed = building_shelter.is_some() || in_town_home;
+    let roofed = building_shelter.is_some() || in_town_home || own_roof > 0.0;
     let heated_c = if by_the_burner {
         ctx.heating.lounge_c
     } else {
@@ -551,7 +556,10 @@ fn observe_under(
         humidity,
         wind_m_s,
         roofed,
-        at_the_fire: by_the_burner || in_town_home,
+        // A hut is not heated, but there is nowhere warmer for them to go.
+        at_the_fire: by_the_burner
+            || in_town_home
+            || own_roof >= crate::humans::autonomy::SEEK_SATISFIED_ACCESS,
         sun_w_m2: if roofed {
             0.0
         } else {
@@ -570,7 +578,8 @@ fn observe_under(
         resource_abundance: abundance,
         shelter_quality: biome_shelter_quality(biome)
             .max(building_shelter.unwrap_or(0.0))
-            .max(town_shelter),
+            .max(town_shelter)
+            .max(own_roof),
         social_density: occupancy.social_density(*position, true),
         daylight_fraction: daylight_fraction_of_peak(
             &physical.insolation,
@@ -599,6 +608,7 @@ fn observe_under(
         observation.hazard_index = 1.0;
     }
     observation.laden_walking_met = ctx.laden.get(agent_id).copied();
+    observation.work_pull = ctx.work_pull.get(agent_id).copied();
     observation.wage_need = job.map_or(0.0, |j| j.wage_need);
     observation.way_to_work = job
         .map(|j| j.workplace)

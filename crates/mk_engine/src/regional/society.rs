@@ -13,17 +13,19 @@ use mk_core::human::HumanStatus;
 use mk_island::{DomainLevel, IslandDomain};
 use serde::{Deserialize, Serialize};
 
+use super::apprentices::Profession;
 use super::choice::{EnterpriseJob, JobDecision, Work};
-use super::economy::enterprise::{Enterprise, EnterpriseError, PayReference, Payslip};
+use super::economy::enterprise::{Employee, Enterprise, EnterpriseError, PayReference, Payslip};
 use super::economy::island::{IslandEconomy, IslandEconomyError};
 use super::economy::money::{Cents, Holder, MoneyError};
 use super::embodiment::{
     valid_identifier, CognitionProvider, EmbodimentError, MINIMUM_ADULT_CONSENT_AGE_YEARS,
 };
 use super::geophysics::RegionalGeophysics;
-use super::life::{IslandLife, WORK_DONE};
+use super::life::{IslandLife, IslandLifeError, WORK_DONE};
 use super::materials::{Material, MaterialLedger, ALL_MATERIALS};
 use super::town;
+use crate::humans::feelings;
 use crate::humans::genetics::GeneticsSnapshot;
 use crate::humans::HumanSystem;
 
@@ -31,6 +33,8 @@ use crate::humans::HumanSystem;
 pub(super) const FORTNIGHT_HOURS: f64 = 80.0;
 /// How much of a day's effort desk work takes, 0 to 1. A modelling choice.
 const DESK_EFFORT: f64 = 0.2;
+/// How far somebody likes their work before they put off a holiday from it.
+const LIKES_IT: f64 = 0.3;
 
 /// How much of a day's effort work out of doors takes, 0 to 1. A choice.
 const OUTDOOR_EFFORT: f64 = 0.6;
@@ -44,6 +48,12 @@ fn work_at(enterprise: &str, admin: bool) -> (Work, f64) {
         town::FORESTRY => (Work::Fell, OUTDOOR_EFFORT),
         _ => (Work::ServeTown, DESK_EFFORT),
     }
+}
+
+/// Whether they are on holiday until payday, with their hours all booked.
+pub(super) fn is_away(staff: &Employee) -> bool {
+    staff.leave_hours_unpaid > 0.0
+        && staff.hours_unpaid + staff.leave_hours_unpaid >= FORTNIGHT_HOURS
 }
 
 /// Parcel registration fee (cents NZD) paid to `Holder::Bank` on land claim.
@@ -1452,24 +1462,63 @@ impl IslandLife {
     }
 
     /// The grown townsperson without a job, among the `eligible`, who most
-    /// wants this one and would sooner have it than rest.
+    /// wants one like this at `hourly_cents`, enough to learn it.
+    pub(super) fn keenest_to_learn(
+        &self,
+        enterprise: &str,
+        hourly_cents: Cents,
+        eligible: impl Fn(&str) -> bool,
+    ) -> Option<String> {
+        let (work, effort) = work_at(enterprise, false);
+        self.keenest_for(enterprise, work, effort, hourly_cents, false, eligible)
+    }
+
+    /// The job `id` has, as they see it, if it is one they could leave: they
+    /// have only the one, and own no share of the business.
+    fn present_job(&self, id: &str) -> Option<EnterpriseJob> {
+        let economy = self.money.as_ref()?;
+        let mut posts = economy
+            .enterprises
+            .iter()
+            .flat_map(|e| e.staff.iter().map(move |s| (e, s)))
+            .filter(|(_, s)| s.person == id);
+        let (business, post) = posts.next()?;
+        if posts.next().is_some() || economy.owns_a_share(id) {
+            return None;
+        }
+        // What it still owes them is what they have not been paid.
+        let owed = post.wages_owed as f64;
+        let fortnight = post.hourly_cents as f64 * FORTNIGHT_HOURS;
+        let came = 1.0 - (owed / fortnight.max(1.0)).min(1.0);
+        let kind = work_at(&business.name, post.admin);
+        Some(self.job_for(id, &business.name, kind, post.hourly_cents, came, true))
+    }
+
+    /// The grown townsperson, among the `eligible`, who most wants this job
+    /// and would sooner have it than rest: one without a job, or, where
+    /// `may_move`, one who would sooner have it than the job they have.
     fn keenest_for(
         &self,
         enterprise: &str,
         work: Work,
         effort: f64,
         hourly_cents: Cents,
+        may_move: bool,
         eligible: impl Fn(&str) -> bool,
     ) -> Option<String> {
         let economy = self.money.as_ref()?;
         let mut keenest: Option<(f64, String)> = None;
         for id in self.townsfolk.iter().filter(|id| eligible(id)) {
+            let has_job = economy
+                .enterprises
+                .iter()
+                .any(|e| e.staff.iter().any(|s| &s.person == id));
+            let present = self
+                .present_job(id)
+                .filter(|j| may_move && j.id != enterprise);
             let free = self.require_adult_for_contract(id, "HireAdmin").is_ok()
                 && matches!(self.cognition_provider(id), CognitionProvider::Native)
-                && !economy
-                    .enterprises
-                    .iter()
-                    .any(|e| e.staff.iter().any(|s| &s.person == id));
+                && (!has_job || present.is_some());
             let Some(human) = self.humans.registry.get_human(id).filter(|_| free) else {
                 continue;
             };
@@ -1477,9 +1526,11 @@ impl IslandLife {
             let openness = GeneticsSnapshot::from_profile(&human.profile).openness;
             let fatigue = human.needs.fatigue;
             let will = self.wills.view(&self.scenario.seed, id, openness);
-            // They take it if they want it at least as much as rest.
+            // They take it if they want it at least as much as rest, and
+            // more than what they do now.
+            let choices: Vec<EnterpriseJob> = std::iter::once(job.clone()).chain(present).collect();
             if !matches!(
-                will.choose_enterprise_job(std::slice::from_ref(&job), fatigue, fatigue, &[]),
+                will.choose_enterprise_job(&choices, fatigue, fatigue, &[]),
                 JobDecision::Take(_)
             ) {
                 continue;
@@ -1544,8 +1595,81 @@ impl IslandLife {
         }
     }
 
+    /// The holiday pay of anybody who has died falls due, for their estate.
+    pub(super) fn cash_in_the_leave_of_the_dead(&mut self) {
+        let registry = &self.humans.registry;
+        let staff = self.money.iter_mut().flat_map(|m| &mut m.enterprises);
+        for employee in staff.flat_map(|e| &mut e.staff) {
+            let dead = registry
+                .get_human(&employee.person)
+                .is_some_and(|h| !matches!(h.profile.status, HumanStatus::Alive));
+            if dead && employee.leave_balance_hours > 0.0 {
+                employee.cash_in_leave();
+            }
+        }
+    }
+
+    /// Whoever at `enterprise` has a fortnight's paid leave saved up, and
+    /// nothing owed them, takes it until the next payday. Those who like the
+    /// work wait until they have twice that. One is off at a time, and
+    /// somebody with nobody to stand in for them takes a week.
+    pub(super) fn take_a_holiday(&mut self, enterprise: &str) -> Result<(), IslandLifeError> {
+        let Some(money) = self.money.as_ref() else {
+            return Ok(());
+        };
+        let Some(business) = money.enterprise(enterprise) else {
+            return Ok(());
+        };
+        if business.staff.iter().any(|s| s.leave_hours_unpaid > 0.0) {
+            return Ok(());
+        }
+        let hours = if business.staff.len() > 1 {
+            FORTNIGHT_HOURS
+        } else {
+            FORTNIGHT_HOURS / 2.0
+        };
+        let goes = business
+            .staff
+            .iter()
+            .filter(|s| s.wages_owed == 0 && !money.owns_a_share(&s.person))
+            .filter(|s| self.is_alive(&s.person))
+            .filter(|s| {
+                matches!(
+                    self.cognition_provider(&s.person),
+                    CognitionProvider::Native
+                )
+            })
+            .filter(|s| {
+                let (work, _) = work_at(enterprise, s.admin);
+                let liking = self.what_they_want(&s.person).liking.get(&work).copied();
+                let enough = if liking.unwrap_or(0.0) >= LIKES_IT {
+                    2.0 * FORTNIGHT_HOURS
+                } else {
+                    FORTNIGHT_HOURS
+                };
+                s.leave_balance_hours >= enough
+            })
+            .max_by(|a, b| a.leave_balance_hours.total_cmp(&b.leave_balance_hours))
+            .map(|s| s.person.clone());
+        let Some(id) = goes else {
+            return Ok(());
+        };
+        if let Some(business) = self
+            .money
+            .as_mut()
+            .and_then(|m| m.enterprises.iter_mut().find(|e| e.name == enterprise))
+        {
+            business
+                .take_leave(&id, hours)
+                .map_err(|e| IslandLifeError::Economy(e.into()))?;
+        }
+        self.moves(&id, feelings::HOLIDAY);
+        Ok(())
+    }
+
     /// Once a day, a business that has paid what it owed offers the posts
-    /// people left to whoever in the town wants one. Only somebody who has
+    /// people left to whoever in the town wants one most, who leaves any job
+    /// they have for it. Only somebody who has learnt it, or has
     /// done the work can doctor, nurse or teach.
     pub(super) fn fill_vacancies(&mut self) -> Result<(), SocietyError> {
         let Some(economy) = self.money.as_ref() else {
@@ -1568,10 +1692,10 @@ impl IslandLife {
                 continue;
             };
             let post = business.vacancies[i].clone();
-            let trained = !post.admin && [town::HEALTH, town::SCHOOL].contains(&name.as_str());
+            let takes = Profession::of_post(&name, post.place, post.admin);
             let (work, effort) = work_at(&name, post.admin);
-            let taker = self.keenest_for(&name, work, effort, post.hourly_cents, |id| {
-                !trained || id == post.left_by
+            let taker = self.keenest_for(&name, work, effort, post.hourly_cents, true, |id| {
+                takes.is_none_or(|p| id == post.left_by || self.has_learnt(id, p))
             });
             if let (Some(taker), Some(business)) = (
                 taker,
@@ -1580,6 +1704,13 @@ impl IslandLife {
                     .and_then(|m| m.enterprises.iter_mut().find(|e| e.name == name)),
             ) {
                 business.take_post(&pay, i, &taker)?;
+                // Whoever had a job gives it up for this one.
+                let others = self.money.iter_mut().flat_map(|m| &mut m.enterprises);
+                for old in others.filter(|e| e.name != name) {
+                    if old.staff.iter().any(|s| s.person == taker) {
+                        old.resign(&taker)?;
+                    }
+                }
             }
         }
         Ok(())
@@ -1609,7 +1740,14 @@ impl IslandLife {
             return Err(SocietyError::InhabitantDeceased(dead.join(", ")));
         }
         let person = self
-            .keenest_for(enterprise, Work::ServeTown, DESK_EFFORT, rate, |_| true)
+            .keenest_for(
+                enterprise,
+                Work::ServeTown,
+                DESK_EFFORT,
+                rate,
+                false,
+                |_| true,
+            )
             .ok_or_else(|| SocietyError::NobodyTookTheJob(enterprise.to_string()))?;
         let economy = self.money.as_mut().ok_or(SocietyError::EconomyNotOpened)?;
         economy
@@ -1677,7 +1815,7 @@ impl IslandLife {
         Ok(())
     }
 
-    fn is_alive(&self, id: &str) -> bool {
+    pub(super) fn is_alive(&self, id: &str) -> bool {
         self.humans
             .registry
             .get_human(id)

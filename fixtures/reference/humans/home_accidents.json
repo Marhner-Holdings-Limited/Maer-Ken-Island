@@ -1,0 +1,79 @@
+{
+  "id": "home_accidents",
+  "domain": "humans",
+  "title": "How often people hurt themselves at home",
+  "retrieved": "2026-12-30",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "acc2025",
+      "citation": "ACC (2026). Injuries in New Zealand 2025 (ACC8883), data for 1 January to 31 December 2025; https://www.acc.co.nz/assets/corporate-documents/Injuries-in-New-Zealand-2025.pdf",
+      "licence": "ACC, facts cited"
+    },
+    {
+      "key": "infometrics2026",
+      "citation": "Infometrics (2026). Our take on the latest National population estimates (17 February 2026), reporting Stats NZ's estimated resident population; https://economics.infometrics.co.nz/economic-update/2026-02-population-growth-steady-at-06pa",
+      "licence": "Stats NZ data, CC BY 4.0"
+    },
+    {
+      "key": "atus2025",
+      "citation": "US Bureau of Labor Statistics (2026). American Time Use Survey, 2025 annual averages, Table 1; https://www.bls.gov/news.release/atus.t01.htm",
+      "licence": "Public domain"
+    }
+  ],
+  "items": [
+    {
+      "key": "injury_claims_a_year",
+      "description": "Injury claims ACC supports in a year, of every kind",
+      "unit": "claims per year",
+      "source": "acc2025",
+      "confidence": "medium",
+      "note": "Given as \"over 2 million\".",
+      "value": {
+        "point": 2000000
+      }
+    },
+    {
+      "key": "home_injury_share",
+      "description": "Share of injuries that happen at home, garden and driveway included",
+      "unit": "fraction",
+      "source": "acc2025",
+      "confidence": "medium",
+      "note": "From what claimants wrote on the form; ACC calls its home figures indicative.",
+      "value": {
+        "point": 0.5
+      }
+    },
+    {
+      "key": "home_injury_weekly_compensation",
+      "description": "Home injuries in a year that led to weekly compensation, which is paid for more than a week off work",
+      "unit": "claims per year",
+      "source": "acc2025",
+      "confidence": "high",
+      "value": {
+        "point": 37000
+      }
+    },
+    {
+      "key": "claimants_population",
+      "description": "Estimated resident population of New Zealand, September 2025",
+      "unit": "people",
+      "source": "infometrics2026",
+      "confidence": "high",
+      "value": {
+        "point": 5334200
+      }
+    },
+    {
+      "key": "hours_asleep",
+      "description": "Hours a day spent sleeping, people of 15 and over",
+      "unit": "hours per day",
+      "source": "atus2025",
+      "confidence": "high",
+      "note": "Naps and lying awake are counted.",
+      "value": {
+        "point": 9.03
+      }
+    }
+  ]
+}

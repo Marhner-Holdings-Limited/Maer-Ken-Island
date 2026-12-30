@@ -756,3 +756,224 @@ fn whoever_is_never_paid_walks_out_and_is_still_owed() {
     let restored = IslandLife::restore(canon(), life.snapshot()).unwrap();
     assert_eq!(restored.state_digest(), life.state_digest());
 }
+
+/// Leave earned at work is taken: a fortnight off on full pay, with nobody
+/// at the practice away at the same time.
+#[test]
+fn whoever_has_earned_a_fortnight_off_takes_it_on_full_pay() {
+    let mut life = island();
+    let worker = native_staff(&life);
+    fund(&mut life, 5_000_000).unwrap();
+    let post = |life: &IslandLife| {
+        let staff = &clinic(life).staff;
+        staff.iter().find(|s| s.person == worker).cloned().unwrap()
+    };
+    for staff in &mut life
+        .money
+        .as_mut()
+        .unwrap()
+        .register_enterprise(town::HEALTH)
+        .staff
+    {
+        staff.leave_balance_hours = if staff.person == worker { 170.0 } else { 160.0 };
+        staff.hours_unpaid = 1.0;
+    }
+    assert!(clinic(&life).staff.len() > 1);
+    reach_payday(&mut life);
+
+    let off = post(&life);
+    assert_eq!(off.leave_hours_unpaid, 80.0);
+    let away = |s: &&mk_engine::regional::economy::enterprise::Employee| s.leave_hours_unpaid > 0.0;
+    assert_eq!(clinic(&life).staff.iter().filter(away).count(), 1);
+    for _ in 0..3 * 86_400 / STEP {
+        life.advance(STEP).unwrap();
+    }
+    assert_eq!(post(&life).hours_unpaid, off.hours_unpaid, "they are away");
+
+    let had = balance(&life, &person(&worker));
+    reach_payday(&mut life);
+    let slip = clinic(&life)
+        .payslips
+        .iter()
+        .rev()
+        .find(|s| s.person == worker)
+        .unwrap();
+    assert_eq!(slip.leave_hours_taken, 80.0);
+    assert!(slip.paid >= 80 * slip.hourly_cents);
+    assert!(balance(&life, &person(&worker)) > had);
+}
+
+/// Holiday pay earned and never taken is their estate's.
+#[test]
+fn a_dead_workers_holiday_pay_goes_to_their_estate() {
+    let (mut life, nurse) = clinic_with_a_nurse();
+    fund(&mut life, 1_000_000).unwrap();
+    let saved = balance(&life, &person(&nurse));
+    let staff = &clinic(&life).staff;
+    let leave_h = staff
+        .iter()
+        .find(|s| s.person == nurse)
+        .unwrap()
+        .leave_balance_hours;
+    assert!(leave_h > 0.0);
+    kill(&mut life, &nurse);
+    for _ in 0..86_400 / STEP + 1 {
+        life.advance(STEP).unwrap();
+    }
+    reach_payday(&mut life);
+    assert_eq!(
+        life.society.estates[&nurse].frozen_balance_cents,
+        saved + ((10.0 + leave_h) * RATE as f64).round() as i64
+    );
+    assert_eq!(owed(&life, &nurse), None, "paid up, off the staff");
+}
+
+/// Somebody with a job leaves it for an open one they would sooner have, and
+/// stays where they are if they like it.
+#[test]
+fn people_leave_a_job_for_one_they_would_sooner_have() {
+    use mk_engine::regional::choice::Work;
+    let at = |life: &IslandLife, name: &str, id: &str| {
+        let business = life.money.as_ref().unwrap().enterprise(name).unwrap();
+        business.staff.iter().any(|s| s.person == id)
+    };
+    let a_day_with_a_post_open = |liking_farming: f64, liking_serving: f64| {
+        let mut life = island();
+        let worker = native_staff(&life);
+        fund(&mut life, 1_000_000).unwrap();
+        // Everybody else in town has seen enough of farming.
+        for id in life.townsfolk.clone() {
+            let (farm, serve) = if id == worker {
+                (liking_farming, liking_serving)
+            } else {
+                (-1.0, 1.0)
+            };
+            let mut will = life.what_they_want(&id);
+            will.liking.insert(Work::Farm, farm);
+            will.liking.insert(Work::ServeTown, serve);
+            life.wills.0.insert(id, will);
+        }
+        let farm = life
+            .money
+            .as_mut()
+            .unwrap()
+            .register_enterprise(town::ESTATE_FARM);
+        let farmer = farm.staff[0].person.clone();
+        assert_ne!(farmer, worker);
+        farm.resign(&farmer).unwrap();
+        for _ in 0..2 * 86_400 / STEP {
+            life.advance(STEP).unwrap();
+            if at(&life, town::ESTATE_FARM, &worker) {
+                break;
+            }
+        }
+        (life, worker)
+    };
+
+    let (life, worker) = a_day_with_a_post_open(1.0, -1.0);
+    assert!(at(&life, town::ESTATE_FARM, &worker), "they go");
+    assert!(!at(&life, town::HEALTH, &worker));
+    assert!(clinic(&life).vacancies.iter().any(|v| v.left_by == worker));
+    life.audit_society().unwrap();
+
+    let (life, worker) = a_day_with_a_post_open(-1.0, 1.0);
+    assert!(at(&life, town::HEALTH, &worker), "they stay");
+}
+
+/// Somebody without a job learns a profession beside whoever practises it,
+/// for as long as the degree takes, and can then follow them; nobody else can.
+#[test]
+fn a_profession_is_learnt_beside_whoever_practises_it() {
+    use mk_engine::regional::apprentices::Profession;
+    let mut life = island();
+    fund(&mut life, 1_000_000).unwrap();
+    let dir = mk_engine::validation::default_reference_dir();
+    let library = &mk_engine::validation::ReferenceLibrary::load(&dir).unwrap();
+    assert_eq!(Profession::Teacher.hours(library), Ok(3_600.0));
+    assert_eq!(Profession::Doctor.hours(library), Ok(7_200.0));
+    for _ in 0..3 * 86_400 / STEP {
+        life.advance(STEP).unwrap();
+    }
+    let teacher = Profession::Teacher;
+    let pupil = life.apprentices.learning[&teacher].clone();
+    let businesses = &life.money.as_ref().unwrap().enterprises;
+    let mut staff = businesses.iter().flat_map(|e| &e.staff);
+    assert!(staff.all(|s| s.person != pupil), "they have no job");
+    let learnt = life.apprentices.hours[&pupil][&teacher];
+    assert!(learnt > 0.0 && learnt < 3.0 * 24.0, "{learnt} h");
+    assert!(!life.has_learnt(&pupil, teacher));
+    let restored = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    assert_eq!(restored.state_digest(), life.state_digest());
+
+    // The teacher dies. Whoever is half taught cannot follow them.
+    let school = life.money.as_mut().unwrap();
+    let school = school.register_enterprise(town::SCHOOL);
+    let old = school.staff[0].person.clone();
+    school.resign(&old).unwrap();
+    life.humans
+        .registry
+        .get_human_mut(&old)
+        .unwrap()
+        .profile
+        .status = mk_core::human::HumanStatus::Dead;
+    let teaches = |life: &IslandLife| {
+        let school = life.money.as_ref().unwrap().enterprise(town::SCHOOL);
+        school.unwrap().staff.first().map(|s| s.person.clone())
+    };
+    let mut lost = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    for _ in 0..2 * 86_400 / STEP {
+        lost.advance(STEP).unwrap();
+    }
+    assert_eq!(teaches(&lost), None);
+    assert_eq!(
+        lost.apprentices.hours[&pupil][&teacher], learnt,
+        "no teacher"
+    );
+
+    // Whoever learnt it all can.
+    let hours = life.apprentices.hours.get_mut(&pupil).unwrap();
+    hours.insert(teacher, 3_600.0);
+    for _ in 0..2 * 86_400 / STEP {
+        life.advance(STEP).unwrap();
+    }
+    assert_eq!(teaches(&life), Some(pupil));
+    life.audit_society().unwrap();
+}
+
+/// The farm is short, its grower has walked out, and it can neither earn nor
+/// hire while it owes them. The founders settle it, and it opens again.
+#[test]
+fn a_farm_its_grower_left_unpaid_opens_again() {
+    let mut life = island();
+    let farm = |life: &IslandLife| {
+        let money = life.money.as_ref().unwrap();
+        money.enterprise(town::ESTATE_FARM).unwrap().clone()
+    };
+    let grower = farm(&life).staff[0].person.clone();
+    let till = balance(&life, &farm(&life).holder());
+    if till > 0 {
+        let holder = farm(&life).holder();
+        move_money(&mut life, &holder, &Holder::Bank, till);
+    }
+    let books = life.money.as_mut().unwrap();
+    let books = books.register_enterprise(town::ESTATE_FARM);
+    books.record_hours(&pay(), &grower, 10.0).unwrap();
+    books.resign(&grower).unwrap();
+    assert!(farm(&life).is_behind_on_pay() || farm(&life).former[0].is_owed());
+
+    call_payday(&mut life);
+    for _ in 0..3 * 86_400 / STEP {
+        life.advance(STEP).unwrap();
+        if !farm(&life).staff.is_empty() {
+            break;
+        }
+    }
+    let slip = farm(&life).payslips.last().cloned();
+    let slip = slip.expect("the grower's pay was processed");
+    assert!(
+        slip.person == grower && slip.paid > 0 && slip.owed == 0,
+        "{slip:?}"
+    );
+    assert_eq!(farm(&life).staff.len(), 1, "somebody takes it on");
+    life.audit_society().unwrap();
+}

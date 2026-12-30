@@ -14,6 +14,7 @@ use mk_island::{DomainLevel, IslandDomain};
 use serde::{Deserialize, Serialize};
 
 use super::at_sea::{Mooring, Swimmer, ANCHOR_S};
+use super::choice::Work;
 use super::economy::enterprise::PayReference;
 use super::embodiment::{CognitionProvider, EmbodimentError, MINIMUM_ADULT_CONSENT_AGE_YEARS};
 use super::estate_layout::Space;
@@ -23,7 +24,7 @@ use super::humans::{medium_cell_of, EstatePosition};
 use super::industry::fishery::{FishStock, FisheryError, FisheryModel, Resilience};
 use super::labour::{LabourBody, LabourError, LabourTool};
 use super::life::{
-    IslandLife, IslandLifeError, AWAKE_AT_HOME_ACTIVITY, EXCRETION_TO_SOIL_FRACTION,
+    IslandLife, IslandLifeError, AWAKE_AT_HOME_ACTIVITY, EXCRETION_TO_SOIL_FRACTION, WORK_DONE,
 };
 use super::materials::{composition, Material, SOIL_DRINKABLE_FRACTION};
 use super::resources::{ResourceError, SecondaryModels, SiteKind};
@@ -124,6 +125,10 @@ pub enum TimedActionRequest {
         row: usize,
         col: usize,
         wood_kg: f64,
+    },
+    /// Work beside somebody who is cutting wood or building, on their job.
+    LendAHand {
+        to: String,
     },
     ConsumeFood {
         material: Material,
@@ -279,6 +284,11 @@ pub enum ActiveTimedActionKind {
         structure_id: u64,
         wood_kg: f64,
     },
+    /// Work beside somebody who is cutting wood or building, on their job:
+    /// it ends when theirs does.
+    LendAHand {
+        to: String,
+    },
     ConsumeFood {
         material: Material,
         kg_wanted: f64,
@@ -310,6 +320,15 @@ pub enum ActiveTimedActionKind {
 }
 
 impl ActiveTimedActionKind {
+    /// What it takes to be good at it, for work two people can share.
+    pub(super) fn shared_task(&self) -> Option<Task> {
+        match self {
+            Self::HarvestForest { .. } => Some(Task::Felling),
+            Self::ConstructStructure { .. } => Some(Task::Building),
+            _ => None,
+        }
+    }
+
     fn label(&self) -> &'static str {
         match self {
             Self::TravelLand { .. } => "TravelLand",
@@ -325,6 +344,7 @@ impl ActiveTimedActionKind {
             Self::QuarryStone { .. } => "QuarryStone",
             Self::ProcessCharcoal { .. } => "ProcessCharcoal",
             Self::ConstructStructure { .. } => "ConstructStructure",
+            Self::LendAHand { .. } => "LendAHand",
             Self::ConsumeFood { .. } => "ConsumeFood",
             Self::ConsumeWater { .. } => "ConsumeWater",
             Self::WorkEnterpriseShift { .. } => "WorkEnterpriseShift",
@@ -687,6 +707,8 @@ pub enum TimedActionError {
     NoBuildingStoneHere,
     /// They have not built enough yet to know how to build this.
     NotYetSkilled(RecipeId),
+    /// That person is not here cutting wood or building.
+    NothingToHelpWith(String),
     InvalidCell {
         row: usize,
         col: usize,
@@ -818,6 +840,9 @@ impl std::fmt::Display for TimedActionError {
                 write!(f, "inhabitant '{id}' already has an active timed action")
             }
             Self::NoBuildingStoneHere => write!(f, "the rock here is not building stone"),
+            Self::NothingToHelpWith(id) => {
+                write!(f, "{id} is not cutting wood or building here")
+            }
             Self::NotYetSkilled(recipe) => write!(
                 f,
                 "not practised enough at building for {recipe:?}: build more, or learn from somebody practised"
@@ -998,7 +1023,7 @@ fn structure_floor_m2(id: RecipeId) -> f64 {
     }
 }
 
-fn min_structure_wood_kg(id: RecipeId) -> f64 {
+pub(super) fn min_structure_wood_kg(id: RecipeId) -> f64 {
     match id {
         RecipeId::WoodenShelter => 40.0,
         RecipeId::Storage => 60.0,
@@ -1028,6 +1053,7 @@ impl IslandLife {
             self.society.credit_holding(id, Material::Meat, caught_kg);
             self.skills
                 .practise(&self.learning, id, Task::Foraging, 1.0, now_s as f64);
+            self.came_of(id, Work::Fish, WORK_DONE);
         }
         Ok(caught_kg)
     }
@@ -1567,6 +1593,19 @@ impl IslandLife {
                     0.0,
                 )
             }
+            TimedActionRequest::LendAHand { to } => {
+                let Some((job, share)) = self.job_to_share(inhabitant_id, &to) else {
+                    return Err(TimedActionError::NothingToHelpWith(to));
+                };
+                let left_s = (job.duration_s - job.worked_s).max(0.0) / (1.0 + share);
+                let met = job.met;
+                (
+                    ActiveTimedActionKind::LendAHand { to },
+                    left_s.max(60.0),
+                    met,
+                    0.0,
+                )
+            }
             TimedActionRequest::MinePlacer { site_id } => {
                 if !on_land {
                     return Err(TimedActionError::LandRequired);
@@ -2053,6 +2092,24 @@ impl IslandLife {
         })
     }
 
+    /// The job `to` is at, beside `helper`, if it is one two can share, and
+    /// how much of it `helper` does for each second of theirs: as much, for
+    /// two equally good at it.
+    pub(super) fn job_to_share(&self, helper: &str, to: &str) -> Option<(&ActiveTimedAction, f64)> {
+        let job = self.actions.active.get(to).filter(|_| to != helper)?;
+        let task = job.kind.shared_task()?;
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
+        if self.standing_cell(helper, rows, cols) != self.standing_cell(to, rows, cols) {
+            return None;
+        }
+        let now_s = self.sim_time_s as f64;
+        let slowness = |id| self.skills.time_factor(&self.learning, id, task, now_s);
+        Some((job, slowness(to) / slowness(helper)))
+    }
+
     /// Advance all active timed actions by `dt_s` and execute completions
     /// atomically against the canonical engine ledgers.
     pub(super) fn step_timed_actions(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
@@ -2092,6 +2149,23 @@ impl IslandLife {
                 continue;
             }
             let body = LabourBody::from_human(human);
+            // Somebody helping does their share of the other's job, and is
+            // done when there is none left.
+            let helping = match self.actions.active.get(&id).map(|a| &a.kind) {
+                Some(ActiveTimedActionKind::LendAHand { to }) => Some(to.clone()),
+                _ => None,
+            };
+            let mut shared_trade = None;
+            if let Some(to) = helping {
+                let Some((job, share)) = self.job_to_share(&id, &to) else {
+                    finished.extend(self.actions.active.remove(&id));
+                    continue;
+                };
+                shared_trade = super::accidents::Trade::of_action(&job.kind);
+                if let Some(job) = self.actions.active.get_mut(&to) {
+                    job.worked_s = (job.worked_s + dt_s * share).min(job.duration_s);
+                }
+            }
             let (met, carried_kg, done, trade) = {
                 let action = self.actions.active.get_mut(&id).expect("listed");
                 action.worked_s += dt_s;
@@ -2108,11 +2182,12 @@ impl IslandLife {
                 if there.is_some() {
                     action.worked_s = action.worked_s.min(action.duration_s);
                 }
+                let helping = matches!(action.kind, ActiveTimedActionKind::LendAHand { .. });
                 (
                     action.met,
                     action.carried_kg,
-                    there.unwrap_or(action.worked_s + 1e-9 >= action.duration_s),
-                    super::accidents::Trade::of_action(&action.kind),
+                    !helping && there.unwrap_or(action.worked_s + 1e-9 >= action.duration_s),
+                    shared_trade.or(super::accidents::Trade::of_action(&action.kind)),
                 )
             };
             if let Some(trade) = trade {
@@ -2156,12 +2231,39 @@ impl IslandLife {
             (patch.origin_x_m / cell_m).round() as i32,
         );
 
+        // Who worked on whose job, for what they learn when it is finished.
+        let mut helpers: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for action in self.actions.active.values().chain(&finished) {
+            if let ActiveTimedActionKind::LendAHand { to } = &action.kind {
+                if action.worked_s > 0.0 {
+                    let of = helpers.entry(to.clone()).or_default();
+                    of.push(action.inhabitant_id.clone());
+                }
+            }
+        }
+
         for action in finished {
             let id = action.inhabitant_id.clone();
             let label = action.kind.label().to_string();
             let mut amount = 0.0;
 
+            // A job finished is one of experience for each who worked on it.
+            if let Some(task) = action.kind.shared_task() {
+                let work = match task {
+                    Task::Building => Work::Build,
+                    _ => Work::Fell,
+                };
+                for helper in helpers.remove(&id).unwrap_or_default() {
+                    self.skills
+                        .practise(&self.learning, &helper, task, 1.0, now_s);
+                    self.came_of(&helper, work, WORK_DONE);
+                }
+            }
+
             match action.kind {
+                ActiveTimedActionKind::LendAHand { .. } => {
+                    amount = action.worked_s / 3_600.0;
+                }
                 ActiveTimedActionKind::TravelLand {
                     dest_row,
                     dest_col,
@@ -2229,6 +2331,7 @@ impl IslandLife {
                     );
                     self.skills
                         .practise(&self.learning, &id, Task::Building, 1.0, now_s);
+                    self.came_of(&id, Work::Build, WORK_DONE);
                     amount = wood_kg;
                 }
                 // The boat and its people are where they got to already.
@@ -2291,6 +2394,7 @@ impl IslandLife {
                         self.society.credit_holding(&id, Material::Wood, harvested);
                         self.skills
                             .practise(&self.learning, &id, Task::Felling, 1.0, now_s);
+                        self.came_of(&id, Work::Fell, WORK_DONE);
                     }
                     amount = harvested;
                 }
@@ -2315,6 +2419,8 @@ impl IslandLife {
                     }
                     self.skills
                         .practise(&self.learning, &id, Task::Panning, 1.0, now_s);
+                    let outcome = if amount > 0.0 { WORK_DONE } else { -WORK_DONE };
+                    self.came_of(&id, Work::Pan, outcome);
                 }
                 ActiveTimedActionKind::QuarryStone { kg_wanted } => {
                     if self
@@ -2361,12 +2467,14 @@ impl IslandLife {
                         GridPosition::new(row as i32, col as i32),
                         self.tick,
                     ) {
+                        self.builders.insert(placed_id, id.clone());
                         if let Some(parcel) = self.society.parcels.get_mut(&(row, col)) {
                             parcel.structure_ids.push(placed_id);
                         }
                     }
                     self.skills
                         .practise(&self.learning, &id, Task::Building, 1.0, now_s);
+                    self.came_of(&id, Work::Build, WORK_DONE);
                     amount = wood_kg;
                 }
                 ActiveTimedActionKind::ConsumeFood {

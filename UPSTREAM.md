@@ -592,3 +592,5 @@ Human biology, in every world.
 8. `mk_engine::humans::milestones` (2026-12-30) — new: the ages at which each child learns to move about and to speak. `HumanSystem::step_on` swaps what a baby cannot do yet, and `dialogue` gives small children the words they have.
 9. `mk_engine::agents::AgentWorldObservation::laden_walking_met` — what walking costs somebody with a child in their arms; `lifecycle` charges it. Only the island sets it.
 10. `mk_engine::humans::HumanSystem::take_attacked` (2026-12-30) — who was attacked and lived in the step just taken, and `sleep::shout_db`, how loud their shout is. Only the island asks.
+11. `mk_engine::agents::AgentWorldObservation::work_pull` and `humans::autonomy::calling_score` (2026-12-30) — which of gathering, mining and building draws somebody. `None`, and so no change, for anybody who is not told.
+12. `mk_engine::humans::feelings` (2026-12-30) — what being rehoused, going on holiday and being taken in by a friend stir (`HOME_AGAIN`, `HOLIDAY`, `TAKEN_IN`), and `KEEPS_AWAY` readable inside the crate. Only the island uses them.

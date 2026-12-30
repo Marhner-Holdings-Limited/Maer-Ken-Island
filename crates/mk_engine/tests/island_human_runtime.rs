@@ -34,6 +34,13 @@ struct Base {
 }
 
 static NO_LOADS: std::collections::BTreeMap<String, f64> = std::collections::BTreeMap::new();
+fn no_roofs() -> &'static mk_engine::regional::own_roof::Roofs {
+    static NONE: std::sync::OnceLock<mk_engine::regional::own_roof::Roofs> =
+        std::sync::OnceLock::new();
+    NONE.get_or_init(Default::default)
+}
+static NO_CALLINGS: std::collections::BTreeMap<String, mk_engine::regional::choice::WorkPull> =
+    std::collections::BTreeMap::new();
 static NO_JOBS: std::collections::BTreeMap<String, mk_engine::regional::humans::OpenJob> =
     std::collections::BTreeMap::new();
 static NO_FIRES: Wildfires = Wildfires {
@@ -91,6 +98,8 @@ fn ctx<'a>(b: &'a Base, energy: &'a EstateEnergy) -> RegionalHumanContext<'a> {
         jobs: &NO_JOBS,
         counted_food: None,
         laden: &NO_LOADS,
+        work_pull: &NO_CALLINGS,
+        roofs: no_roofs(),
         town_homes: None,
         heating: Default::default(),
         wildfires: &NO_FIRES,

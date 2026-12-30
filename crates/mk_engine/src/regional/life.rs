@@ -28,6 +28,7 @@ use mk_island::{
 };
 
 use super::accidents::{Accident, AccidentModel, Trade};
+use super::apprentices::Apprentices;
 use super::ecology::{RegionalEcologyError, RegionalEcologyState};
 use super::economy::enterprise::{Enterprise, PayReference};
 use super::economy::island::{IslandEconomy, IslandEconomyError, PETROLEUM};
@@ -128,6 +129,11 @@ const STORE_LOW_DAYS: f64 = 0.5;
 /// scale, binary64 subtraction can leave a positive balance that cannot
 /// produce a representable body/material transfer or a meaningful shortfall.
 const FOOD_NEED_ROUNDING_EPSILON_KGC: f64 = 1.0e-12;
+
+/// A pot with no more than this in it is empty (kg, or kg C): rounding can
+/// leave less than the material ledger can hand out, and whoever waited to
+/// eat it would sit there until they starved. A choice.
+pub(super) const EMPTY_POT_KG: f64 = 1.0e-9;
 
 /// Wall-clock time spent in each major part of the island step. Runtime-only
 /// instrumentation: never hashed, saved or read by the simulation.
@@ -455,6 +461,13 @@ pub struct IslandLifeSnapshot {
     /// Who has sat down at home to a meal they have not finished.
     #[serde(default)]
     pub at_table: BTreeSet<String>,
+    /// Who built which structure. Absent from older islands, where a
+    /// structure shelters anybody.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub builders: BTreeMap<u64, String>,
+    /// Who is learning to doctor, nurse or teach.
+    #[serde(default, skip_serializing_if = "Apprentices::is_empty")]
+    pub apprentices: Apprentices,
     /// Where each person knows of food and water (R6). Empty in an island
     /// saved before anyone remembered places: they learn by looking.
     #[serde(default)]
@@ -673,6 +686,10 @@ pub struct IslandLife {
     /// Who is out gathering their next meal (realism programme R3).
     pub foraging: BTreeMap<String, ForageTrip>,
     pub at_table: BTreeSet<String>,
+    /// Who built which structure (D92).
+    pub builders: BTreeMap<u64, String>,
+    /// Who is learning to doctor, nurse or teach.
+    pub apprentices: Apprentices,
     /// Who has eaten this step and has yet to drink with it: empty between
     /// steps, so it is not saved.
     pub(super) ate: BTreeSet<String>,
@@ -1060,6 +1077,8 @@ impl IslandLife {
             wood_burner: None,
             foraging: BTreeMap::new(),
             at_table: BTreeSet::new(),
+            builders: BTreeMap::new(),
+            apprentices: Apprentices::default(),
             ate: BTreeSet::new(),
             known_places: Default::default(),
             industry: None,
@@ -1202,6 +1221,8 @@ impl IslandLife {
             wood_burner: self.wood_burner.clone(),
             foraging: self.foraging.clone(),
             at_table: self.at_table.clone(),
+            builders: self.builders.clone(),
+            apprentices: self.apprentices.clone(),
             known_places: self.known_places.clone(),
             industry: self.industry.clone(),
             town_cell: self.town_cell,
@@ -1447,6 +1468,8 @@ impl IslandLife {
             wood_burner: snapshot.wood_burner,
             foraging: snapshot.foraging,
             at_table: snapshot.at_table,
+            builders: snapshot.builders,
+            apprentices: snapshot.apprentices,
             ate: BTreeSet::new(),
             known_places: snapshot.known_places,
             industry: snapshot.industry,
@@ -2172,8 +2195,7 @@ impl IslandLife {
                 }
                 if job.tasks.is_empty() {
                     self.hauling.remove(&id);
-                    self.will_of(&id)
-                        .learn(super::choice::Work::Haul, WORK_DONE);
+                    self.came_of(&id, super::choice::Work::Haul, WORK_DONE);
                 }
                 met
             } else {
@@ -2278,8 +2300,7 @@ impl IslandLife {
                 let job = self.felling.get(&id).expect("inserted above");
                 if job.worked_s >= walk_s + felling_s {
                     felled.push((id.clone(), tree_id));
-                    self.will_of(&id)
-                        .learn(super::choice::Work::Fell, WORK_DONE);
+                    self.came_of(&id, super::choice::Work::Fell, WORK_DONE);
                 }
                 met
             };
@@ -2386,8 +2407,7 @@ impl IslandLife {
                         p.space = Space::Outdoors;
                         p.position_m = task.ends_at_m;
                     }
-                    life.will_of(partner_id)
-                        .learn(super::choice::Work::Haul, WORK_DONE);
+                    life.came_of(partner_id, super::choice::Work::Haul, WORK_DONE);
                 }
             }
         })
@@ -2542,6 +2562,31 @@ impl IslandLife {
     pub(super) fn will_of(&mut self, id: &str) -> &mut super::choice::Will {
         let openness = self.openness(id);
         self.wills.of(&self.scenario.seed, id, openness)
+    }
+
+    /// What came of a day's `work` for `id`: they like it more or less for
+    /// it, and what went well is more what they want to be (R14).
+    pub(super) fn came_of(&mut self, id: &str, work: super::choice::Work, outcome: f64) {
+        let day = self.sim_time_s / 86_400;
+        self.will_of(id).learn_on(day, work, outcome);
+    }
+
+    /// Which work draws each grown member of the founders' household, who
+    /// have the estate's tools and so more than one kind to choose from.
+    fn work_pulls(&self) -> BTreeMap<String, super::choice::WorkPull> {
+        self.humans
+            .registry
+            .iter()
+            .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
+            .filter(|h| !self.townsfolk.contains(h.agent_id()))
+            .filter(|h| {
+                h.development.age_years >= super::embodiment::MINIMUM_ADULT_CONSENT_AGE_YEARS
+            })
+            .map(|h| {
+                let id = h.agent_id();
+                (id.to_string(), self.what_they_want(id).work_pull())
+            })
+            .collect()
     }
 
     /// What `id` wants to become and has come to like, to look at.
@@ -3063,8 +3108,13 @@ impl IslandLife {
                 Some((_, food)) if !at_home => *food,
                 _ => Material::PlantFood,
             };
-            let store_kg = if at_home && store_kg > 0.0 && !shopping_only {
-                let ready_kg = self.cook_or_serve(id, dt_s)?;
+            let store_kg = if (at_home || in_town) && store_kg > 0.0 && !shopping_only {
+                let ready_kg = if at_home {
+                    self.cook_or_serve(id, dt_s)?
+                } else {
+                    let ready_kgc = self.cook_or_serve_in_town(id, dt_s)?;
+                    store_kg.min(ready_kgc / composition(food).carbon_per_kg)
+                };
                 if ready_kg <= 0.0 {
                     // Dinner is on the stove.
                     self.at_table.insert(id.clone());
@@ -3199,6 +3249,7 @@ impl IslandLife {
             self.society
                 .debit_holding(owner, food, eaten)
                 .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
+            self.off_the_table(id, eaten * carbon_per_kg);
         }
         self.feed_body(id, eaten * carbon_per_kg, owed_kgc);
         self.water_from_food(id, food, eaten);
@@ -4163,6 +4214,7 @@ impl IslandLife {
                 let now_s = life.sim_time_s as f64;
                 life.skills
                     .practise(&life.learning, id, Task::Foraging, *meals, now_s);
+                life.came_of(id, super::choice::Work::Forage, WORK_DONE);
             }
         })?;
         // They saw what they left behind them.
@@ -4825,9 +4877,10 @@ impl IslandLife {
     }
 
     /// `id`'s body pays for `worked_s` at the stove out of `dt_s`.
-    fn stands_cooking(
+    pub(super) fn stands_cooking(
         &mut self,
         id: &str,
+        cooking_met: f64,
         worked_s: f64,
         dt_s: f64,
     ) -> Result<(), IslandLifeError> {
@@ -4839,11 +4892,7 @@ impl IslandLife {
             .labour
             .met(AWAKE_AT_HOME_ACTIVITY)
             .map_err(IslandLifeError::Labour)?;
-        let cooking_met = self
-            .wood_burner
-            .as_ref()
-            .map_or(awake_met, |b| b.spec.cooking_met)
-            .max(awake_met);
+        let cooking_met = cooking_met.max(awake_met);
         let share = (worked_s / dt_s.max(f64::MIN_POSITIVE)).min(1.0);
         let met = awake_met + (cooking_met - awake_met) * share;
         let extra = self
@@ -4857,17 +4906,40 @@ impl IslandLife {
         Ok(())
     }
 
+    /// How much of `left_s` of cooking, as somebody who has cooked for years
+    /// would do it, `id` gets through in `dt_s`, and how long they are at it
+    /// (R11).
+    pub(super) fn cooks_for(&self, id: &str, left_s: f64, dt_s: f64) -> (f64, f64) {
+        let now_s = self.sim_time_s as f64;
+        let slowness = self
+            .skills
+            .time_factor(&self.learning, id, Task::Cooking, now_s);
+        if left_s * slowness > dt_s {
+            (dt_s / slowness, dt_s)
+        } else {
+            (left_s, left_s * slowness)
+        }
+    }
+
+    /// `id` has cooked a meal, and is the better at it.
+    pub(super) fn has_cooked(&mut self, id: &str) {
+        let now_s = self.sim_time_s as f64;
+        self.skills
+            .practise(&self.learning, id, Task::Cooking, 1.0, now_s);
+        self.came_of(id, super::choice::Work::Cook, WORK_DONE);
+    }
+
     /// What `id`, sitting down at home, can eat now (kg): what is cooked, or
     /// everything in the pantry as it is when there is no wood to cook on.
     /// While there is none, they spend `dt_s` cooking for everyone at home
     /// (D59), unless somebody else is at the stove.
-    fn cook_or_serve(&mut self, id: &str, dt_s: f64) -> Result<f64, IslandLifeError> {
+    pub(super) fn cook_or_serve(&mut self, id: &str, dt_s: f64) -> Result<f64, IslandLifeError> {
         let pantry_kg = self.pantry_kg();
         let Some(burner) = self.wood_burner.as_ref() else {
             return Ok(pantry_kg);
         };
         let ready_kg = burner.kitchen.cooked_kg.min(pantry_kg);
-        if ready_kg > 0.0 {
+        if ready_kg > EMPTY_POT_KG {
             return Ok(ready_kg);
         }
         let now = self.sim_time_s;
@@ -4885,16 +4957,13 @@ impl IslandLife {
                 }
             }
         };
-        // The figures are for people who have cooked for years (R11).
-        let slowness = self
-            .skills
-            .time_factor(&self.learning, id, Task::Cooking, now as f64);
-        let part = if dish.left_s * slowness > dt_s {
-            dt_s / (dish.left_s * slowness)
-        } else {
+        let cooking_met = burner.spec.cooking_met;
+        let (worked_s, spent_s) = self.cooks_for(id, dish.left_s, dt_s);
+        let part = if worked_s >= dish.left_s {
             1.0
+        } else {
+            worked_s / dish.left_s
         };
-        let worked_s = dish.left_s * part;
         let wood_kg = dish.wood_left_kg * part;
         if self.wood_to_burn_kg() < wood_kg {
             // Out of split wood: they eat it as it is.
@@ -4906,13 +4975,12 @@ impl IslandLife {
         self.audited(|life, ledger| {
             life.burn_split_wood(wood_kg, ledger);
         })?;
-        self.stands_cooking(id, worked_s * slowness, dt_s)?;
+        self.stands_cooking(id, cooking_met, spent_s, dt_s)?;
         dish.left_s -= worked_s;
         dish.wood_left_kg -= wood_kg;
         dish.tended_at_s = now;
         if part >= 1.0 {
-            self.skills
-                .practise(&self.learning, id, Task::Cooking, 1.0, now as f64);
+            self.has_cooked(id);
         }
         if let Some(burner) = self.wood_burner.as_mut() {
             burner.wood_burned_kg += wood_kg;
@@ -5154,15 +5222,27 @@ impl IslandLife {
 
     /// Who has a job in the town they could go and work at now: grown, not
     /// already busy with something else, and with hours of the fortnight left.
+    /// Those learning a profession are offered their lessons like a job.
     fn open_jobs(&self) -> BTreeMap<String, super::humans::OpenJob> {
         let (Some(money), Some(workplace)) = (self.money.as_ref(), self.town_cell) else {
             return BTreeMap::new();
+        };
+        let offer = |id: &str, hourly_cents: super::economy::money::Cents| {
+            let fortnight_cents = hourly_cents as f64 * super::society::FORTNIGHT_HOURS;
+            let savings = money
+                .ledger
+                .balance(&super::economy::money::Holder::Person(id.to_string()))
+                .max(0) as f64;
+            super::humans::OpenJob {
+                wage_need: fortnight_cents / (fortnight_cents + savings),
+                workplace,
+            }
         };
         let mut jobs = BTreeMap::new();
         for staff in money.enterprises.iter().flat_map(|e| &e.staff) {
             let id = &staff.person;
             // There is only so much to do in a garden.
-            if staff.hours_unpaid >= super::society::FORTNIGHT_HOURS
+            if staff.hours_unpaid + staff.leave_hours_unpaid >= super::society::FORTNIGHT_HOURS
                 || self.garden_is_tended(id)
                 || !self.townsfolk.contains(id)
                 || self.is_on_an_errand(id)
@@ -5172,18 +5252,15 @@ impl IslandLife {
             {
                 continue;
             }
-            let fortnight_cents = staff.hourly_cents as f64 * super::society::FORTNIGHT_HOURS;
-            let savings = money
-                .ledger
-                .balance(&super::economy::money::Holder::Person(id.clone()))
-                .max(0) as f64;
-            jobs.insert(
-                id.clone(),
-                super::humans::OpenJob {
-                    wage_need: fortnight_cents / (fortnight_cents + savings),
-                    workplace,
-                },
-            );
+            jobs.insert(id.clone(), offer(id, staff.hourly_cents));
+        }
+        // Whoever is learning a profession wants the pay it will bring them,
+        // and goes while there is somebody at work to learn from.
+        for (id, hourly_cents) in self.lessons_now() {
+            if !self.is_on_an_errand(&id) {
+                let lesson = offer(&id, hourly_cents);
+                jobs.insert(id, lesson);
+            }
         }
         jobs
     }
@@ -5204,14 +5281,14 @@ impl IslandLife {
     /// for the next pay run. Nobody is rostered: an hour counts only when
     /// the person chose to spend it working. Being at work without working
     /// earns nothing (owner, 2026-12-24), nor does a minute already spent out
-    /// for food or water.
+    /// for food or water, or cooking and eating at home.
     fn town_work(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
         let Some(cell) = self.town_cell else {
             return Ok(());
         };
-        let Some(money) = self.money.as_mut() else {
+        if self.money.is_none() {
             return Ok(());
-        };
+        }
         let pay = PayReference::from_reference(self.labour.library()).map_err(|e| {
             IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
         })?;
@@ -5234,15 +5311,21 @@ impl IslandLife {
             .filter(|h| {
                 !self.foraging.contains_key(h.agent_id())
                     && !self.water_trips.contains_key(h.agent_id())
+                    && !self.at_table.contains(h.agent_id())
             })
             .map(|h| h.agent_id().to_string())
             .collect();
+        self.learn_beside_them(&at_work, dt_s)?;
+        let Some(money) = self.money.as_mut() else {
+            return Ok(());
+        };
         for id in at_work {
             for enterprise in &mut money.enterprises {
                 if !self.actions.free_to_work_at(&id, &enterprise.name) {
                     continue;
                 }
-                if let Some(staff) = enterprise.staff.iter().find(|s| s.person == id) {
+                let staff = enterprise.staff.iter().find(|s| s.person == id);
+                if let Some(staff) = staff.filter(|s| !super::society::is_away(s)) {
                     let teaches = !staff.admin;
                     let mut hours = dt_s / 3_600.0;
                     if let (town::SCHOOL, true, Some(housing)) =
@@ -5281,9 +5364,13 @@ impl IslandLife {
         self.take_up_payroll()?;
         if now_s.is_multiple_of(86_400) {
             self.fill_vacancies().map_err(IslandLifeError::Society)?;
+            self.cash_in_the_leave_of_the_dead();
+            self.take_people_in();
+            self.take_up_learning();
         }
         self.bill_homes()?;
         self.take_up_arrears()?;
+        self.take_up_a_roof();
         if let Some(economy) = self.money.as_mut() {
             economy.advance(now_s).map_err(IslandLifeError::Economy)?;
         }
@@ -5425,7 +5512,12 @@ impl IslandLife {
                 .record_hours(&pay, processor, worked_s / 3_600.0)
                 .map_err(|e| IslandLifeError::Economy(e.into()))?;
         }
-        if super::town::OWNERS_COVER_PAY.contains(&name) {
+        // A business of theirs that everybody has left unpaid can neither earn
+        // nor take anybody on until it has settled with them.
+        let shut = money
+            .enterprise(name)
+            .is_some_and(|e| e.staff.is_empty() && !e.vacancies.is_empty());
+        if shut || super::town::OWNERS_COVER_PAY.contains(&name) {
             // An external agent's money is spent only when it chooses.
             let embodiments = &self.embodiments;
             money
@@ -5467,6 +5559,7 @@ impl IslandLife {
             }
         }
         self.weigh_the_job(name, &slips);
+        self.take_a_holiday(name)?;
         Ok(slips.len())
     }
 
@@ -5910,12 +6003,9 @@ impl IslandLife {
                 };
                 // What the day gave is theirs to remember, and colours how
                 // they feel about panning (R14).
-                let will = self.will_of(&id);
-                will.remember(site_id, gave);
-                will.learn(
-                    super::choice::Work::Pan,
-                    if gave > 0.0 { WORK_DONE } else { -WORK_DONE },
-                );
+                self.will_of(&id).remember(site_id, gave);
+                let outcome = if gave > 0.0 { WORK_DONE } else { -WORK_DONE };
+                self.came_of(&id, super::choice::Work::Pan, outcome);
             }
         }
         Ok(())
@@ -6028,6 +6118,7 @@ impl IslandLife {
             self.physiques
                 .record(&self.physique_models, &id, met, dt_s, 0.0);
             self.at_work(&id, Trade::Building, dt_s);
+            self.came_of(&id, super::choice::Work::Build, WORK_DONE);
             if let Some(h) = self.humans.registry.get_human_mut(&id) {
                 h.labour_met = Some(met);
             }
@@ -6122,6 +6213,7 @@ impl IslandLife {
             self.split_wood_kg += kg;
             self.skills
                 .practise(&self.learning, &id, Task::Splitting, kg / density, now_s);
+            self.came_of(&id, super::choice::Work::Split, WORK_DONE);
             let extra = self
                 .labour
                 .energy_kcal(&body, met, dt_s)
@@ -6744,8 +6836,12 @@ impl IslandLife {
                 let powered = self.town_homes_with_power();
                 let electric_c = self.electric_home_c()?;
                 let laden = self.carrying_children()?;
+                let work_pull = self.work_pulls();
+                let roofs = self.built_roofs();
                 let ctx = RegionalHumanContext {
                     laden: &laden,
+                    work_pull: &work_pull,
+                    roofs: &roofs,
                     canon: &self.canon,
                     wildfires: &self.wildfires,
                     heating: super::humans::Heating {
@@ -6895,6 +6991,7 @@ impl IslandLife {
             self.close_physique_days();
             self.industry_step(human_s as f64)?;
             self.town_work(human_s as f64)?;
+            self.up_at_home(human_s as f64);
             self.accidents_step()?;
             self.garden_step(human_s)?;
             self.economy_step()?;
@@ -7020,6 +7117,12 @@ impl IslandLife {
         h.update(canonical(&self.foraging).as_bytes());
         h.update(canonical(&self.at_table).as_bytes());
         // Absent from older islands, whose digests must not change.
+        if !self.builders.is_empty() {
+            h.update(canonical(&self.builders).as_bytes());
+        }
+        if !self.apprentices.is_empty() {
+            h.update(canonical(&self.apprentices).as_bytes());
+        }
         if !self.accidents.is_empty() {
             h.update(canonical(&self.accidents).as_bytes());
         }
@@ -9113,6 +9216,13 @@ mod tests {
         let (first, second) = (takes(&mut life), takes(&mut life));
         assert!(f64::from(first) > 1.6 * f64::from(minutes), "{first}");
         assert!(second < first && second > minutes, "{second} {first}");
+
+        // A speck that rounding left in the pot is not a dinner.
+        life.wood_burner.as_mut().unwrap().kitchen.cooked_kg = 1.0e-19;
+        life.sim_time_s += 60;
+        assert_eq!(life.cook_or_serve("Gem-K", 60.0).unwrap(), 0.0);
+        let kitchen = &mut life.wood_burner.as_mut().unwrap().kitchen;
+        assert!(kitchen.on_the_stove.take().is_some(), "they cook again");
 
         life.wood_burner.as_mut().unwrap().kitchen.cooked_kg = 0.0;
         life.split_wood_kg = 0.0;

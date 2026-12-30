@@ -422,6 +422,19 @@ pub struct AgentWorldObservation {
     /// that is more than walking with nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub laden_walking_met: Option<f64>,
+    /// How much more or less than the others each kind of work draws them,
+    /// where the world knows what they want to become.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_pull: Option<WorkPull>,
+}
+
+/// What somebody would sooner do, of the work there is: the three sum to
+/// nothing, so it turns them to one kind of work and not to working more.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct WorkPull {
+    pub gather: f64,
+    pub mine: f64,
+    pub build: f64,
 }
 
 fn full_daylight() -> f64 {
@@ -453,6 +466,7 @@ impl Default for AgentWorldObservation {
             friend_hunger: 0.0,
             air: None,
             laden_walking_met: None,
+            work_pull: None,
         }
     }
 }

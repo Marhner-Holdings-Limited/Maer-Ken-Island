@@ -1,10 +1,12 @@
-//! Getting hurt at work (D51).
+//! Getting hurt at work and at home (D51).
 //!
 //! Every hour of work carries New Zealand's chance of an accepted injury
 //! claim for that kind of work, and of its being serious or fatal
 //! (`fixtures/reference/humans/accidents.json`). Whatever charges a person's
 //! body for work says which trade it was ([`IslandLife::at_work`]), and once
-//! a step one draw decides whether that work hurt them.
+//! a step one draw decides whether that work hurt them. Being up and about
+//! at home carries a smaller chance of its own
+//! (`fixtures/reference/humans/home_accidents.json`).
 //!
 //! The injury goes into the body the way a blow's does, so pain, fear, rest,
 //! weakness and healing follow from the systems already there, and somebody
@@ -15,11 +17,12 @@ use serde::{Deserialize, Serialize};
 
 use super::actions::ActiveTimedActionKind;
 use super::economy::island::PETROLEUM;
-use super::life::{IslandLife, IslandLifeError};
+use super::life::{is_working, IslandLife, IslandLifeError};
 use super::society::FORTNIGHT_HOURS;
 use super::town;
 use crate::humans::dying::FELT_FROM;
 use crate::humans::feelings;
+use crate::humans::milestones::Moving;
 use crate::validation::{ReferenceDomain, ReferenceLibrary};
 
 /// Hours a full-time worker works in a year: a 40-hour week, every week. A
@@ -43,7 +46,12 @@ pub enum Trade {
     Health,
     Teaching,
     Office,
+    /// No trade: up and about at home.
+    Home,
 }
+
+/// Hours in a year.
+const YEAR_HOURS: f64 = 365.25 * 24.0;
 
 const TRADES: [(Trade, &str); 10] = [
     (Trade::Farming, "farming"),
@@ -107,7 +115,7 @@ pub enum Harm {
     Fatal,
 }
 
-/// An accident at work.
+/// An accident at work or at home.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Accident {
     pub at_s: u64,
@@ -116,19 +124,21 @@ pub struct Accident {
     pub harm: Harm,
 }
 
-/// Chances per hour of work.
+/// Chances per hour of work, or of being up at home.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Danger {
     hurt: f64,
     serious: f64,
     fatal: f64,
+    /// Share of the hurt who are off work for it, or worse.
+    over_a_week: f64,
 }
 
 /// The cited figures, per hour.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccidentModel {
     dangers: [Danger; TRADES.len()],
-    over_a_week: f64,
+    at_home: Danger,
     /// Chance that an injury breaks the skin and what gets in takes hold.
     goes_bad: f64,
 }
@@ -146,16 +156,30 @@ impl AccidentModel {
                 .and_then(|t| t.get(trade, "value"))
                 .ok_or_else(|| format!("humans/{key} has no {trade}"))
         };
-        let mut dangers = [Danger {
-            hurt: 0.0,
+        let point = |key: &str| {
+            item(key)?
+                .point()
+                .ok_or_else(|| format!("humans/{key} is not a number"))
+        };
+        let over_a_week = point("work_injury_over_a_week")?;
+        let hurt_at_home = point("injury_claims_a_year")? * point("home_injury_share")?;
+        // Spread over every waking hour, because nothing to hand says how
+        // many of them people spend at home. Deaths at home are in the
+        // figures for dying of age and illness already.
+        let awake_h = YEAR_HOURS * (1.0 - point("hours_asleep")? / 24.0);
+        let at_home = Danger {
+            hurt: hurt_at_home / point("claimants_population")? / awake_h,
             serious: 0.0,
             fatal: 0.0,
-        }; TRADES.len()];
+            over_a_week: point("home_injury_weekly_compensation")? / hurt_at_home,
+        };
+        let mut dangers = [at_home; TRADES.len()];
         for (danger, (_, trade)) in dangers.iter_mut().zip(TRADES) {
             *danger = Danger {
                 hurt: of("work_injury_claims", trade)? / 1.0e3 / FULL_TIME_HOURS,
                 serious: of("work_injury_serious", trade)? / 1.0e5 / FULL_TIME_HOURS,
                 fatal: of("work_injury_fatal", trade)? / 1.0e5 / FULL_TIME_HOURS,
+                over_a_week,
             };
         }
         let claims = item("work_injury_types")?
@@ -165,14 +189,10 @@ impl AccidentModel {
             .get("Laceration, puncture, sting", "claims")
             .ok_or("humans/work_injury_types has no cuts")?;
         let all: f64 = claims.rows.iter().flat_map(|row| &row.values).sum();
-        let infected = item("cuts_infected")?
-            .point()
-            .ok_or("humans/cuts_infected is not a number")?;
+        let infected = point("cuts_infected")?;
         Ok(Self {
             dangers,
-            over_a_week: item("work_injury_over_a_week")?
-                .point()
-                .ok_or("humans/work_injury_over_a_week is not a number")?,
+            at_home,
             goes_bad: cuts / all * infected,
         })
     }
@@ -185,7 +205,10 @@ impl AccidentModel {
     /// not say where on it an injury falls, so each kind is spread evenly
     /// over a third: a choice.
     pub fn outcome(&self, trade: Trade, hours: f64, u: f64) -> Option<(Harm, f64)> {
-        let danger = self.dangers[TRADES.iter().position(|(t, _)| *t == trade)?];
+        let danger = match TRADES.iter().position(|(t, _)| *t == trade) {
+            Some(at) => self.dangers[at],
+            None => self.at_home,
+        };
         let chance = 1.0 - (-danger.hurt * hours.max(0.0)).exp();
         if chance <= 0.0 || u >= chance {
             return None;
@@ -197,7 +220,7 @@ impl AccidentModel {
             (Harm::Serious, danger.serious / danger.hurt),
             (
                 Harm::OffWork,
-                (self.over_a_week - (danger.serious + danger.fatal) / danger.hurt).max(0.0),
+                (danger.over_a_week - (danger.serious + danger.fatal) / danger.hurt).max(0.0),
             ),
         ];
         let within = |place: f64, share: f64| (place / share).clamp(0.0, 1.0);
@@ -225,7 +248,41 @@ impl IslandLife {
         }
     }
 
-    /// Whoever this step's work hurt.
+    /// Everybody who is up and about at home, and not at work, for `dt_s`:
+    /// in the house, or in the town. Babies who cannot crawl yet are where
+    /// they were put.
+    pub(super) fn up_at_home(&mut self, dt_s: f64) {
+        let up: Vec<String> = self
+            .humans
+            .registry
+            .iter()
+            .filter(|h| matches!(h.profile.status, HumanStatus::Alive) && !h.circadian.asleep)
+            .filter(|h| Moving::of(h) >= Moving::Crawls && !is_working(h.economy_action.kind))
+            .filter(|h| {
+                let id = h.agent_id();
+                let (Ok(row), Ok(col)) = (
+                    usize::try_from(h.position.row),
+                    usize::try_from(h.position.col),
+                ) else {
+                    return false;
+                };
+                let home = if self.townsfolk.contains(id) {
+                    self.town_cell == Some((row, col))
+                } else {
+                    self.is_at_home(id, (row, col))
+                };
+                home && !self.actions.has_active(id)
+                    && !self.foraging.contains_key(id)
+                    && !self.water_trips.contains_key(id)
+            })
+            .map(|h| h.agent_id().to_string())
+            .collect();
+        for id in up {
+            self.at_work(&id, Trade::Home, dt_s);
+        }
+    }
+
+    /// Whoever this step's work, or being up at home, hurt.
     pub(super) fn accidents_step(&mut self) -> Result<(), IslandLifeError> {
         for (n, (id, trade, worked_s)) in
             std::mem::take(&mut self.work_done).into_iter().enumerate()
@@ -245,7 +302,7 @@ impl IslandLife {
             if let Some((harm, injury)) =
                 self.accident_model.outcome(trade, worked_s / 3_600.0, draw)
             {
-                self.hurt_at_work(&id, trade, harm, injury);
+                self.hurt(&id, trade, harm, injury);
             }
         }
         Ok(())
@@ -269,7 +326,7 @@ impl IslandLife {
 
     /// `id` is hurt: their body takes the injury, they feel it, and their
     /// household needs the doctor.
-    pub(super) fn hurt_at_work(&mut self, id: &str, trade: Trade, harm: Harm, injury: f64) {
+    pub(super) fn hurt(&mut self, id: &str, trade: Trade, harm: Harm, injury: f64) {
         let tick = self.tick;
         let Some(h) = self.humans.registry.get_human_mut(id) else {
             return;
@@ -279,8 +336,12 @@ impl IslandLife {
         let killed = h.body.is_fatally_injured();
         if killed {
             h.profile.status = HumanStatus::Dead;
-            h.death_reason = Some("accident at work".to_string());
-            crate::io::global_events::log_human_died(tick, id, h.age(), Some("accident at work"));
+            let how = match trade {
+                Trade::Home => "accident at home",
+                _ => "accident at work",
+            };
+            h.death_reason = Some(how.to_string());
+            crate::io::global_events::log_human_died(tick, id, h.age(), Some(how));
             self.actions.cancel_for(id);
         }
         self.accidents.push(Accident {
@@ -387,9 +448,10 @@ mod tests {
                 hurt: 0.5,
                 serious: 0.0,
                 fatal: 0.0,
+                over_a_week: 0.0,
             };
         }
-        life.accident_model.over_a_week = 0.0;
+        life.accident_model.at_home.hurt = 0.0;
         for _ in 0..36 {
             life.advance(3_600).unwrap();
         }
@@ -411,6 +473,66 @@ mod tests {
     }
 
     #[test]
+    fn a_year_at_home_hurts_as_many_as_acc_counts_and_keeps_few_off_work() {
+        let model = model();
+        let awake_h = YEAR_HOURS * (1.0 - 9.03 / 24.0);
+        let hurt = model.at_home.hurt * awake_h;
+        assert!((hurt - 1.0e6 / 5_334_200.0).abs() < 1e-12, "{hurt}");
+        let chance = 1.0 - (-model.at_home.hurt).exp();
+        let n = 1_000_000;
+        let off_work = (0..n)
+            .filter(|i| {
+                let u = (f64::from(*i) + 0.5) / f64::from(n) * chance;
+                match model.outcome(Trade::Home, 1.0, u).unwrap().0 {
+                    Harm::Minor => false,
+                    Harm::OffWork => true,
+                    worse => panic!("{worse:?} at home"),
+                }
+            })
+            .count();
+        assert_eq!(off_work, 37_000);
+    }
+
+    #[test]
+    fn people_are_hurt_at_home_only_when_up_there_and_not_as_babies() {
+        let mut life = island();
+        for danger in &mut life.accident_model.dangers {
+            danger.hurt = 0.0;
+        }
+        life.accident_model.at_home = Danger {
+            hurt: 0.5,
+            serious: 0.0,
+            fatal: 0.0,
+            over_a_week: 0.0,
+        };
+        life.accident_model.goes_bad = 0.0;
+        let asleep = |life: &IslandLife, id: &str| {
+            let h = life.humans.registry.get_human(id).unwrap();
+            h.circadian.asleep
+        };
+        for _ in 0..36 * 60 {
+            let before = life.accidents.len();
+            life.advance(60).unwrap();
+            // Healed at once, so that nobody is laid up by the last one.
+            for h in life.humans.registry.get_all_humans_mut() {
+                h.body.injury = 0.0;
+            }
+            for a in &life.accidents[before..] {
+                assert_eq!((a.trade, a.harm), (Trade::Home, Harm::Minor), "{a:?}");
+                assert!(!asleep(&life, &a.person), "{a:?} was asleep");
+            }
+        }
+        let hurt: std::collections::BTreeSet<&str> =
+            life.accidents.iter().map(|a| a.person.as_str()).collect();
+        assert!(hurt.contains("Gem-D") || hurt.contains("Gem-K"), "{hurt:?}");
+        assert!(hurt.iter().any(|id| life.townsfolk.contains(*id)));
+        for id in hurt {
+            let h = life.humans.registry.get_human(id).unwrap();
+            assert!(Moving::of(h) >= Moving::Crawls, "{id}");
+        }
+    }
+
+    #[test]
     fn a_wound_at_work_can_go_bad_as_often_as_cuts_do() {
         // A sixth of injuries break the skin, and 2.6% of those go bad.
         let share = model().goes_bad;
@@ -423,13 +545,13 @@ mod tests {
         let ill = |life: &IslandLife| life.illness.infections.contains_key("Gem-D");
         for (goes_bad, expected) in [(0.0, false), (1.0, true)] {
             life.accident_model.goes_bad = goes_bad;
-            life.hurt_at_work("Gem-D", Trade::Forestry, Harm::Minor, 0.1);
+            life.hurt("Gem-D", Trade::Forestry, Harm::Minor, 0.1);
             assert_eq!(ill(&life), expected);
         }
         // A second wound does not start the first one's illness over.
         let first = life.illness.infections["Gem-D"].clone();
         life.sim_time_s += 3_600;
-        life.hurt_at_work("Gem-D", Trade::Forestry, Harm::Minor, 0.1);
+        life.hurt("Gem-D", Trade::Forestry, Harm::Minor, 0.1);
         assert_eq!(life.illness.infections["Gem-D"], first);
     }
 
@@ -459,7 +581,7 @@ mod tests {
         let injury =
             |life: &IslandLife| life.humans.registry.get_human(&worker).unwrap().body.injury;
         let before = due(&life);
-        life.hurt_at_work(&worker, Trade::Teaching, Harm::OffWork, 0.6);
+        life.hurt(&worker, Trade::Teaching, Harm::OffWork, 0.6);
         assert_eq!(due(&life), before + 1.0);
         assert_eq!(injury(&life), 0.6);
         let h = life.humans.registry.get_human(&worker).unwrap();
@@ -496,7 +618,7 @@ mod tests {
             .staff[0]
             .person
             .clone();
-        life.hurt_at_work(&worker, Trade::Teaching, Harm::Serious, 0.95);
+        life.hurt(&worker, Trade::Teaching, Harm::Serious, 0.95);
         for _ in 0..24 * 28 {
             life.advance(3_600).unwrap();
         }
@@ -509,7 +631,7 @@ mod tests {
     #[test]
     fn a_fatal_accident_kills_and_the_island_carries_on() {
         let mut life = island();
-        life.hurt_at_work("Gem-D", Trade::Forestry, Harm::Fatal, 1.0);
+        life.hurt("Gem-D", Trade::Forestry, Harm::Fatal, 1.0);
         let h = life.humans.registry.get_human("Gem-D").unwrap();
         assert!(matches!(h.profile.status, HumanStatus::Dead));
         assert_eq!(h.death_reason.as_deref(), Some("accident at work"));

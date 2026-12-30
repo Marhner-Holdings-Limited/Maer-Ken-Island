@@ -14,7 +14,7 @@ use mk_engine::regional::embodiment::{
     ExternalIntentionCommand,
 };
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
-use mk_engine::regional::materials::Material;
+use mk_engine::regional::materials::{composition, Material};
 use mk_engine::regional::town::{household_of, ESTATE_FARM};
 use mk_island::{IslandProfile, IslandScenario};
 
@@ -415,4 +415,88 @@ fn a_household_with_money_to_spare_buys_lamb_and_eats_it() {
         l.society.holding(&id, Material::Meat) < bought
     });
     life.audit_society().unwrap();
+}
+
+/// Food in the larder of a town home is cooked before it is eaten, by whoever
+/// sits down first, unless there is nothing to cook with.
+#[test]
+fn a_town_household_cooks_before_it_eats() {
+    let mut life = island();
+    stock_the_stall(&mut life);
+    strip_the_island_of_food(&mut life);
+    let id = hungry_townsperson(&mut life);
+    give_money(&mut life, &id, 5_000);
+    advance_until(&mut life, 2 * DAY, |l| {
+        l.society.holding(&id, Material::PlantFood) > 0.0
+    });
+    let larder = life.society.holding(&id, Material::PlantFood);
+    let home = household_of(&id).unwrap().to_string();
+    let at = life.housing.as_ref().unwrap();
+    let at = at.homes.iter().position(|h| h.household == home).unwrap();
+    let kitchen = |l: &IslandLife| l.housing.as_ref().unwrap().homes[at].kitchen.clone();
+
+    // With the power cut and no gas, they eat it as it is.
+    let mut cold = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    {
+        let home = &mut cold.housing.as_mut().unwrap().homes[at];
+        home.power_bill.connected = false;
+        home.gas = Default::default();
+    }
+    let raw_s = advance_until(&mut cold, DAY, |l| {
+        l.society.holding(&id, Material::PlantFood) < larder
+    });
+
+    advance_until(&mut life, DAY, |l| kitchen(l).on_the_cooker.is_some());
+    let dish = kitchen(&life).on_the_cooker.unwrap();
+    assert!(dish.food_kgc > 0.0 && dish.left_s > 0.0);
+    let mut twin = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    assert_eq!(twin.state_digest(), life.state_digest());
+    let cooked_s = advance_until(&mut life, DAY, |l| kitchen(l).cooked_kgc > 0.0);
+    assert!(
+        cooked_s as f64 >= dish.left_s && cooked_s as f64 >= raw_s as f64,
+        "{cooked_s} s to do {} s of cooking",
+        dish.left_s
+    );
+    // The others may start the minute it is ready. Nobody ate any raw: what
+    // has left the larder came out of what was cooked.
+    let eaten_kg = larder - life.society.holding(&id, Material::PlantFood);
+    let served_kg = (dish.food_kgc - kitchen(&life).cooked_kgc)
+        / composition(Material::PlantFood).carbon_per_kg;
+    assert!(
+        (eaten_kg - served_kg).abs() < 1e-9,
+        "{eaten_kg} kg gone, {served_kg} kg served"
+    );
+    twin.advance(cooked_s).unwrap();
+    assert_eq!(twin.state_digest(), life.state_digest());
+    let ready = kitchen(&life).cooked_kgc;
+    let left = life.society.holding(&id, Material::PlantFood);
+    advance_until(&mut life, DAY, |l| {
+        l.society.holding(&id, Material::PlantFood) < left
+    });
+    assert!(kitchen(&life).cooked_kgc < ready);
+    life.audit_society().unwrap();
+}
+
+/// Rounding leaves a speck of carbon in the pot that nobody can eat. It is
+/// an empty pot: the household cooks again instead of sitting at the table
+/// beside a full larder until they starve.
+#[test]
+fn a_speck_left_in_the_pot_is_not_a_meal() {
+    let mut life = island();
+    stock_the_stall(&mut life);
+    strip_the_island_of_food(&mut life);
+    let id = hungry_townsperson(&mut life);
+    give_money(&mut life, &id, 5_000);
+    advance_until(&mut life, 2 * DAY, |l| {
+        l.society.holding(&id, Material::PlantFood) > 0.0
+    });
+    let home = household_of(&id).unwrap().to_string();
+    let homes = &mut life.housing.as_mut().unwrap().homes;
+    let at = homes.iter().position(|h| h.household == home).unwrap();
+    homes[at].kitchen.cooked_kgc = 1.084_202_172_485_504_4e-19;
+    homes[at].kitchen.on_the_cooker = None;
+    advance_until(&mut life, DAY, |l| {
+        let kitchen = &l.housing.as_ref().unwrap().homes[at].kitchen;
+        kitchen.on_the_cooker.is_some() || kitchen.cooked_kgc > 1e-3
+    });
 }

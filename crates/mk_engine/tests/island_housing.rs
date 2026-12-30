@@ -398,3 +398,231 @@ fn a_household_that_buys_its_home_owes_the_bank_and_no_more_rent() {
     let restored = IslandLife::restore(canon(), serde_json::from_str(&json).unwrap()).unwrap();
     assert_eq!(restored.housing, life.housing);
 }
+
+/// Whoever is put out builds a hut out of town, in their own time and out of
+/// wood they cut, and it keeps the weather off them.
+#[test]
+fn whoever_is_put_out_builds_themselves_a_hut() {
+    let mut life = island();
+    let (house_label, tenant) = first_home(&life);
+    let household = |life: &IslandLife| {
+        life.townsfolk
+            .iter()
+            .filter(|id| {
+                mk_engine::regional::town::household_of(id)
+                    == mk_engine::regional::town::household_of(&tenant)
+            })
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    fall_behind(&mut life);
+    life.advance(2 * DAY).unwrap();
+    assert!(life.economy.structures.is_empty(), "everybody has a home");
+    life.submit_native_timed_action(NativeTimedActionCommand {
+        inhabitant_id: "Gem-K".into(),
+        request: TimedActionRequest::EvictTenant { house_label },
+    })
+    .expect("the landlord may");
+    let mut hours = 0;
+    while life.builders.is_empty() && hours < 21 * 24 {
+        life.advance(HOUR).unwrap();
+        hours += 1;
+    }
+    let (id, builder) = life.builders.iter().next().expect("a hut in three weeks");
+    println!("{builder} had a hut after {hours} hours");
+    assert!(household(&life).contains(builder));
+    let hut = life
+        .economy
+        .structures
+        .iter()
+        .find(|s| s.id == *id)
+        .unwrap();
+    let cell = (hut.position.row as usize, hut.position.col as usize);
+    assert_ne!(Some(cell), life.town_cell);
+    let roofs = life.built_roofs();
+    for id in household(&life) {
+        assert!(roofs.over(&id, cell) >= 0.8, "{id} lives there too");
+    }
+    assert_eq!(roofs.over("Gem-D", cell), 0.0, "and nobody else does");
+
+    // One hut does, and a save keeps whose it is.
+    let restored = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    assert_eq!(restored.builders, life.builders);
+    assert_eq!(restored.state_digest(), life.state_digest());
+    let builder = builder.clone();
+    let mut nights = (0, 0);
+    for _ in 0..5 * 36 {
+        life.advance(HOUR).unwrap();
+        let human = life.humans.registry.get_human(&builder).unwrap();
+        if human.circadian.asleep {
+            let there = (human.position.row as usize, human.position.col as usize) == cell;
+            nights = (nights.0 + u32::from(there), nights.1 + 1);
+        }
+    }
+    println!("asleep in it {} of {} hours", nights.0, nights.1);
+    assert!(nights.0 * 2 > nights.1, "they live in it");
+    assert_eq!(life.builders.len(), 1);
+}
+
+/// The debt follows whoever was put out. Clearing it is not enough: they
+/// rent the home again once they are earning too.
+#[test]
+fn whoever_clears_the_rent_and_earns_again_goes_home() {
+    let mut life = island();
+    let (label, tenant) = first_home(&life);
+    let long_ago = life.sim_time_s;
+    let tenancy = |life: &IslandLife| {
+        life.housing
+            .as_ref()
+            .unwrap()
+            .home(&label)
+            .unwrap()
+            .tenancy
+            .clone()
+    };
+    {
+        let home = &mut life.housing.as_mut().unwrap().homes[0].tenancy;
+        home.rent_billing.bill(long_ago, 100_000);
+        home.evicted = true;
+        home.evicted_by = Some("Gem-K".into());
+    }
+    for enterprise in &mut life.money.as_mut().unwrap().enterprises {
+        enterprise.payslips.clear();
+    }
+    give_money(&mut life, &tenant, 5_000_000);
+    let held = balance(&life, Holder::Person(tenant.clone()));
+    end_the_month(&mut life);
+    let now = tenancy(&life);
+    assert_eq!(now.rent_billing.owed, 0, "they pay off what they owed");
+    assert!(balance(&life, Holder::Person(tenant.clone())) <= held - 100_000);
+    assert!(now.evicted, "but nobody has paid them for anything lately");
+
+    payslip(&mut life, &tenant, 200_000);
+    end_the_month(&mut life);
+    let now = tenancy(&life);
+    assert!(!now.evicted && now.evicted_by.is_none());
+    let person = life.humans.registry.get_human(&tenant).unwrap();
+    assert!(person.emotion.stirred(Feeling::Relief) > 0.3);
+}
+
+/// Somebody put out of their home whose close friend has one stays there,
+/// rather than build a hut, until they have their own again.
+#[test]
+fn a_close_friend_takes_in_whoever_is_put_out() {
+    let mut life = island();
+    let (_, tenant) = first_home(&life);
+    let household = |id: &str| {
+        mk_engine::regional::town::household_of(id)
+            .unwrap()
+            .to_string()
+    };
+    let friend = life
+        .housing
+        .as_ref()
+        .unwrap()
+        .homes
+        .iter()
+        .map(|h| h.tenancy.tenant.clone())
+        .find(|id| household(id) != household(&tenant))
+        .expect("another home");
+    let put_out = |life: &mut IslandLife, out: bool| {
+        let homes = &mut life.housing.as_mut().unwrap().homes;
+        homes[0].tenancy.evicted = out;
+    };
+    let guests = |life: &IslandLife| life.housing.as_ref().unwrap().guests.clone();
+    put_out(&mut life, true);
+    let mut strangers = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    strangers.advance(DAY).unwrap();
+    assert!(guests(&strangers).is_empty(), "strangers do not");
+
+    life.humans.spend_time_together(&tenant, &friend, 300.0);
+    life.advance(DAY).unwrap();
+    assert_eq!(guests(&life)[&household(&tenant)], household(&friend));
+    let person = life.humans.registry.get_human(&tenant).unwrap();
+    assert!(person.emotion.stirred(Feeling::Gratitude) > 0.1);
+    let restored = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    assert_eq!(restored.state_digest(), life.state_digest());
+    life.advance(4 * DAY).unwrap();
+    assert!(life.builders.is_empty(), "they have a roof");
+
+    put_out(&mut life, false);
+    life.advance(DAY).unwrap();
+    assert!(guests(&life).is_empty(), "home again");
+}
+
+/// Two at a job get it done in half the time, each doing their own share of
+/// the work, and both learn from it.
+#[test]
+fn two_people_build_faster_than_one() {
+    use mk_engine::regional::actions::{NativeTimedActionCommand, TimedActionRequest};
+    let start = |life: &mut IslandLife, id: &str, request: TimedActionRequest| {
+        life.submit_native_timed_action(NativeTimedActionCommand {
+            inhabitant_id: id.to_string(),
+            request,
+        })
+    };
+    let felled_in = |with_help: bool| {
+        let mut life = island();
+        let (_, tenant) = first_home(&life);
+        let friend = life
+            .townsfolk
+            .iter()
+            .find(|id| {
+                let human = life.humans.registry.get_human(id).unwrap();
+                **id != tenant && human.development.age_years >= 18.0
+            })
+            .unwrap()
+            .clone();
+        // Out where trees grow, rested and fed.
+        let biomass = &life.ecology.biomass_kgc_m2;
+        let cell = (0..500)
+            .flat_map(|r| (0..500).map(move |c| (r, c)))
+            .find(|(r, c)| biomass.get_safe(*r, *c).is_some_and(|kgc| *kgc > 5.0))
+            .expect("a wood");
+        let keep = |life: &mut IslandLife| {
+            for id in [&tenant, &friend] {
+                let human = life.humans.registry.get_human_mut(id).unwrap();
+                human.position.row = cell.0 as i32;
+                human.position.col = cell.1 as i32;
+                human.needs.hunger = 0.0;
+                human.needs.thirst = 0.0;
+                human.needs.fatigue = 0.0;
+                human.circadian.asleep = false;
+            }
+        };
+        keep(&mut life);
+        let help = TimedActionRequest::LendAHand { to: tenant.clone() };
+        assert!(
+            start(&mut life, &friend, help.clone()).is_err(),
+            "nothing to help with yet"
+        );
+        let job = TimedActionRequest::HarvestForest { kg_wanted: 160.0 };
+        let alone_s = start(&mut life, &tenant, job).unwrap().duration_s;
+        if with_help {
+            let started = start(&mut life, &friend, help).unwrap();
+            assert!((started.duration_s - alone_s / 2.0).abs() < 60.0);
+            let restored = IslandLife::restore(canon(), life.snapshot()).unwrap();
+            assert_eq!(restored.state_digest(), life.state_digest());
+        }
+        let mut took_s = 0;
+        while life.actions.has_active(&tenant) {
+            assert!(took_s < DAY);
+            life.advance(60).unwrap();
+            keep(&mut life);
+            took_s += 60;
+        }
+        life.advance(60).unwrap();
+        assert!(!life.actions.has_active(&friend), "their job is over too");
+        let wood =
+            life.available_material_for(&tenant, mk_engine::regional::materials::Material::Wood);
+        (took_s, wood)
+    };
+    let (alone_s, alone_kg) = felled_in(false);
+    let (together_s, together_kg) = felled_in(true);
+    assert!((alone_kg - together_kg).abs() < 1e-6, "the same wood");
+    let ratio = together_s as f64 / alone_s as f64;
+    assert!(
+        (0.45..0.65).contains(&ratio),
+        "{together_s} s for {alone_s} s"
+    );
+}

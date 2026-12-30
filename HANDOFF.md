@@ -1,5 +1,57 @@
 # Handoff
 
+## The town cooks, and takes its holidays — 2026-12-30
+
+- A town household cooks before it eats, as the founders' house does
+  (`regional/housing.rs`, `cook_or_serve_in_town`). The power or gas is in the
+  home's steady draw; cut off and out of gas, they eat it as it is. Whoever
+  feeds a small child cooks for it first. D59.
+- Time spent cooking or at the table is not paid as work.
+- Staff take the paid leave they earn: a fortnight off, one at a time, or a
+  week for somebody with nobody to stand in (`regional/society.rs`,
+  `take_a_holiday`). Whoever leaves or dies is paid for what they never took;
+  before, it was lost. D62.
+- An open post goes to whoever wants it most, and somebody with a job may leave
+  it for that one (`keenest_for`). D91.
+- Two can share a job of felling or building (`LendAHand`, for outside agents
+  `lend_a_hand`), and a homeless household builds its hut together. D49.
+- Somebody evicted who pays off what they owed, and is being paid again, rents
+  their old home back. Until then a close friend may take them in
+  (`regional/own_roof.rs`, `take_people_in`). D92.
+- A pot with a millionth of a gram or less in it is empty (`EMPTY_POT_KG`).
+  Rounding could leave a speck too small for the ledger to hand out, so whole
+  households sat down to it for good and starved beside a full larder. The
+  simulated year found it; the week is too short to. D59.
+- Whoever would like to be the doctor, a nurse or the teacher, and has no job,
+  learns it beside the person who is, for as many hours as the degree takes
+  (`regional/apprentices.rs`; `fixtures/reference/humans/professions.json`),
+  and can then follow them. D91.
+- Not yet: sick leave, public holidays, and power that rises at dinner time.
+- A business of the founders' that everybody has left unpaid is settled by them
+  on payday, so it can hire again (`IslandLife::pay_staff`). The estate farm,
+  the only shop with food, shut for good in its third week without it. D82.
+- The week's digest is
+  `93af7bd9479752aaddc55b9863e058fa2521353f119a1eaa34737aa3065bc7f3`: some of
+  the town spend their time learning a profession. Nobody there cooked in it.
+
+## Hurt at home, and drawn to a calling — 2026-12-30
+
+- Anyone up and about at home can be hurt there, at the rate New Zealanders
+  claim for (`regional/accidents.rs`, `up_at_home`;
+  `fixtures/reference/humans/home_accidents.json`): about one injury in five
+  years each. D51.
+- What each of the founders' household wants to be turns them to gathering,
+  mining or building over the others, and never to working more
+  (`regional/choice.rs`, `work_pull`; `humans/autonomy.rs`, `calling_score`).
+  Cooking, foraging, fishing, splitting wood and building now teach them what
+  they like, one lesson a day each. D47.
+- What somebody builds now shelters them and their household; on the island it
+  never had. A townsperson with no home builds themselves a hut out of town in
+  timed steps, when they choose to (`regional/own_roof.rs`). D92.
+- Not yet: rates by age and by what they were doing, burns at the stove, and
+  callings for the townspeople, whose work is their job.
+- The week's digest is `cbfb6c072f72b27b78b7c9267dacfe897e36141f1f3812d1b36e9064ec30be06`.
+
 ## Dinner is cooked, and shouts are heard — 2026-12-30
 
 - Whoever sits down first at the house cooks for everybody at home, then they
@@ -1058,7 +1110,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`47dcbc1d27e672adb8e584327e5aac024165a80a7a76b96ad6da5a9e357ae0f4`) pins one simulated week. Any change to what the founders or their world do
+  (`93af7bd9479752aaddc55b9863e058fa2521353f119a1eaa34737aa3065bc7f3`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

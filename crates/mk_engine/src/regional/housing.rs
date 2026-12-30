@@ -19,7 +19,8 @@
 //!   owner's rule). Rent a month overdue is written up by whoever keeps Gem
 //!   Homes' books. Nobody is ever put out by the world: that takes a person
 //!   who chooses to do it (`TimedActionRequest::EvictTenant`), and a
-//!   write-up to do it from.
+//!   write-up to do it from. The home stays empty and the debt stays theirs:
+//!   once they have paid it off, and are being paid again, they rent it back.
 //!
 //! Drinking water is still fetched, so there is no water bill.
 
@@ -38,7 +39,7 @@ use super::energy::HydroSupply;
 use super::hydrology::{discharge_m3_s, Diversion};
 use super::industry::grid::Line;
 use super::labour::LabourError;
-use super::life::{answers_the_body, IslandLife, IslandLifeError};
+use super::life::{answers_the_body, IslandLife, IslandLifeError, EMPTY_POT_KG};
 use super::materials::{composition, Material};
 use super::town;
 use crate::humans::feelings;
@@ -62,6 +63,10 @@ pub struct HousingModels {
     pub home_kw: f64,
     /// How warm electric heating keeps a home's living room (°C).
     pub electric_home_c: f64,
+    /// Time it takes to prepare a person's food for a day (s), and the
+    /// effort (MET).
+    pub cooking_s_per_person_day: f64,
+    pub cooking_met: f64,
 }
 
 impl HousingModels {
@@ -82,6 +87,13 @@ impl HousingModels {
                 .and_then(|i| i.table())
                 .and_then(|t| t.get("electric_room_c", "value"))
                 .ok_or("industry/house_heating/electric_room_c is missing")?,
+            cooking_s_per_person_day: library
+                .item(ReferenceDomain::Industry, "food_preparation")
+                .and_then(|i| i.table())
+                .and_then(|t| t.get("everybody", "hours"))
+                .ok_or("industry/food_preparation is missing")?
+                * 3_600.0,
+            cooking_met: point("cooking_met")?,
         })
     }
 
@@ -148,9 +160,44 @@ pub struct TownHome {
     /// What is left in the bottle of gas its people bought to cook on.
     #[serde(default)]
     pub gas: HomeGas,
+    /// What is on the cooker, or cooked and not yet eaten.
+    #[serde(default, skip_serializing_if = "TownKitchen::is_bare")]
+    pub kitchen: TownKitchen,
     /// Who bought it from the founders, if anybody has: it pays no rent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+}
+
+impl TownHome {
+    /// Whether there is anything to cook with. What it uses is in the home's
+    /// steady draw of power, or of gas where they have a bottle.
+    fn can_cook(&self) -> bool {
+        !self.tenancy.evicted && (self.power_bill.connected || self.gas.kg > 0.0)
+    }
+}
+
+/// Food in a town home between the larder and the table (kg C, since a meal
+/// may be of potatoes or of meat).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TownKitchen {
+    pub cooked_kgc: f64,
+    pub on_the_cooker: Option<TownDish>,
+}
+
+/// Food being cooked in a town home.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TownDish {
+    pub food_kgc: f64,
+    /// Work it still needs (s).
+    pub left_s: f64,
+    /// When somebody last saw to it, so that two cooks are no quicker.
+    pub tended_at_s: u64,
+}
+
+impl TownKitchen {
+    fn is_bare(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// The town's plant and the line from it.
@@ -174,9 +221,19 @@ pub struct TownHousing {
     pub power: Option<TownPower>,
     /// Hours taught at the school since the last bills.
     pub taught_h: f64,
+    /// Households put out of their home that friends have taken in, by whose
+    /// home they are staying in.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub guests: BTreeMap<String, String>,
 }
 
 impl TownHousing {
+    /// Whose home `household` lives in: the friends' who took it in, or its
+    /// own.
+    pub(super) fn under_whose_roof<'a>(&'a self, household: &'a str) -> &'a str {
+        self.guests.get(household).map_or(household, String::as_str)
+    }
+
     pub fn home(&self, label: &str) -> Option<&TownHome> {
         self.homes.iter().find(|h| h.tenancy.house_label == label)
     }
@@ -286,6 +343,7 @@ impl IslandLife {
                 school_bill: BillingAccount::new(),
                 care_due: 0.0,
                 gas: HomeGas::default(),
+                kitchen: TownKitchen::default(),
                 owner: None,
             })
             .collect();
@@ -310,6 +368,7 @@ impl IslandLife {
             homes,
             power,
             taught_h: 0.0,
+            guests: BTreeMap::new(),
         });
         Ok(())
     }
@@ -429,7 +488,7 @@ impl IslandLife {
             .collect();
         self.town_households()
             .into_iter()
-            .filter(|(household, _)| let_to.contains(household.as_str()))
+            .filter(|(household, _)| let_to.contains(housing.under_whose_roof(household)))
             .flat_map(|(_, members)| members)
             .collect()
     }
@@ -445,14 +504,125 @@ impl IslandLife {
         let Some(housing) = self.housing.as_ref().filter(|h| h.power.is_some()) else {
             return BTreeSet::new();
         };
-        let mut households = self.town_households();
-        housing
+        let powered: BTreeSet<&str> = housing
             .homes
             .iter()
             .filter(|h| h.power_bill.connected && !h.tenancy.evicted)
-            .filter_map(|h| households.remove(&h.household))
-            .flatten()
+            .map(|h| h.household.as_str())
+            .collect();
+        self.town_households()
+            .into_iter()
+            .filter(|(household, _)| powered.contains(housing.under_whose_roof(household)))
+            .flat_map(|(_, members)| members)
             .collect()
+    }
+
+    /// What `id`, sitting down at home in the town, can eat now of what is in
+    /// the larder (kg C): what is cooked, or all of it as it is where they
+    /// have nothing to cook with or no home. While there is none, they spend
+    /// `dt_s` cooking for whoever of the household is in town, unless one of
+    /// the others is at the cooker (D59).
+    pub(super) fn cook_or_serve_in_town(
+        &mut self,
+        id: &str,
+        dt_s: f64,
+    ) -> Result<f64, IslandLifeError> {
+        let household = self.town_household(id);
+        let Some(index) = self.housing.as_ref().and_then(|housing| {
+            let household = household.as_deref()?;
+            let roof = housing.under_whose_roof(household);
+            let mut homes = housing.homes.iter();
+            homes
+                .any(|h| h.household == roof && h.can_cook())
+                .then(|| housing.homes.iter().position(|h| h.household == household))
+                .flatten()
+        }) else {
+            return Ok(f64::INFINITY);
+        };
+        let kitchen = |life: &Self| {
+            life.housing
+                .as_ref()
+                .map(|h| h.homes[index].kitchen.clone())
+        };
+        let Some(before) = kitchen(self) else {
+            return Ok(f64::INFINITY);
+        };
+        if before.cooked_kgc > EMPTY_POT_KG {
+            return Ok(before.cooked_kgc);
+        }
+        let now = self.sim_time_s;
+        let models = self.housing_models()?;
+        let mut dish = match before.on_the_cooker {
+            Some(dish) if dish.tended_at_s == now => return Ok(0.0),
+            Some(dish) => dish,
+            None => {
+                let (food_kgc, days) = self.a_meal_in_town(id, models.cooking_s_per_person_day)?;
+                TownDish {
+                    food_kgc,
+                    left_s: days * models.cooking_s_per_person_day,
+                    tended_at_s: now,
+                }
+            }
+        };
+        let (worked_s, spent_s) = self.cooks_for(id, dish.left_s, dt_s);
+        self.stands_cooking(id, models.cooking_met, spent_s, dt_s)?;
+        dish.left_s -= worked_s;
+        dish.tended_at_s = now;
+        let done = dish.left_s <= 0.0;
+        if done {
+            self.has_cooked(id);
+        }
+        if let Some(housing) = self.housing.as_mut() {
+            housing.homes[index].kitchen = if done {
+                TownKitchen {
+                    cooked_kgc: dish.food_kgc,
+                    on_the_cooker: None,
+                }
+            } else {
+                TownKitchen {
+                    cooked_kgc: 0.0,
+                    on_the_cooker: Some(dish),
+                }
+            };
+        }
+        Ok(0.0)
+    }
+
+    /// `eaten_kgc` of what was cooked at `id`'s home has gone.
+    pub(super) fn off_the_table(&mut self, id: &str, eaten_kgc: f64) {
+        let household = self.town_household(id);
+        let homes = self.housing.iter_mut().flat_map(|h| &mut h.homes);
+        for home in homes.filter(|h| Some(&h.household) == household.as_ref()) {
+            home.kitchen.cooked_kgc = (home.kitchen.cooked_kgc - eaten_kgc).max(0.0);
+        }
+    }
+
+    /// A meal for everyone of `id`'s household who is in the town and owed
+    /// one: how much food it is (kg C), with what they will burn while it
+    /// cooks and they eat it, and how many people's food for a day that is.
+    fn a_meal_in_town(&self, id: &str, cooking_s: f64) -> Result<(f64, f64), IslandLifeError> {
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
+        let household = self.town_household(id);
+        let mut members = household
+            .and_then(|h| self.town_households().remove(&h))
+            .unwrap_or_default();
+        members.retain(|m| Some(self.standing_cell(m, rows, cols)) == self.town_cell);
+        let (mut owed_kgc, mut days, mut day_kgc) = (0.0, 0.0, 0.0);
+        for member in &members {
+            let owed = self.respired_since_meal.get(member).copied().unwrap_or(0.0);
+            let a_day = self.quiet_day_kgc(member)?;
+            owed_kgc += owed;
+            day_kgc += a_day;
+            days += owed / a_day.max(f64::MIN_POSITIVE);
+        }
+        let people = members.len().max(1) as f64;
+        let eating_s = crate::humans::needs::EATING_MINUTES_PER_DAY * 60.0;
+        // As in the founders' house: they go on burning until they have eaten.
+        let more = (days * cooking_s + days / people * eating_s) / 86_400.0;
+        Ok((owed_kgc + day_kgc * more, days + people * more))
     }
 
     /// An hour of the town's power: the plant serves the homes that are
@@ -564,7 +734,7 @@ impl IslandLife {
             let tuition = services.tuition_cents(pupils, month_s, taught);
             let earned = self.paid_since(members, at_s.saturating_sub(month_s));
             let rent = models.rent_cents_per_month(month_s, earned);
-            bills.push((household.clone(), payers, food, tuition, rent));
+            bills.push((household.clone(), payers, food, tuition, rent, earned));
         }
         let (Some(housing), Some(money), Some(tariffs)) = (
             self.housing.as_mut(),
@@ -575,18 +745,36 @@ impl IslandLife {
         };
         housing.taught_h = 0.0;
         let mut power_changed: Vec<(String, bool)> = Vec::new();
-        for (household, payers, food, tuition, rent) in bills {
-            let Some(home) = housing
-                .homes
-                .iter_mut()
-                .find(|h| h.household == household && !h.tenancy.evicted)
-            else {
+        let mut back_home: Vec<String> = Vec::new();
+        for (household, payers, food, tuition, rent, earned) in bills {
+            let Some(home) = housing.homes.iter_mut().find(|h| h.household == household) else {
                 continue;
             };
             // Someone grown has to hold the tenancy.
             let Some(first) = payers.first() else {
                 continue;
             };
+            let held: Cents = payers
+                .iter()
+                .map(|id| money.ledger.balance(&Holder::Person(id.clone())).max(0))
+                .sum();
+            let mut budget = (held - food).max(0);
+            if home.tenancy.evicted {
+                for payer in &payers {
+                    let debt = &mut home.tenancy.rent_billing;
+                    budget -= money
+                        .pay_bill(at_s, payer, debt, town::HOMES, budget)
+                        .map_err(IslandLifeError::Economy)?;
+                }
+                if home.tenancy.rent_billing.owed == 0 && earned > 0 {
+                    home.tenancy.evicted = false;
+                    home.tenancy.evicted_by = None;
+                    home.tenancy.arrears_notice = None;
+                    home.tenancy.tenant = first.clone();
+                    back_home.push(household);
+                }
+                continue;
+            }
             if !payers.contains(&home.tenancy.tenant) {
                 home.tenancy.tenant = first.clone();
             }
@@ -603,11 +791,6 @@ impl IslandLife {
             if home.school_bill.connected {
                 home.school_bill.bill(at_s, tuition);
             }
-            let held: Cents = payers
-                .iter()
-                .map(|id| money.ledger.balance(&Holder::Person(id.clone())).max(0))
-                .sum();
-            let mut budget = (held - food).max(0);
             for payer in &payers {
                 for (account, supplier) in [
                     (&mut home.tenancy.rent_billing, town::HOMES),
@@ -627,6 +810,11 @@ impl IslandLife {
             home.school_bill.review(at_s, month_s);
             if home.tenancy.rent_billing.owed == 0 {
                 home.tenancy.arrears_notice = None;
+            }
+        }
+        for household in back_home {
+            for id in households.get(&household).into_iter().flatten() {
+                self.moves(id, feelings::HOME_AGAIN);
             }
         }
         for (household, on) in power_changed {
