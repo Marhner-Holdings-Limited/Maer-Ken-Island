@@ -174,6 +174,14 @@ impl TownHome {
     fn can_cook(&self) -> bool {
         !self.tenancy.evicted && (self.power_bill.connected || self.gas.kg > 0.0)
     }
+
+    /// Let it to `tenant`, who starts with nothing owed.
+    pub(super) fn let_afresh(&mut self, tenant: &str) {
+        self.tenancy = Tenancy::new(self.tenancy.house_label.clone(), tenant, 0);
+        self.power_bill = BillingAccount::new();
+        self.school_bill = BillingAccount::new();
+        self.care_due = 0.0;
+    }
 }
 
 /// Food in a town home between the larder and the table (kg C, since a meal
@@ -225,6 +233,10 @@ pub struct TownHousing {
     /// home they are staying in.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub guests: BTreeMap<String, String>,
+    /// Those who live somewhere else than the household they came or were
+    /// born into, by the household whose home it was (D93).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub moved: BTreeMap<String, String>,
 }
 
 impl TownHousing {
@@ -307,7 +319,7 @@ fn missing(what: String) -> IslandLifeError {
 }
 
 impl IslandLife {
-    fn housing_models(&self) -> Result<HousingModels, IslandLifeError> {
+    pub(super) fn housing_models(&self) -> Result<HousingModels, IslandLifeError> {
         HousingModels::from_reference(self.labour.library()).map_err(missing)
     }
 
@@ -369,6 +381,7 @@ impl IslandLife {
             power,
             taught_h: 0.0,
             guests: BTreeMap::new(),
+            moved: BTreeMap::new(),
         });
         Ok(())
     }
@@ -835,7 +848,7 @@ impl IslandLife {
     }
 
     /// What reached `people` in wages after `since`.
-    fn paid_since(&self, people: &[String], since: u64) -> Cents {
+    pub(super) fn paid_since(&self, people: &[String], since: u64) -> Cents {
         self.money
             .iter()
             .flat_map(|m| &m.enterprises)

@@ -200,7 +200,7 @@ impl IslandLife {
     /// Whether `helper` would put themselves out for `person`: a grown-up of
     /// their own mind who is at least this close to them and does not hold
     /// much against them.
-    fn would_help(&self, helper: &str, person: &str, at_least: Closeness) -> bool {
+    pub(super) fn would_help(&self, helper: &str, person: &str, at_least: Closeness) -> bool {
         matches!(self.cognition_provider(helper), CognitionProvider::Native)
             && self.humans.registry.get_human(helper).is_some_and(|h| {
                 h.development.age_years >= MINIMUM_ADULT_CONSENT_AGE_YEARS

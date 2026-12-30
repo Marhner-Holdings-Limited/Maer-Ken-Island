@@ -353,12 +353,15 @@ impl IslandLife {
         self.society.holding(town::ESTATE_FARM, Material::PlantFood)
     }
 
-    /// The town household `id` belongs to: their own from the founding, or
-    /// their mother's. The founders' house has none.
+    /// The town household `id` belongs to: the one they moved to, their own
+    /// from the founding, or their mother's. The founders' house has none.
     pub(super) fn town_household(&self, id: &str) -> Option<String> {
         let mut id = id.to_string();
         let mut seen = BTreeSet::new();
         while seen.insert(id.clone()) {
+            if let Some(home) = self.housing.as_ref().and_then(|h| h.moved.get(&id)) {
+                return Some(home.clone());
+            }
             if let Some(household) = town::household_of(&id) {
                 return Some(household.to_string());
             }

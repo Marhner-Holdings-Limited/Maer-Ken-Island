@@ -13,6 +13,10 @@
   (`regional/sight.rs`, `is_dark_at`). D86.
 - Whoever is awake out in a wildfire gets out of it, and nobody walks into one
   for food (`regional/wildfire.rs`, `flee_the_fires`). D90.
+- Partners in the town set up home together, a grown child on a wage leaves an
+  over-full home, and an empty home is let again (`regional/moving_house.rs`,
+  `TownHousing::moved`). `town_household` is where somebody lives now, no longer
+  only the household they came with. D93.
 - The week's digest is
   `7f7cc9347979bc3fc0fa4466e32d1578e701a1d7b1a6438f1a85bf9dc957dc9c`: the
   town's children eat what they grow by, and people see at dusk.

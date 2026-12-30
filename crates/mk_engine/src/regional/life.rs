@@ -5393,6 +5393,7 @@ impl IslandLife {
             self.fill_vacancies().map_err(IslandLifeError::Society)?;
             self.cash_in_the_leave_of_the_dead();
             self.take_people_in();
+            self.move_house()?;
             self.take_up_learning();
         }
         self.bill_homes()?;

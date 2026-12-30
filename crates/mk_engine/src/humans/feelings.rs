@@ -144,6 +144,12 @@ pub const TAKEN_IN: Stirs = &[
     (Feeling::Gratitude, 0.5),
     (Feeling::Shame, 0.1),
 ];
+/// They have a home of their own, or one with their partner.
+pub const SET_UP_HOME: Stirs = &[
+    (Feeling::Joy, 0.4),
+    (Feeling::Hope, 0.4),
+    (Feeling::Pride, 0.2),
+];
 /// They gave someone something.
 pub const GAVE_SOMETHING: Stirs = &[
     (Feeling::Joy, 0.05),
