@@ -1,5 +1,23 @@
 # Handoff
 
+## Hurt at home, and drawn to a calling — 2026-12-30
+
+- Anyone up and about at home can be hurt there, at the rate New Zealanders
+  claim for (`regional/accidents.rs`, `up_at_home`;
+  `fixtures/reference/humans/home_accidents.json`): about one injury in five
+  years each. D51.
+- What each of the founders' household wants to be turns them to gathering,
+  mining or building over the others, and never to working more
+  (`regional/choice.rs`, `work_pull`; `humans/autonomy.rs`, `calling_score`).
+  Cooking, foraging, fishing, splitting wood and building now teach them what
+  they like, one lesson a day each. D47.
+- What somebody builds now shelters them and their household; on the island it
+  never had. A townsperson with no home builds themselves a hut out of town in
+  timed steps, when they choose to (`regional/own_roof.rs`). D92.
+- Not yet: rates by age and by what they were doing, burns at the stove, and
+  callings for the townspeople, whose work is their job.
+- The week's digest is `cbfb6c072f72b27b78b7c9267dacfe897e36141f1f3812d1b36e9064ec30be06`.
+
 ## Dinner is cooked, and shouts are heard — 2026-12-30
 
 - Whoever sits down first at the house cooks for everybody at home, then they
@@ -1058,7 +1076,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`47dcbc1d27e672adb8e584327e5aac024165a80a7a76b96ad6da5a9e357ae0f4`) pins one simulated week. Any change to what the founders or their world do
+  (`cbfb6c072f72b27b78b7c9267dacfe897e36141f1f3812d1b36e9064ec30be06`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move
