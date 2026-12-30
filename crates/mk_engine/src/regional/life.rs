@@ -6895,6 +6895,7 @@ impl IslandLife {
             self.close_physique_days();
             self.industry_step(human_s as f64)?;
             self.town_work(human_s as f64)?;
+            self.up_at_home(human_s as f64);
             self.accidents_step()?;
             self.garden_step(human_s)?;
             self.economy_step()?;
