@@ -27,6 +27,7 @@ pub mod feelings;
 pub mod formal_predictive_processing;
 pub mod genetics;
 pub mod growth;
+pub mod heat;
 pub mod immune;
 pub mod language;
 pub mod learning;
@@ -45,6 +46,7 @@ pub mod registry;
 pub mod reproduction;
 pub mod sensory;
 pub mod skin;
+pub mod sleep;
 pub mod social_cognition;
 pub mod social_systems;
 pub mod spawn;
@@ -1772,6 +1774,8 @@ fn apply_harm(target: &mut HumanBeing, severity: f64) -> Option<(String, u32)> {
     target.skin.integrity = (target.skin.integrity - severity * 0.3).clamp(0.0, 1.0);
     target.body.tension = (target.body.tension + severity * 0.5).clamp(0.0, 1.0);
 
+    // Nobody sleeps through being hit.
+    target.circadian.wake();
     target.moved_by(feelings::ATTACKED, a_blow_matters(severity));
     // Being attacked is a real betrayal-class life event — see
     // `SocialSystemsSnapshot::apply_social_shock` docs and

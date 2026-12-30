@@ -85,9 +85,12 @@ const FORAGING_ACTIVITY: &str = "foraging_with_pack";
 
 /// Water an adult turns over per kcal they spend: 1 mL/kcal under average
 /// conditions (National Research Council 1989, *Recommended Dietary
-/// Allowances*, 10th ed., ch. 11). What a founder burns in an hour is what
-/// they lose in water, and what the next drink has to put back.
+/// Allowances*, 10th ed., ch. 11). It is taken of what they burn at rest;
+/// what they sweat is counted by itself ([`crate::humans::heat`]). Together
+/// they are what the next drink has to put back.
 pub const WATER_KG_PER_KCAL: f64 = 0.001;
+/// Sitting still, by the definition of the MET.
+const RESTING_MET: f64 = 1.0;
 /// Children younger than this stay with their mother: they do not choose
 /// where to go (they are carried, then toddle behind her).
 const DEPENDENT_AGE_YEARS: f64 = crate::humans::lifecycle::FED_BY_HAND_YEARS;
@@ -1903,12 +1906,24 @@ impl IslandLife {
                     + life
                         .labour
                         .energy_kcal(body, awake_met, awake_s)
-                        .unwrap_or(0.0)
-                    + life.labour_kcal.remove(id).unwrap_or(0.0);
+                        .unwrap_or(0.0);
+                // Water for what a body burns at rest. What moving about and
+                // heat take besides is counted as it is sweated and breathed
+                // out (`sweat_and_shiver`).
+                let resting_kcal = life
+                    .labour
+                    .energy_kcal(body, asleep_met, asleep_s)
+                    .unwrap_or(0.0)
+                    + life
+                        .labour
+                        .energy_kcal(body, RESTING_MET, awake_s)
+                        .unwrap_or(0.0);
+                *life.lost_since_drink.entry(id.clone()).or_insert(0.0) +=
+                    resting_kcal * WATER_KG_PER_KCAL;
+                let kcal = kcal + life.labour_kcal.remove(id).unwrap_or(0.0);
                 if let Ok(kgc) = life.materials.respire(id, kcal, ledger) {
                     *life.respired_since_meal.entry(id.clone()).or_insert(0.0) += kgc;
                 }
-                *life.lost_since_drink.entry(id.clone()).or_insert(0.0) += kcal * WATER_KG_PER_KCAL;
             }
         })?;
         self.audit_water()
@@ -3127,6 +3142,7 @@ impl IslandLife {
                 .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
         }
         self.feed_body(id, eaten * carbon_per_kg, owed_kgc);
+        self.water_from_food(id, food, eaten);
         let mut left_kgc = (owed_kgc - eaten * carbon_per_kg).max(0.0);
         if left_kgc <= FOOD_NEED_ROUNDING_EPSILON_KGC {
             left_kgc = 0.0;
@@ -3520,6 +3536,19 @@ impl IslandLife {
         if let Some(h) = self.humans.registry.get_human_mut(id) {
             h.needs.take_drink(drunk_kg / owed_kg);
         }
+    }
+
+    /// The water in `kg` of `food` that `id` has eaten puts back what they
+    /// lost, as a drink does. The ledger does not follow the water inside
+    /// food, on its way in or out, so this books nothing.
+    pub(super) fn water_from_food(&mut self, id: &str, food: Material, kg: f64) {
+        let Some(owed_kg) = self.lost_since_drink.get(id).copied() else {
+            return;
+        };
+        let had_kg = (kg * composition(food).water_per_kg).min(owed_kg);
+        self.water_body(id, had_kg, owed_kg);
+        self.lost_since_drink
+            .insert(id.to_string(), (owed_kg - had_kg).max(0.0));
     }
 
     /// Where everyone in the middle of a timed task, or on a trip for food,
@@ -4153,6 +4182,7 @@ impl IslandLife {
         };
         let owed = self.respired_since_meal.get(id).copied().unwrap_or(0.0);
         self.feed_body(id, eaten_kgc, owed);
+        self.water_from_food(id, Material::PlantFood, eaten_kgc / carbon_per_kg);
         let left = owed - eaten_kgc;
         self.respired_since_meal.insert(
             id.to_string(),
@@ -4622,11 +4652,21 @@ impl IslandLife {
     }
 
     /// Book the food that shivering burns, on top of what sitting or sleeping
-    /// through the cold costs.
-    fn shiver(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
+    /// through the cold costs, and the water that work and heat take.
+    fn sweat_and_shiver(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
         for human in self.humans.registry.iter() {
+            if !matches!(human.profile.status, mk_core::human::HumanStatus::Alive) {
+                continue;
+            }
+            let sweated = human.body.heat.map_or(0.0, |h| h.lost_kg);
+            if sweated > 0.0 {
+                *self
+                    .lost_since_drink
+                    .entry(human.agent_id().to_string())
+                    .or_insert(0.0) += sweated;
+            }
             let met = human.body.warmth.map_or(0.0, |w| w.shivering_met);
-            if met <= 0.0 || !matches!(human.profile.status, mk_core::human::HumanStatus::Alive) {
+            if met <= 0.0 {
                 continue;
             }
             let kcal = self
@@ -4651,6 +4691,20 @@ impl IslandLife {
             - crate::perception::KELVIN_TO_CELSIUS_OFFSET
     }
 
+    /// Relative humidity outside the founders' house (0-1).
+    fn humidity_at_home(&self) -> f64 {
+        let (r, c) = self.placed.location;
+        let (cr, cc) = super::levels::coarse_of_medium(&self.domain, r, c);
+        super::weather::relative_humidity_at(
+            &self.canon,
+            &self.physical.weather,
+            self.physical.vapour_remaining.as_ref(),
+            self.outdoors_at_home_c() + crate::perception::KELVIN_TO_CELSIUS_OFFSET,
+            cr,
+            cc,
+        )
+    }
+
     /// Floor of the room with the burner in it (m²).
     fn fire_room_m2(&self) -> f64 {
         self.placed
@@ -4669,12 +4723,13 @@ impl IslandLife {
         let air = Air {
             temperature_c: self.outdoors_at_home_c(),
             wind_m_s: 0.0,
+            humidity: self.humidity_at_home(),
             roofed: true,
             at_the_fire: true,
         };
         let sitting = crate::humans::lifecycle::SITTING_MET;
         let core_c = crate::humans::body::CORE_SET_POINT_C;
-        if Warmth::feel(air, sitting, core_c, false).cold <= 0.0 {
+        if Warmth::feel(air, sitting, 0.0, core_c, false).cold <= 0.0 {
             return false;
         }
         let (rows, cols) = (
@@ -6357,6 +6412,7 @@ impl IslandLife {
                 let powered = self.town_homes_with_power();
                 let electric_c = self.electric_home_c()?;
                 let ctx = RegionalHumanContext {
+                    canon: &self.canon,
                     heating: super::humans::Heating {
                         lounge_c: self
                             .wood_burner
@@ -6473,7 +6529,7 @@ impl IslandLife {
             }
             self.sleep_seconds = spent;
             self.human_store = store;
-            self.shiver(human_s as f64)?;
+            self.sweat_and_shiver(human_s as f64)?;
             for id in forget {
                 // The dead respire nothing and are owed no meal. Dropping
                 // these moves no carbon: the ledger sent their body's carbon
@@ -8652,6 +8708,38 @@ mod tests {
         assert!(felt_cold && !lit && shivered, "no wood");
     }
 
+    /// D52: the same hour at 36 °C costs people more water than at 16 °C, out
+    /// of both their bodies and what their next drink has to put back.
+    #[test]
+    fn hot_weather_makes_people_sweat() {
+        let mut scenario =
+            IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
+        scenario.estate_patch.tree_cap = 200;
+        let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
+        let hour_at = |wanted_c: f64| {
+            let mut life = IslandLife::bootstrap(scenario.clone(), canon.clone()).unwrap();
+            let change = wanted_c - life.outdoors_at_home_c();
+            for offset in life.physical.diurnal_offset_k.data_mut() {
+                *offset += change;
+            }
+            let mut sweated = 0.0;
+            for _ in 0..50 {
+                life.advance(60).unwrap();
+                let body = &life.humans.registry.get_human("Gem-D").unwrap().body;
+                sweated += body.heat.unwrap().lost_kg;
+            }
+            let person = life.humans.registry.get_human("Gem-D").unwrap();
+            let owed = life.lost_since_drink.get("Gem-D").copied().unwrap_or(0.0);
+            let restored = IslandLife::restore(life.canon.clone(), life.snapshot()).unwrap();
+            assert_eq!(restored.state_digest(), life.state_digest());
+            (sweated, owed, person.needs.hydration)
+        };
+        let (mild, hot) = (hour_at(16.0), hour_at(36.0));
+        assert!(hot.0 > mild.0 + 0.1, "sweated {} and {} kg", mild.0, hot.0);
+        assert!(hot.1 >= hot.0 - 1e-9, "{hot:?}");
+        assert!(hot.2 < mild.2, "hydration {} and {}", mild.2, hot.2);
+    }
+
     /// D52: on a freezing night the homes with power are warm, and one cut off
     /// is as cold as outdoors.
     #[test]
@@ -8899,6 +8987,46 @@ mod tests {
             (life.lost_since_drink["Gem-D"] - 0.9).abs() < 1e-9,
             "the meal is over"
         );
+    }
+
+    /// The water in a meal counts against what they lost, and never for more
+    /// than that. Somebody the heat has worn out puts their job down.
+    #[test]
+    fn food_holds_water_and_the_overheated_stop_work() {
+        let mut scenario =
+            IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
+        scenario.estate_patch.tree_cap = 200;
+        let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
+        let mut life = IslandLife::bootstrap(scenario, canon).expect("the island bootstraps");
+        life.lost_since_drink.insert("Gem-D".into(), 1.0);
+        life.water_from_food("Gem-D", Material::PlantFood, 0.8);
+        assert!((life.lost_since_drink["Gem-D"] - 0.4).abs() < 1e-9);
+        life.water_from_food("Gem-D", Material::PlantFood, 5.0);
+        assert_eq!(life.lost_since_drink["Gem-D"], 0.0);
+
+        life.actions.active.insert(
+            "Gem-D".into(),
+            super::super::actions::ActiveTimedAction {
+                inhabitant_id: "Gem-D".into(),
+                provider: super::super::actions::ActionProviderTag::Native,
+                started_tick: 0,
+                kind: super::super::actions::ActiveTimedActionKind::DocumentArrears,
+                duration_s: 3_600.0,
+                worked_s: 0.0,
+                met: 1.5,
+                carried_kg: 0.0,
+            },
+        );
+        let mut person = life.humans.registry.get_human("Gem-D").unwrap().clone();
+        person.needs.thirst = 0.0;
+        person.needs.hunger = 0.0;
+        let does = |person: &crate::humans::HumanBeing| {
+            life.actions.decision_override(person).unwrap().kind
+        };
+        person.needs.hot = 0.9;
+        assert_ne!(does(&person), crate::humans::ActionKind::Rest);
+        person.needs.hot = 1.0;
+        assert_eq!(does(&person), crate::humans::ActionKind::Rest);
     }
 
     /// What a person burnt and has not eaten back reaches their body: a week

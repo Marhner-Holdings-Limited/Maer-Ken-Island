@@ -1,5 +1,41 @@
 # Handoff
 
+## Sleep has stages, and a crying child wakes people by the odds — 2026-12-30
+
+- `humans/sleep.rs`: light, settled, deep and dreaming sleep in cycles of about
+  an hour and a half, from measured shares, cycle lengths and moves between
+  stages; figures in `fixtures/reference/humans/sleep.json`. D53. Not fitted:
+  how often people come back to settled sleep in a night agrees within 15% with
+  a study that counted it.
+- A hungry small child used to wake its carer at once, every time. Now it cries,
+  and each minute may wake any grown-up in the home. Those nearer, in lighter
+  sleep, or who have had a quiet night wake sooner. Woken for nothing, they
+  drop off again into light sleep.
+- Being hit wakes a sleeper.
+- No other noise wakes anybody yet.
+- The week's digest is now
+  `0c3e005348430b24b602dea26d0515413c9dda8029a653de9094f247bc16439c`.
+  Every other check of the week passed first.
+
+## People sweat, get thirsty at work and rest when too hot — 2026-12-30
+
+- `humans/heat.rs`: ISO 7933's predicted heat strain. Work and hot weather warm
+  people and make them sweat; they feel hot as they near 38 °C and put any job
+  down there. Held to the standard's own examples and to the code they come
+  from; figures in `fixtures/reference/humans/heat.json`. D52.
+- The sweat has to be drunk back. The rest of what people lose is now 1 mL for
+  each kcal they would burn at rest, and the water in what they eat counts
+  (D80). Both founders now drink nearer to what the Institute of Medicine says:
+  2.52 and 2.24 L a day (2.14 and 1.58 before), against 2.96 and 2.16.
+- The standard covers one shift. Over days, sweat left over from each bout of
+  work took the core down to 34 °C, so the core is held at what the work alone
+  brings it to. Walkers meet the air at their own pace, as the standard says.
+- People dress for the heat still in them: no jersey straight after work.
+- Nobody seeks shade, and the sun warms nobody.
+- The week's digest is now
+  `6b4c197ffd8b2884f59aa12b211e61cbc2febed6191a52f41d5b766785fbaa31`.
+  Every other check of the week passed first.
+
 ## People dress for the weather, feel the cold and light the fire — 2026-12-30
 
 - `humans/warmth.rs`: people put on what the air, the wind and their work call
@@ -931,7 +967,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`6aa72e5f0e5f21d17ed839506de9bae6b1d532d8f650b607cf9432bc542d2ce2`) pins one simulated week. Any change to what the founders or their world do
+  (`0c3e005348430b24b602dea26d0515413c9dda8029a653de9094f247bc16439c`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

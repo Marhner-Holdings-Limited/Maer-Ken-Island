@@ -11,6 +11,7 @@
 use crate::population::HumanSummary;
 use mk_core::human::{BiologicalSex, Generation, HumanStatus, Locality};
 use mk_engine::humans::needs::SurvivalStatus;
+use mk_engine::humans::sleep::Stage;
 use mk_engine::humans::thought::generate_thought;
 use mk_engine::humans::HumanBeing;
 use serde::Serialize;
@@ -414,6 +415,11 @@ pub fn sections(human: &HumanBeing, summary: &HumanSummary, folder: Option<&str>
                 "How cold they feel; at the top they start to shiver.",
             ),
             scale(
+                "Heat",
+                human.needs.hot,
+                "How hot they feel; at the top they have to stop work.",
+            ),
+            scale(
                 "Physical tension",
                 body.tension,
                 "Muscular and autonomic load.",
@@ -460,12 +466,18 @@ pub fn sections(human: &HumanBeing, summary: &HumanSummary, folder: Option<&str>
             ),
             noted(
                 "Sleep state",
-                if human.circadian.asleep {
-                    "Asleep"
-                } else {
-                    "Awake"
+                match (human.circadian.asleep, &human.circadian.slumber) {
+                    (false, _) => "Awake",
+                    (true, None) => "Asleep",
+                    (true, Some(slumber)) => match slumber.stage {
+                        Stage::Light => "Asleep, lightly",
+                        Stage::Settled => "Asleep",
+                        Stage::Deep => "Fast asleep",
+                        Stage::Dreaming => "Asleep, dreaming",
+                    },
                 },
-                "Their circadian clock decides this, and what their body burns follows it.",
+                "Their circadian clock decides when they sleep, and what their body burns \
+                 follows it. The deeper the sleep, the louder the noise it takes to wake them.",
             ),
         ],
     ));

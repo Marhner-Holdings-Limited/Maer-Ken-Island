@@ -134,6 +134,9 @@ pub struct CircadianClock {
     /// Plasma melatonin, 0 (daytime) .. 1 (night peak in darkness).
     pub melatonin: f64,
     pub asleep: bool,
+    /// What their sleep is made of, where it is followed ([`super::sleep`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slumber: Option<super::sleep::Slumber>,
 }
 
 impl Default for CircadianClock {
@@ -143,6 +146,30 @@ impl Default for CircadianClock {
 }
 
 impl CircadianClock {
+    /// They are woken. The clock may well send them back to sleep.
+    pub fn wake(&mut self) {
+        self.asleep = false;
+        self.slumber = None;
+    }
+
+    /// Sleep on through the stages for `dt_hours`, or drop off into them.
+    pub fn sleep_on(
+        &mut self,
+        dt_hours: f64,
+        age_years: f64,
+        pressure: f64,
+        draw: &mut impl FnMut() -> f64,
+    ) {
+        if !self.asleep {
+            self.slumber = None;
+            return;
+        }
+        match &mut self.slumber {
+            Some(slumber) => slumber.step(dt_hours * 60.0, age_years, pressure, draw),
+            None => self.slumber = Some(super::sleep::Slumber::drops_off(draw)),
+        }
+    }
+
     /// A clock with intrinsic period parameter `tau_x_hours`, started on its
     /// limit cycle at the start of the biological day.
     pub fn with_tau(tau_x_hours: f64) -> Self {
@@ -153,6 +180,7 @@ impl CircadianClock {
             tau_x_hours,
             melatonin: 0.0,
             asleep: false,
+            slumber: None,
         }
     }
 

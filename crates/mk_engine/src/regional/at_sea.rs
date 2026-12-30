@@ -986,7 +986,7 @@ impl IslandLife {
         s.in_water_s += dt_s;
         (s.x_m, s.y_m) = self.boat_at_m(hull);
         if let Some(h) = self.humans.registry.get_human_mut(id) {
-            h.circadian.asleep = false;
+            h.circadian.wake();
             h.labour_met = None;
             h.body.body_temperature_c =
                 h.body.body_temperature_c.min(CORE_SET_POINT_C - s.cooled_c);
@@ -1146,7 +1146,7 @@ impl IslandLife {
         let fails_at_c = self.water.fails_at_c;
         let struggles_s = self.water.struggles_s;
         if let Some(h) = self.humans.registry.get_human_mut(id) {
-            h.circadian.asleep = false;
+            h.circadian.wake();
             if !carried_child {
                 h.labour_met = Some(met);
             }

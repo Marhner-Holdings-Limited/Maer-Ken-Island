@@ -1,0 +1,204 @@
+{
+ "id": "heat",
+ "domain": "humans",
+ "title": "Keeping cool: sweating and core temperature at work in the heat",
+ "retrieved": "2026-12-30",
+ "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+ "sources": [
+  {
+   "key": "iso7933",
+   "citation": "ISO 7933:2023, Ergonomics of the thermal environment: analytical determination and interpretation of heat stress using calculation of the predicted heat strain, worked examples, as implemented and tested in pythermalcomfort 4.9.1 (Tartarini and Schiavon; models/phs.py, tests/test_phs.py; MIT), retrieved 2026-12-29",
+   "licence": "Facts cited with attribution"
+  }
+ ],
+ "items": [
+  {
+   "key": "eight_hours_in_the_heat",
+   "description": "Water lost and core temperature after eight hours of work, 1.80 m and 75 kg",
+   "unit": "mixed",
+   "source": "iso7933",
+   "confidence": "high",
+   "value": {
+    "table": {
+     "row_label": "case",
+     "columns": [
+      "air_c",
+      "humidity",
+      "wind_m_s",
+      "work_w",
+      "clo",
+      "water_lost_kg",
+      "core_c"
+     ],
+     "rows": [
+      {
+       "label": "40C_300W",
+       "values": [
+        40,
+        0.35,
+        0.3,
+        300,
+        0.5,
+        6.538,
+        37.6
+       ]
+      },
+      {
+       "label": "30C_450W",
+       "values": [
+        30,
+        0.45,
+        1.0,
+        450,
+        0.5,
+        4.593,
+        38.0
+       ]
+      }
+     ]
+    }
+   },
+   "note": "The standard's examples with nothing about hotter than the air. The second is given for somebody not acclimatized; neither limit that differs is reached. All the vapour of the breath is counted in the water. The standard says 38 °C rectal is where work stops."
+  },
+  {
+   "key": "eight_hours_by_the_reference_code",
+   "description": "Water lost and core temperature after eight hours of work, 1.80 m and 75 kg, acclimatized",
+   "unit": "mixed",
+   "source": "iso7933",
+   "confidence": "high",
+   "value": {
+    "table": {
+     "row_label": "case",
+     "columns": [
+      "air_c",
+      "humidity",
+      "wind_m_s",
+      "walk_m_s",
+      "work_w",
+      "clo",
+      "water_lost_kg",
+      "core_c"
+     ],
+     "rows": [
+      {
+       "label": "40C_300W_standing",
+       "values": [
+        40.0,
+        0.35,
+        0.3,
+        0.0,
+        300.0,
+        0.5,
+        6.399,
+        37.482
+       ]
+      },
+      {
+       "label": "35C_300W_standing",
+       "values": [
+        35.0,
+        0.6,
+        0.1,
+        0.0,
+        300.0,
+        0.5,
+        7.737,
+        39.077
+       ]
+      },
+      {
+       "label": "20C_250W_standing",
+       "values": [
+        20.0,
+        0.7,
+        0.5,
+        0.0,
+        250.0,
+        0.8,
+        1.23,
+        37.268
+       ]
+      },
+      {
+       "label": "28C_600W_standing",
+       "values": [
+        28.0,
+        0.8,
+        2.0,
+        0.0,
+        600.0,
+        0.36,
+        5.517,
+        38.251
+       ]
+      },
+      {
+       "label": "33C_120W_standing",
+       "values": [
+        33.0,
+        0.7,
+        0.2,
+        0.0,
+        120.0,
+        0.36,
+        1.375,
+        36.944
+       ]
+      },
+      {
+       "label": "16.5C_390W_walking",
+       "values": [
+        16.5,
+        0.85,
+        0.3,
+        1.3333,
+        390.0,
+        0.36,
+        0.515,
+        37.367
+       ]
+      },
+      {
+       "label": "30C_390W_walking",
+       "values": [
+        30.0,
+        0.6,
+        0.3,
+        1.3333,
+        390.0,
+        0.36,
+        3.425,
+        37.68
+       ]
+      },
+      {
+       "label": "25C_390W_walking",
+       "values": [
+        25.0,
+        0.7,
+        2.0,
+        1.3333,
+        390.0,
+        0.36,
+        2.085,
+        37.583
+       ]
+      }
+     ]
+    }
+   },
+   "note": "Computed with pythermalcomfort 4.9.1's implementation of the 2023 standard. A walking speed of 0 is somebody standing; a walker with no set direction meets the air at no less than their own speed."
+  },
+  {
+   "key": "work_stops_at",
+   "description": "Rectal temperature at which people should stop work",
+   "unit": "°C",
+   "source": "iso7933",
+   "confidence": "high",
+   "value": {
+    "point": 38.0
+   },
+   "note": "The standard's limit for heat storage."
+  }
+ ]
+}

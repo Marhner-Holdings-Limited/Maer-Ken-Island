@@ -323,6 +323,12 @@ fn spoken_need(name: &str, value: f64) -> &'static [&'static str] {
             "I need water, not in a minute",
             "I can't get past how dry I am",
         ],
+        ("hot", false) => &["I'm hot", "it's warm work", "I could do with some shade"],
+        ("hot", true) => &[
+            "I'm boiling",
+            "I have to stop, I'm too hot",
+            "I'm wringing with sweat",
+        ],
         ("cold", false) => &[
             "I'm cold",
             "there's a chill in it",
@@ -628,7 +634,14 @@ mod tests {
                 checked += 1;
             }
         }
-        for name in ["hunger", "thirst", "cold", "fatigue", "something-else"] {
+        for name in [
+            "hunger",
+            "thirst",
+            "cold",
+            "hot",
+            "fatigue",
+            "something-else",
+        ] {
             for pressing in [0.4, 0.9] {
                 for phrasing in spoken_need(name, pressing) {
                     // A need is never the first clause on its own, but it
@@ -642,10 +655,10 @@ mod tests {
         }
         // Exact rather than a floor, because a floor is what let a
         // duplicated variant pass unnoticed: 18 actions of 4 phrasings,
-        // plus 5 need names at 2 intensities of 3 phrasings.
+        // plus 6 need names at 2 intensities of 3 phrasings.
         assert_eq!(
             checked,
-            18 * 4 + 5 * 2 * 3,
+            18 * 4 + 6 * 2 * 3,
             "the number of phrasings checked is not the number there are"
         );
     }

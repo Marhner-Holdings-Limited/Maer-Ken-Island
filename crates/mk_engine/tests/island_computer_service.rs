@@ -211,6 +211,7 @@ fn the_affordance_is_offered_in_the_computer_room_and_nowhere_else() {
         counted_food: None,
         town_homes: None,
         heating: Default::default(),
+        canon: &life.canon,
         property: &life.placed.property,
         layout: &life.placed.layout,
         physical: &life.physical,

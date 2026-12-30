@@ -1,7 +1,8 @@
 //! Feeding small children (D50, D85).
 //!
 //! A child too young to find its own food ([`FED_BY_HAND_YEARS`]) eats only
-//! what somebody beside it gives it, and somebody asleep is woken for it. A
+//! what somebody beside it gives it. When everybody is asleep it cries until
+//! somebody wakes ([`crate::humans::sleep`]). A
 //! mother nurses hers until the cited mean age of weaning: the milk's carbon,
 //! energy and water leave her body, and she has to eat and drink them back.
 //! From the cited age of first solids they eat what the grown-ups eat, out
@@ -14,17 +15,29 @@
 use std::collections::BTreeSet;
 
 use mk_core::human::{BiologicalSex, HumanStatus};
+use mk_core::rng::{RngKey, SubsystemId};
 
 use super::embodiment::{CognitionProvider, MINIMUM_ADULT_CONSENT_AGE_YEARS};
 use super::labour::LabourError;
 use super::life::{mother_of, IslandLife, IslandLifeError, HUNGRY, WATER_KG_PER_KCAL};
 use super::materials::{composition, respired_carbon_kg_per_kcal, Material};
 use crate::humans::lifecycle::FED_BY_HAND_YEARS;
+use crate::humans::sleep::{cry_db, Slumber};
 use crate::validation::{ReferenceDomain, ReferenceLibrary};
 
 const DAY_S: f64 = 86_400.0;
 /// A breast that has not been emptied for this long is full. A choice.
 const FULL_AFTER_S: f64 = DAY_S / 2.0;
+/// Draws for who a cry wakes, numbered from here for each sleeper.
+const CRY_EPOCH: u32 = 0x4352_0000;
+/// Floor of a home in the town (m²): the average new dwelling consented in
+/// 2025 (`industry/new_dwelling_floor_area_all_types`).
+const TOWN_HOME_M2: f64 = 140.8;
+/// How far apart two people anywhere in a square room are on average, as a
+/// share of its side.
+const APART_IN_A_SQUARE: f64 = 0.521_4;
+/// Nobody sleeps nearer a child's mouth than this (m). A choice.
+const BESIDE_M: f64 = 1.0;
 
 /// The cited figures.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -190,6 +203,19 @@ impl IslandLife {
             if before <= 0.0 || carers.is_empty() {
                 continue;
             }
+            // In the middle of a meal somebody is up with it already.
+            let up = |id: &String| {
+                let human = self.humans.registry.get_human(id);
+                human.is_some_and(|h| !h.circadian.asleep)
+            };
+            let mut woken = Vec::new();
+            if !feeding && !carers.iter().any(up) {
+                woken = self.cry_out(&child, &carers[0]);
+                if !woken.iter().any(|(id, _)| carers.contains(id)) {
+                    self.back_to_sleep(woken);
+                    continue;
+                }
+            }
             let bite = before.min(self.eats_kgc(&child, dt_s)?);
             let nurses: Vec<String> = carers
                 .iter()
@@ -224,6 +250,7 @@ impl IslandLife {
             if fed_by.is_none() && !solids_first {
                 if nurses.iter().any(healthy) {
                     // There will be milk again soon.
+                    self.back_to_sleep(woken);
                     continue;
                 }
                 fed_by = self.hand_feed(&child, &carers, bite, dt_s)?;
@@ -231,13 +258,14 @@ impl IslandLife {
             match fed_by {
                 Some(carer) => {
                     if let Some(h) = self.humans.registry.get_human_mut(&carer) {
-                        h.circadian.asleep = false;
+                        h.circadian.wake();
                     }
                     if owed(self) > 0.0 && !emptied {
                         self.at_table.insert(child);
                     }
                 }
                 None => {
+                    self.back_to_sleep(woken);
                     // Nobody is woken to look for food in the dark: they go
                     // when they are up.
                     let carer = &carers[0];
@@ -253,6 +281,97 @@ impl IslandLife {
             }
         }
         Ok(going_out)
+    }
+
+    /// `child` cries with nobody up. It wakes some of those asleep in the
+    /// same home, or `nearest` lying beside it anywhere else. Returns them
+    /// with the sleep they were woken from.
+    fn cry_out(&mut self, child: &str, nearest: &str) -> Vec<(String, Slumber)> {
+        let cell = self.stands_at(child);
+        let home = self.town_household(child);
+        let at_home = if home.is_some() {
+            self.town_cell == Some(cell)
+        } else {
+            self.is_at_home(child, cell)
+        };
+        let hearers: Vec<(String, f64)> = self
+            .humans
+            .registry
+            .iter()
+            .filter(|h| matches!(h.profile.status, HumanStatus::Alive) && h.circadian.asleep)
+            // Only grown people's sleep was measured.
+            .filter(|h| h.development.age_years >= MINIMUM_ADULT_CONSENT_AGE_YEARS)
+            .map(|h| h.agent_id())
+            .filter(|id| self.stands_at(id) == cell)
+            .filter_map(|id| {
+                let same_roof = at_home
+                    && self.town_household(id) == home
+                    && (home.is_some() || self.is_at_home(id, cell));
+                let away = if same_roof {
+                    self.sleeps_away_m(child, id)
+                } else if id == nearest {
+                    BESIDE_M
+                } else {
+                    return None;
+                };
+                Some((id.to_string(), cry_db(away)))
+            })
+            .collect();
+        let cries = self.humans.registry.get_human(child);
+        let cries = cries.map_or(0, |h| h.profile.human_id.0);
+        let now = self.sim_time_s ^ (cries << 40);
+        let mut woken = Vec::new();
+        for (id, level_db) in hearers {
+            let Some(h) = self.humans.registry.get_human_mut(&id) else {
+                continue;
+            };
+            let who = (h.profile.human_id.0 & 0xFFFF_FFFF) as u32;
+            let mut drawn = 0;
+            let rng = &self.rng;
+            let mut draw = || {
+                drawn += 1;
+                rng.gen_f64_01(RngKey::new(
+                    SubsystemId::Humans,
+                    who,
+                    CRY_EPOCH + drawn,
+                    now,
+                ))
+            };
+            let mut slumber = h
+                .circadian
+                .slumber
+                .take()
+                .unwrap_or_else(|| Slumber::drops_off(&mut draw));
+            if slumber.stirred_by(level_db, h.development.age_years, draw()) {
+                slumber.lighten(draw());
+                h.circadian.wake();
+                woken.push((id, slumber));
+            } else {
+                h.circadian.slumber = Some(slumber);
+            }
+        }
+        woken
+    }
+
+    /// How far (m) `sleeper` lies from `child` in the home they share.
+    fn sleeps_away_m(&self, child: &str, sleeper: &str) -> f64 {
+        let at = |id: &str| self.positions.0.get(id).map(|p| p.position_m);
+        let apart = match (self.town_household(child), at(child), at(sleeper)) {
+            (None, Some(a), Some(b)) => (a.0 - b.0).hypot(a.1 - b.1),
+            // Nobody has drawn the rooms of the homes in the town.
+            _ => APART_IN_A_SQUARE * TOWN_HOME_M2.sqrt(),
+        };
+        apart.max(BESIDE_M)
+    }
+
+    /// Those a cry woke for nothing drop off again.
+    fn back_to_sleep(&mut self, woken: Vec<(String, Slumber)>) {
+        for (id, slumber) in woken {
+            if let Some(h) = self.humans.registry.get_human_mut(&id) {
+                h.circadian.asleep = true;
+                h.circadian.slumber = Some(slumber);
+            }
+        }
     }
 
     fn model_breastfed_years(&self) -> f64 {
@@ -590,6 +709,56 @@ mod tests {
         }
     }
 
+    /// Of 400 cries in the night, how many wake Gem-K, lying `away` (m).
+    fn wakes_gem_k(away: f64) -> usize {
+        let mut life = island();
+        let baby = with_child(&mut life, 0.1);
+        let mut there = life.positions.0["Gem-D"];
+        life.positions.0.insert(baby.clone(), there);
+        there.position_m.0 += away;
+        life.positions.0.insert("Gem-K".into(), there);
+        (0..400)
+            .filter(|_| {
+                life.sim_time_s += 60;
+                let h = life.humans.registry.get_human_mut("Gem-K").unwrap();
+                h.circadian.asleep = true;
+                h.circadian.slumber = None;
+                let woken = life.cry_out(&baby, "Gem-D");
+                let up = woken.iter().any(|(id, _)| id == "Gem-K");
+                let h = life.humans.registry.get_human("Gem-K").unwrap();
+                assert_eq!(up, !h.circadian.asleep);
+                up
+            })
+            .count()
+    }
+
+    #[test]
+    fn a_cry_wakes_those_near_it_and_not_those_too_far_to_hear() {
+        let (beside, across, far) = (wakes_gem_k(1.0), wakes_gem_k(8.0), wakes_gem_k(100.0));
+        assert!(beside > across && across > 0, "{beside} and {across}");
+        assert!(beside < 400, "not every cry wakes even those beside it");
+        assert_eq!(far, 0);
+    }
+
+    #[test]
+    fn woken_for_nothing_they_drop_off_again() {
+        let mut life = island();
+        let child = with_child(&mut life, 3.0);
+        starve_a_little(&mut life, &child);
+        for id in ["Gem-D", "Gem-K"] {
+            let h = life.humans.registry.get_human_mut(id).unwrap();
+            h.circadian.asleep = true;
+        }
+        for _ in 0..60 {
+            life.sim_time_s += 60;
+            assert!(life.feed_small_children(60.0).unwrap().is_empty());
+            for id in ["Gem-D", "Gem-K"] {
+                let clock = &life.humans.registry.get_human(id).unwrap().circadian;
+                assert!(clock.asleep && clock.slumber.is_some());
+            }
+        }
+    }
+
     #[test]
     fn a_weaned_child_eats_from_the_store_and_wakes_somebody_to_do_it() {
         let mut life = island();
@@ -601,12 +770,21 @@ mod tests {
             h.circadian.asleep = true;
         }
         let store = life.pantry_kg();
-        life.feed_small_children(60.0).unwrap();
-        let up = ["Gem-D", "Gem-K"]
-            .iter()
-            .filter(|id| !life.humans.registry.get_human(id).unwrap().circadian.asleep)
-            .count();
-        assert_eq!(up, 1, "one of them got up");
+        let up = |life: &IslandLife| {
+            ["Gem-D", "Gem-K"]
+                .iter()
+                .filter(|id| !life.humans.registry.get_human(id).unwrap().circadian.asleep)
+                .count()
+        };
+        let mut minutes = 0;
+        while up(&life) == 0 {
+            assert_eq!(life.pantry_kg(), store, "fed by nobody");
+            life.sim_time_s += 60;
+            life.feed_small_children(60.0).unwrap();
+            minutes += 1;
+            assert!(minutes < 60, "it cried an hour and nobody woke");
+        }
+        assert!(life.pantry_kg() < store);
         for _ in 0..240 {
             life.feed_small_children(60.0).unwrap();
         }

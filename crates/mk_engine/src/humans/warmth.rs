@@ -25,6 +25,8 @@ pub struct Air {
     pub temperature_c: f64,
     /// Wind at their height (m/s).
     pub wind_m_s: f64,
+    /// Its relative humidity (0-1).
+    pub humidity: f64,
     /// Under a roof, with a bed to sleep in.
     pub roofed: bool,
     /// In the warmest room they can get to.
@@ -45,12 +47,10 @@ pub struct Warmth {
 }
 
 /// One MET (W/m²).
-const MET_W_M2: f64 = 58.15;
+pub const MET_W_M2: f64 = 58.15;
 /// One clo (m²·K/W).
 const CLO_M2_K_W: f64 = 0.155;
-/// Humidity and air permeability of clothing (l/(m²·s)) of the standard's
-/// own tables.
-const RELATIVE_HUMIDITY: f64 = 0.85;
+/// Air permeability of clothing of the standard's own tables (l/(m²·s)).
 const AIR_PERMEABILITY: f64 = 8.0;
 /// The winds the standard covers (m/s).
 const WINDS_M_S: (f64, f64) = (0.4, 18.0);
@@ -114,7 +114,7 @@ fn stored_w_m2(air: Air, met: f64, walk_m_s: f64, clo: f64, skin: Skin) -> f64 {
         surface = 1.0 + 1.197 * cloth;
     }
 
-    let outside_kpa = RELATIVE_HUMIDITY * saturated_kpa(air.temperature_c);
+    let outside_kpa = air.humidity * saturated_kpa(air.temperature_c);
     let sweat = damp * (saturated_kpa(skin_c) - outside_kpa) / (0.06 / 0.38 * (still_air + cloth));
     let breath_c = 29.0 + 0.2 * air.temperature_c;
     let breath = made
@@ -145,8 +145,11 @@ fn needed_clo(air: Air, met: f64, walk_m_s: f64, skin: Skin, most: f64) -> f64 {
 
 impl Warmth {
     /// How somebody making `met` at a core of `core_c` stands in `air`,
-    /// dressed for it, or in bed when `asleep` under a roof.
-    pub fn feel(air: Air, met: f64, core_c: f64, asleep: bool) -> Self {
+    /// dressed for it, or in bed when `asleep` under a roof. `left_over_met`
+    /// is the heat of earlier work they still have to lose
+    /// ([`super::heat::Heat::left_over_met`]): nobody puts a jersey on until
+    /// they have cooled down.
+    pub fn feel(air: Air, met: f64, left_over_met: f64, core_c: f64, asleep: bool) -> Self {
         /// More clothing than any weather on Earth asks for (clo).
         const ANY_AMOUNT: f64 = 20.0;
         let warmest = if asleep && air.roofed {
@@ -155,6 +158,7 @@ impl Warmth {
             WARMEST_CLO
         };
         let walk_m_s = walks_m_s(met);
+        let met = met + left_over_met;
         let comfortable = needed_clo(air, met, walk_m_s, Skin::Neutral, ANY_AMOUNT);
         let mut warmth = Self {
             worn_clo: comfortable.clamp(LIGHTEST_CLO, warmest),
@@ -194,7 +198,7 @@ impl Warmth {
 }
 
 /// Skin of a body (m²; DuBois and DuBois 1916).
-fn skin_m2(height_cm: f64, weight_kg: f64) -> f64 {
+pub fn skin_m2(height_cm: f64, weight_kg: f64) -> f64 {
     0.202 * weight_kg.powf(0.425) * (height_cm / 100.0).max(0.0).powf(0.725)
 }
 
@@ -207,6 +211,8 @@ mod tests {
         Air {
             temperature_c,
             wind_m_s,
+            // The humidity of the standard's own tables.
+            humidity: 0.85,
             roofed: false,
             at_the_fire: false,
         }
@@ -278,12 +284,14 @@ mod tests {
 
     #[test]
     fn people_dress_then_feel_cold_then_shiver_then_lose_their_heat() {
-        let sat = |t: f64, wind: f64| Warmth::feel(out(t, wind), 1.15, 37.0, false);
+        let sat = |t: f64, wind: f64| Warmth::feel(out(t, wind), 1.15, 0.0, 37.0, false);
         let summer = sat(28.0, 1.0);
         assert_eq!(summer.worn_clo, LIGHTEST_CLO);
         assert_eq!(summer.cold, 0.0);
         let mild = sat(20.0, 0.4);
         assert!(mild.worn_clo > LIGHTEST_CLO && mild.worn_clo < WARMEST_CLO);
+        let just_in = Warmth::feel(out(20.0, 0.4), 1.15, 1.0, 37.0, false);
+        assert!(just_in.worn_clo < mild.worn_clo, "still hot from work");
         assert_eq!((mild.cold, mild.shivering_met), (0.0, 0.0));
         let chilly = sat(13.0, 0.4);
         assert_eq!(chilly.worn_clo, WARMEST_CLO);
@@ -297,7 +305,10 @@ mod tests {
         assert!(bitter.losing_w_m2 > 0.0, "{bitter:?}");
         // The wind makes the same air colder, and work makes it warmer.
         assert!(sat(5.0, 10.0).shivering_met > sat(5.0, 1.0).shivering_met);
-        assert_eq!(Warmth::feel(out(0.0, 2.0), 3.55, 37.0, false).cold, 0.0);
+        assert_eq!(
+            Warmth::feel(out(0.0, 2.0), 3.55, 0.0, 37.0, false).cold,
+            0.0
+        );
     }
 
     #[test]
@@ -307,7 +318,7 @@ mod tests {
                 roofed,
                 ..out(8.0, 0.4)
             };
-            Warmth::feel(air, 0.95, 37.0, true)
+            Warmth::feel(air, 0.95, 0.0, 37.0, true)
         };
         assert_eq!(asleep(true).cold, 0.0, "{:?}", asleep(true));
         assert!(asleep(false).shivering_met > 0.0);
@@ -316,8 +327,8 @@ mod tests {
     #[test]
     fn someone_too_cold_to_shiver_cools_faster() {
         let cold = out(-10.0, 5.0);
-        let shivers = Warmth::feel(cold, 1.15, 36.0, false);
-        let cannot = Warmth::feel(cold, 1.15, 31.0, false);
+        let shivers = Warmth::feel(cold, 1.15, 0.0, 36.0, false);
+        let cannot = Warmth::feel(cold, 1.15, 0.0, 31.0, false);
         assert_eq!(cannot.shivering_met, 0.0);
         let hour = |w: Warmth, h, kg| w.core_falls_c(h, kg, 3_600.0);
         assert!(hour(cannot, 170.0, 70.0) > hour(shivers, 170.0, 70.0));

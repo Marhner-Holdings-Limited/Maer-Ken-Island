@@ -13,6 +13,16 @@ fn ratio(domain: &IslandDomain) -> usize {
     (r.round() as usize).max(1)
 }
 
+/// The coarse cell that medium cell `(r, c)` lies in.
+pub fn coarse_of_medium(domain: &IslandDomain, r: usize, c: usize) -> (usize, usize) {
+    let k = ratio(domain);
+    let coarse = DomainLevel::Coarse;
+    (
+        (r / k).min(domain.rows(coarse) - 1),
+        (c / k).min(domain.cols(coarse) - 1),
+    )
+}
+
 /// A coarse field on the medium grid, bilinear between coarse cell
 /// centres and held constant beyond the outermost ones (so no value
 /// outside the coarse range appears).

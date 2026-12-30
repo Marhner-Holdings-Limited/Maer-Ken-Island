@@ -28,6 +28,8 @@ pub const MAX_DRINKING_PER_DAY: f64 = 10.0 * HYDRATION_LOSS_PER_DAY;
 /// The hydration reserve in litres: the lethal deficit of ~15% of body mass
 /// for a 70 kg adult (Adolph 1947), as [`HYDRATION_LOSS_PER_DAY`] reckons it.
 pub const HYDRATION_RESERVE_L: f64 = 10.5;
+/// The same, as a share of body mass.
+pub const HYDRATION_RESERVE_SHARE: f64 = 0.15;
 /// How fast a person drinks water: healthy adults swallow over 10 mL/s in
 /// the timed water swallow test (Nathadwarawala, Nicklin & Wiles 1992,
 /// *J Neurol Neurosurg Psychiatry* 55:822-825).
@@ -112,6 +114,11 @@ pub struct EffortFocus {
     /// Whether water is taken in over this step (see [`Drinks`]).
     #[serde(default)]
     pub drinks: Drinks,
+    /// Share of the hydration reserve sweated and breathed out by work and
+    /// heat over the step ([`super::heat`]). Without it the air's
+    /// temperature and `activity` set the loss.
+    #[serde(default)]
+    pub sweated: Option<f64>,
 }
 
 /// How water reaches a person over a step.
@@ -154,6 +161,7 @@ impl EffortFocus {
             activity: 1.0,
             meals: Meals::Implicit,
             drinks: Drinks::Implicit,
+            sweated: None,
         }
     }
 }
@@ -213,6 +221,9 @@ pub struct NeedsSnapshot {
     /// How cold they feel ([`super::warmth::Warmth::cold`]).
     #[serde(default, skip_serializing_if = "is_none_at_all")]
     pub cold: f64,
+    /// How hot they feel ([`super::heat::Heat::felt`]).
+    #[serde(default, skip_serializing_if = "is_none_at_all")]
+    pub hot: f64,
     pub status: SurvivalStatus,
 
     // Per-individual sensitivities/rates, taken from the canonical schema's
@@ -284,6 +295,7 @@ impl NeedsSnapshot {
             thirst: 0.2,
             company: 0.0,
             cold: 0.0,
+            hot: 0.0,
             status: SurvivalStatus::Nourished,
             hunger_sensitivity,
             thirst_sensitivity,
@@ -386,11 +398,16 @@ impl NeedsSnapshot {
         let glucose = glucose.clamp(0.0, 1.0);
 
         let heat = (observation.ambient_temperature_c - SWEATING_ONSET_C).max(0.0);
-        let water_loss_per_day = HYDRATION_LOSS_PER_DAY
-            * (1.0 + SWEAT_LOSS_PER_C * heat)
-            * (1.0 + WATER_LOSS_PER_EXTRA_ACTIVITY * (activity - 1.0));
-        let thirst_drain =
-            (self.thirst_sensitivity / THIRST_SENSITIVITY_BASELINE) * water_loss_per_day * dt;
+        let lost = match effort.sweated {
+            Some(share) => HYDRATION_LOSS_PER_DAY * dt + share,
+            None => {
+                HYDRATION_LOSS_PER_DAY
+                    * (1.0 + SWEAT_LOSS_PER_C * heat)
+                    * (1.0 + WATER_LOSS_PER_EXTRA_ACTIVITY * (activity - 1.0))
+                    * dt
+            }
+        };
+        let thirst_drain = (self.thirst_sensitivity / THIRST_SENSITIVITY_BASELINE) * lost;
         let hydration_gain = match effort.drinks {
             Drinks::Implicit => {
                 observation.hydration_access
@@ -426,6 +443,7 @@ impl NeedsSnapshot {
         Self {
             company: self.company,
             cold: self.cold,
+            hot: self.hot,
             glucose,
             hydration,
             fatigue,
@@ -637,6 +655,7 @@ mod tests {
             shelter: 1.0,
             activity: 1.0,
             meals: Meals::Implicit,
+            sweated: None,
             drinks: Drinks::Implicit,
         };
 

@@ -35,10 +35,11 @@ fn dominant_need(human: &HumanBeing) -> (&'static str, f64) {
         ("thirst", needs.thirst),
         ("fatigue", needs.fatigue),
         ("cold", needs.cold),
+        ("hot", needs.hot),
     ]
     .into_iter()
     .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-    .expect("fixed 4-element array is never empty")
+    .expect("fixed 5-element array is never empty")
 }
 
 fn action_phrase(action: ActionKind) -> &'static str {
