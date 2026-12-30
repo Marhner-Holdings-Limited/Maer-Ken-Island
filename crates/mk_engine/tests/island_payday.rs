@@ -756,3 +756,74 @@ fn whoever_is_never_paid_walks_out_and_is_still_owed() {
     let restored = IslandLife::restore(canon(), life.snapshot()).unwrap();
     assert_eq!(restored.state_digest(), life.state_digest());
 }
+
+/// Leave earned at work is taken: a fortnight off on full pay, with nobody
+/// at the practice away at the same time.
+#[test]
+fn whoever_has_earned_a_fortnight_off_takes_it_on_full_pay() {
+    let mut life = island();
+    let worker = native_staff(&life);
+    fund(&mut life, 5_000_000).unwrap();
+    let post = |life: &IslandLife| {
+        let staff = &clinic(life).staff;
+        staff.iter().find(|s| s.person == worker).cloned().unwrap()
+    };
+    for staff in &mut life
+        .money
+        .as_mut()
+        .unwrap()
+        .register_enterprise(town::HEALTH)
+        .staff
+    {
+        staff.leave_balance_hours = if staff.person == worker { 170.0 } else { 160.0 };
+        staff.hours_unpaid = 1.0;
+    }
+    assert!(clinic(&life).staff.len() > 1);
+    reach_payday(&mut life);
+
+    let off = post(&life);
+    assert_eq!(off.leave_hours_unpaid, 80.0);
+    let away = |s: &&mk_engine::regional::economy::enterprise::Employee| s.leave_hours_unpaid > 0.0;
+    assert_eq!(clinic(&life).staff.iter().filter(away).count(), 1);
+    for _ in 0..3 * 86_400 / STEP {
+        life.advance(STEP).unwrap();
+    }
+    assert_eq!(post(&life).hours_unpaid, off.hours_unpaid, "they are away");
+
+    let had = balance(&life, &person(&worker));
+    reach_payday(&mut life);
+    let slip = clinic(&life)
+        .payslips
+        .iter()
+        .rev()
+        .find(|s| s.person == worker)
+        .unwrap();
+    assert_eq!(slip.leave_hours_taken, 80.0);
+    assert!(slip.paid >= 80 * slip.hourly_cents);
+    assert!(balance(&life, &person(&worker)) > had);
+}
+
+/// Holiday pay earned and never taken is their estate's.
+#[test]
+fn a_dead_workers_holiday_pay_goes_to_their_estate() {
+    let (mut life, nurse) = clinic_with_a_nurse();
+    fund(&mut life, 1_000_000).unwrap();
+    let saved = balance(&life, &person(&nurse));
+    let staff = &clinic(&life).staff;
+    let leave_h = staff
+        .iter()
+        .find(|s| s.person == nurse)
+        .unwrap()
+        .leave_balance_hours;
+    assert!(leave_h > 0.0);
+    kill(&mut life, &nurse);
+    for _ in 0..86_400 / STEP + 1 {
+        life.advance(STEP).unwrap();
+    }
+    reach_payday(&mut life);
+    assert_eq!(
+        life.society.estates[&nurse].frozen_balance_cents,
+        saved + ((10.0 + leave_h) * RATE as f64).round() as i64
+    );
+    assert_eq!(owed(&life, &nurse), None, "paid up, off the staff");
+}

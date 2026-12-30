@@ -14,16 +14,17 @@ use mk_island::{DomainLevel, IslandDomain};
 use serde::{Deserialize, Serialize};
 
 use super::choice::{EnterpriseJob, JobDecision, Work};
-use super::economy::enterprise::{Enterprise, EnterpriseError, PayReference, Payslip};
+use super::economy::enterprise::{Employee, Enterprise, EnterpriseError, PayReference, Payslip};
 use super::economy::island::{IslandEconomy, IslandEconomyError};
 use super::economy::money::{Cents, Holder, MoneyError};
 use super::embodiment::{
     valid_identifier, CognitionProvider, EmbodimentError, MINIMUM_ADULT_CONSENT_AGE_YEARS,
 };
 use super::geophysics::RegionalGeophysics;
-use super::life::{IslandLife, WORK_DONE};
+use super::life::{IslandLife, IslandLifeError, WORK_DONE};
 use super::materials::{Material, MaterialLedger, ALL_MATERIALS};
 use super::town;
+use crate::humans::feelings;
 use crate::humans::genetics::GeneticsSnapshot;
 use crate::humans::HumanSystem;
 
@@ -31,6 +32,8 @@ use crate::humans::HumanSystem;
 pub(super) const FORTNIGHT_HOURS: f64 = 80.0;
 /// How much of a day's effort desk work takes, 0 to 1. A modelling choice.
 const DESK_EFFORT: f64 = 0.2;
+/// How far somebody likes their work before they put off a holiday from it.
+const LIKES_IT: f64 = 0.3;
 
 /// How much of a day's effort work out of doors takes, 0 to 1. A choice.
 const OUTDOOR_EFFORT: f64 = 0.6;
@@ -44,6 +47,12 @@ fn work_at(enterprise: &str, admin: bool) -> (Work, f64) {
         town::FORESTRY => (Work::Fell, OUTDOOR_EFFORT),
         _ => (Work::ServeTown, DESK_EFFORT),
     }
+}
+
+/// Whether they are on holiday until payday, with their hours all booked.
+pub(super) fn is_away(staff: &Employee) -> bool {
+    staff.leave_hours_unpaid > 0.0
+        && staff.hours_unpaid + staff.leave_hours_unpaid >= FORTNIGHT_HOURS
 }
 
 /// Parcel registration fee (cents NZD) paid to `Holder::Bank` on land claim.
@@ -1542,6 +1551,78 @@ impl IslandLife {
                 }
             }
         }
+    }
+
+    /// The holiday pay of anybody who has died falls due, for their estate.
+    pub(super) fn cash_in_the_leave_of_the_dead(&mut self) {
+        let registry = &self.humans.registry;
+        let staff = self.money.iter_mut().flat_map(|m| &mut m.enterprises);
+        for employee in staff.flat_map(|e| &mut e.staff) {
+            let dead = registry
+                .get_human(&employee.person)
+                .is_some_and(|h| !matches!(h.profile.status, HumanStatus::Alive));
+            if dead && employee.leave_balance_hours > 0.0 {
+                employee.cash_in_leave();
+            }
+        }
+    }
+
+    /// Whoever at `enterprise` has a fortnight's paid leave saved up, and
+    /// nothing owed them, takes it until the next payday. Those who like the
+    /// work wait until they have twice that. One is off at a time, and
+    /// somebody with nobody to stand in for them takes a week.
+    pub(super) fn take_a_holiday(&mut self, enterprise: &str) -> Result<(), IslandLifeError> {
+        let Some(money) = self.money.as_ref() else {
+            return Ok(());
+        };
+        let Some(business) = money.enterprise(enterprise) else {
+            return Ok(());
+        };
+        if business.staff.iter().any(|s| s.leave_hours_unpaid > 0.0) {
+            return Ok(());
+        }
+        let hours = if business.staff.len() > 1 {
+            FORTNIGHT_HOURS
+        } else {
+            FORTNIGHT_HOURS / 2.0
+        };
+        let goes = business
+            .staff
+            .iter()
+            .filter(|s| s.wages_owed == 0 && !money.owns_a_share(&s.person))
+            .filter(|s| self.is_alive(&s.person))
+            .filter(|s| {
+                matches!(
+                    self.cognition_provider(&s.person),
+                    CognitionProvider::Native
+                )
+            })
+            .filter(|s| {
+                let (work, _) = work_at(enterprise, s.admin);
+                let liking = self.what_they_want(&s.person).liking.get(&work).copied();
+                let enough = if liking.unwrap_or(0.0) >= LIKES_IT {
+                    2.0 * FORTNIGHT_HOURS
+                } else {
+                    FORTNIGHT_HOURS
+                };
+                s.leave_balance_hours >= enough
+            })
+            .max_by(|a, b| a.leave_balance_hours.total_cmp(&b.leave_balance_hours))
+            .map(|s| s.person.clone());
+        let Some(id) = goes else {
+            return Ok(());
+        };
+        if let Some(business) = self
+            .money
+            .as_mut()
+            .and_then(|m| m.enterprises.iter_mut().find(|e| e.name == enterprise))
+        {
+            business
+                .take_leave(&id, hours)
+                .map_err(|e| IslandLifeError::Economy(e.into()))?;
+        }
+        self.moves(&id, feelings::HOLIDAY);
+        Ok(())
     }
 
     /// Once a day, a business that has paid what it owed offers the posts

@@ -136,6 +136,12 @@ impl Employee {
         (gross, kiwisaver)
     }
 
+    /// What they earned in leave and never took falls due as pay, now that
+    /// they are gone.
+    pub(crate) fn cash_in_leave(&mut self) {
+        self.leave_hours_unpaid += std::mem::take(&mut self.leave_balance_hours);
+    }
+
     /// Whether they have worked or taken leave, or carry arrears, unpaid.
     pub fn is_owed(&self) -> bool {
         self.hours_unpaid > 0.0
@@ -263,14 +269,15 @@ impl Enterprise {
     }
 
     /// `person` gives up their post. What they are owed stays on the books,
-    /// and the post is open.
+    /// with their holiday pay, and the post is open.
     pub fn resign(&mut self, person: &str) -> Result<(), EnterpriseError> {
         let index = self.staff.iter().position(|e| e.person == person);
         let place = (0..)
             .filter(|at| self.vacancies.iter().all(|v| v.place != *at))
             .nth(index.unwrap_or(0))
             .expect("posts are numbered without end");
-        let employee = self.release(person)?;
+        let mut employee = self.release(person)?;
+        employee.cash_in_leave();
         self.vacancies.push(Vacancy {
             hourly_cents: employee.hourly_cents,
             admin: employee.admin,
@@ -696,12 +703,18 @@ mod tests {
             shop.record_hours(&pay, who, 10.0).unwrap();
         }
         shop.run_payroll(&mut ledger, &pay, 1).unwrap();
-        let owed = shop.pay_due(&pay);
-        assert!(shop.is_behind_on_pay() && owed > 0);
+        let unpaid = shop.pay_due(&pay);
+        assert!(shop.is_behind_on_pay() && unpaid > 0);
 
+        let holiday_h = shop.staff[0].leave_balance_hours;
+        assert!(holiday_h > 0.0);
         shop.resign("first").unwrap();
         assert_eq!((shop.staff.len(), shop.former.len()), (2, 1));
-        assert_eq!(shop.pay_due(&pay), owed, "leaving settles nothing");
+        // Leaving settles nothing, and adds the holiday they never took.
+        assert_eq!(shop.former[0].leave_hours_unpaid, holiday_h);
+        assert_eq!(shop.former[0].leave_balance_hours, 0.0);
+        let owed = shop.pay_due(&pay);
+        assert!(owed > unpaid);
         assert!(shop.resign("first").is_err());
 
         // They think better of it: the same post, and the same debt.
@@ -711,6 +724,7 @@ mod tests {
         assert_eq!(shop.pay_due(&pay), owed);
 
         shop.resign("second").unwrap();
+        let owed = shop.pay_due(&pay);
         ledger.issue(2, shop.holder(), owed, "takings").unwrap();
         let slips = shop.run_payroll(&mut ledger, &pay, 3).unwrap();
         assert!(slips.iter().any(|s| s.person == "second" && s.paid > 0));

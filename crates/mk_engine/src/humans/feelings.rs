@@ -67,6 +67,12 @@ pub const PAID: Stirs = &[
     (Feeling::Contentment, 0.1),
     (Feeling::Hope, 0.1),
 ];
+/// They have a fortnight off, on pay.
+pub const HOLIDAY: Stirs = &[
+    (Feeling::Joy, 0.3),
+    (Feeling::Relief, 0.2),
+    (Feeling::Contentment, 0.2),
+];
 /// Their pay came short.
 pub const LEFT_UNPAID: Stirs = &[
     (Feeling::Sadness, 0.2),

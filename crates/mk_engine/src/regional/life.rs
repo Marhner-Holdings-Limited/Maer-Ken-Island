@@ -5195,7 +5195,7 @@ impl IslandLife {
         for staff in money.enterprises.iter().flat_map(|e| &e.staff) {
             let id = &staff.person;
             // There is only so much to do in a garden.
-            if staff.hours_unpaid >= super::society::FORTNIGHT_HOURS
+            if staff.hours_unpaid + staff.leave_hours_unpaid >= super::society::FORTNIGHT_HOURS
                 || self.garden_is_tended(id)
                 || !self.townsfolk.contains(id)
                 || self.is_on_an_errand(id)
@@ -5275,7 +5275,8 @@ impl IslandLife {
                 if !self.actions.free_to_work_at(&id, &enterprise.name) {
                     continue;
                 }
-                if let Some(staff) = enterprise.staff.iter().find(|s| s.person == id) {
+                let staff = enterprise.staff.iter().find(|s| s.person == id);
+                if let Some(staff) = staff.filter(|s| !super::society::is_away(s)) {
                     let teaches = !staff.admin;
                     let mut hours = dt_s / 3_600.0;
                     if let (town::SCHOOL, true, Some(housing)) =
@@ -5314,6 +5315,7 @@ impl IslandLife {
         self.take_up_payroll()?;
         if now_s.is_multiple_of(86_400) {
             self.fill_vacancies().map_err(IslandLifeError::Society)?;
+            self.cash_in_the_leave_of_the_dead();
         }
         self.bill_homes()?;
         self.take_up_arrears()?;
@@ -5501,6 +5503,7 @@ impl IslandLife {
             }
         }
         self.weigh_the_job(name, &slips);
+        self.take_a_holiday(name)?;
         Ok(slips.len())
     }
 
