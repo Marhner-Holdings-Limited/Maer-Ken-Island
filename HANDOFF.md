@@ -18,6 +18,14 @@
 - Somebody evicted who pays off what they owed, and is being paid again, rents
   their old home back. Until then a close friend may take them in
   (`regional/own_roof.rs`, `take_people_in`). D92.
+- A pot with a millionth of a gram or less in it is empty (`EMPTY_POT_KG`).
+  Rounding could leave a speck too small for the ledger to hand out, so whole
+  households sat down to it for good and starved beside a full larder. The
+  simulated year found it; the week is too short to. D59.
+- Whoever would like to be the doctor, a nurse or the teacher, and has no job,
+  learns it beside the person who is, for as many hours as the degree takes
+  (`regional/apprentices.rs`; `fixtures/reference/humans/professions.json`),
+  and can then follow them. D91.
 - Not yet: sick leave, public holidays, and power that rises at dinner time.
 - The week's digest has not moved from
   `cbfb6c072f72b27b78b7c9267dacfe897e36141f1f3812d1b36e9064ec30be06`: nobody in

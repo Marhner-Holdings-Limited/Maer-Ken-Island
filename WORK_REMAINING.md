@@ -851,6 +851,9 @@ What it takes:
   day whether they like it. Open: the townspeople, whose work is their job; plans over days.
 - **Done 2026-12-30: paid holidays.** Staff take the leave they earn, and are paid for what they
   never took when they leave or die (D62). Open: sick leave and public holidays.
+- **Done 2026-12-30: learning a profession.** Whoever would like to doctor, nurse or teach, and
+  has no job, learns it beside somebody who does, for the hours of the degree, and can then take
+  the post (D91). Open: other trades that need a ticket, and learning while in another job.
 - **Who they want to be:** person-owned aspirations formed from personality and experience
   (what they did, what it earned them, who they admire), which bias `choose_action` and hold
   multi-day plans (build a house, learn a trade, save for a stove).
