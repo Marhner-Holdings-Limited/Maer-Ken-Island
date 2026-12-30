@@ -3531,6 +3531,8 @@ impl IslandLife {
             .flat_map(|known| &known.food)
             .filter_map(move |(i, scarcity)| Some(((i / cols, i % cols), (*scarcity)?)))
             .filter(move |(cell, _)| self.within_a_days_walk(stands, *cell))
+            // They see the smoke.
+            .filter(move |(cell, _)| !self.wildfires.burns_at(*cell))
     }
 
     /// Of the places `id` knows, the one where they expect to be done
@@ -3569,6 +3571,7 @@ impl IslandLife {
             .into_iter()
             .filter(|c| self.within_a_days_walk(stands, *c))
             .filter(|c| *self.physical.geophysics.land_mask.get(c.0, c.1))
+            .filter(|c| !self.wildfires.burns_at(*c))
             .filter(|c| known.is_none_or(|k| !k.food.contains_key(&(c.0 * cols + c.1))))
             .collect();
         let nearest = unseen.iter().map(away2).min();
@@ -7020,6 +7023,7 @@ impl IslandLife {
             self.garden_step(human_s)?;
             self.economy_step()?;
             self.everyone_looks_around();
+            self.flee_the_fires()?;
             self.talkers_grow_closer_and_tell(human_s as f64);
             self.share_food()?;
             self.meals(human_s as f64)?;

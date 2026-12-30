@@ -11,6 +11,8 @@
   months (`regional/chickenpox.rs`, `guarded`). D88.
 - It is dark once the sun is 6 degrees down, not as it sets
   (`regional/sight.rs`, `is_dark_at`). D86.
+- Whoever is awake out in a wildfire gets out of it, and nobody walks into one
+  for food (`regional/wildfire.rs`, `flee_the_fires`). D90.
 - The week's digest is
   `7f7cc9347979bc3fc0fa4466e32d1578e701a1d7b1a6438f1a85bf9dc957dc9c`: the
   town's children eat what they grow by, and people see at dusk.
