@@ -1,0 +1,152 @@
+{
+  "id": "wounds",
+  "domain": "humans",
+  "title": "How often an injury breaks the skin, and a wound becomes infected",
+  "retrieved": "2026-12-30",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "statsnz2025",
+      "citation": "Stats NZ (2026). Injury statistics - work-related claims: 2025 (provisional), number of claims by injury type, all occupations. Read from Figure.NZ, https://figure.nz/chart/uqFQZF8bZnUD9r0x-OTyUvM1nrpXX8Wfd",
+      "licence": "CC BY 4.0"
+    },
+    {
+      "key": "quinn2014",
+      "citation": "Quinn, J. V., Polevoi, S. K. and Kohn, M. A. (2014). Traumatic lacerations: what are the risks for infection and has the 'golden period' of laceration care disappeared? Emergency Medicine Journal 31(2), 96-100. https://doi.org/10.1136/emermed-2012-202143",
+      "licence": "Facts cited with attribution"
+    }
+  ],
+  "items": [
+    {
+      "key": "work_injury_types",
+      "description": "Accepted claims for injury at work by the main injury",
+      "unit": "claims in 2025",
+      "source": "statsnz2025",
+      "confidence": "high",
+      "note": "Each count is randomly rounded to a multiple of 3.",
+      "value": {
+        "table": {
+          "row_label": "injury",
+          "columns": [
+            "claims"
+          ],
+          "rows": [
+            {
+              "label": "Soft tissue injury",
+              "values": [
+                133947.0
+              ]
+            },
+            {
+              "label": "Laceration, puncture, sting",
+              "values": [
+                31812.0
+              ]
+            },
+            {
+              "label": "Other and unspecified",
+              "values": [
+                9105.0
+              ]
+            },
+            {
+              "label": "Fracture or dislocation",
+              "values": [
+                7674.0
+              ]
+            },
+            {
+              "label": "Foreign body in orifice or eye",
+              "values": [
+                4791.0
+              ]
+            },
+            {
+              "label": "Industrial deafness",
+              "values": [
+                3663.0
+              ]
+            },
+            {
+              "label": "Burns",
+              "values": [
+                2526.0
+              ]
+            },
+            {
+              "label": "Concussion",
+              "values": [
+                2250.0
+              ]
+            },
+            {
+              "label": "Dental injury",
+              "values": [
+                1932.0
+              ]
+            },
+            {
+              "label": "Local inflammation",
+              "values": [
+                849.0
+              ]
+            },
+            {
+              "label": "Pain syndromes",
+              "values": [
+                477.0
+              ]
+            },
+            {
+              "label": "Compression syndrome",
+              "values": [
+                375.0
+              ]
+            },
+            {
+              "label": "Trauma-induced hearing loss",
+              "values": [
+                318.0
+              ]
+            },
+            {
+              "label": "Inhalation or ingestion",
+              "values": [
+                291.0
+              ]
+            },
+            {
+              "label": "Amputation",
+              "values": [
+                249.0
+              ]
+            },
+            {
+              "label": "Occupational disease",
+              "values": [
+                210.0
+              ]
+            },
+            {
+              "label": "Hernia",
+              "values": [
+                126.0
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "cuts_infected",
+      "description": "Share of cuts that became infected within 30 days",
+      "unit": "fraction",
+      "source": "quinn2014",
+      "confidence": "medium",
+      "note": "69 of 2,663 people treated in three American emergency departments; 95% interval 2.0% to 3.3%. Cuts nobody cleans or closes may do worse.",
+      "value": {
+        "point": 0.026
+      }
+    }
+  ]
+}
