@@ -13,6 +13,7 @@ use mk_core::human::HumanStatus;
 use mk_island::{DomainLevel, IslandDomain};
 use serde::{Deserialize, Serialize};
 
+use super::apprentices::Profession;
 use super::choice::{EnterpriseJob, JobDecision, Work};
 use super::economy::enterprise::{Employee, Enterprise, EnterpriseError, PayReference, Payslip};
 use super::economy::island::{IslandEconomy, IslandEconomyError};
@@ -1460,6 +1461,18 @@ impl IslandLife {
         }
     }
 
+    /// The grown townsperson without a job, among the `eligible`, who most
+    /// wants one like this at `hourly_cents`, enough to learn it.
+    pub(super) fn keenest_to_learn(
+        &self,
+        enterprise: &str,
+        hourly_cents: Cents,
+        eligible: impl Fn(&str) -> bool,
+    ) -> Option<String> {
+        let (work, effort) = work_at(enterprise, false);
+        self.keenest_for(enterprise, work, effort, hourly_cents, false, eligible)
+    }
+
     /// The job `id` has, as they see it, if it is one they could leave: they
     /// have only the one, and own no share of the business.
     fn present_job(&self, id: &str) -> Option<EnterpriseJob> {
@@ -1656,7 +1669,7 @@ impl IslandLife {
 
     /// Once a day, a business that has paid what it owed offers the posts
     /// people left to whoever in the town wants one most, who leaves any job
-    /// they have for it. Only somebody who has
+    /// they have for it. Only somebody who has learnt it, or has
     /// done the work can doctor, nurse or teach.
     pub(super) fn fill_vacancies(&mut self) -> Result<(), SocietyError> {
         let Some(economy) = self.money.as_ref() else {
@@ -1679,10 +1692,10 @@ impl IslandLife {
                 continue;
             };
             let post = business.vacancies[i].clone();
-            let trained = !post.admin && [town::HEALTH, town::SCHOOL].contains(&name.as_str());
+            let takes = Profession::of_post(&name, post.place, post.admin);
             let (work, effort) = work_at(&name, post.admin);
             let taker = self.keenest_for(&name, work, effort, post.hourly_cents, true, |id| {
-                !trained || id == post.left_by
+                takes.is_none_or(|p| id == post.left_by || self.has_learnt(id, p))
             });
             if let (Some(taker), Some(business)) = (
                 taker,
@@ -1802,7 +1815,7 @@ impl IslandLife {
         Ok(())
     }
 
-    fn is_alive(&self, id: &str) -> bool {
+    pub(super) fn is_alive(&self, id: &str) -> bool {
         self.humans
             .registry
             .get_human(id)

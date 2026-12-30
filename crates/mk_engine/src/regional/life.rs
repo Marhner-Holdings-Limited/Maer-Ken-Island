@@ -28,6 +28,7 @@ use mk_island::{
 };
 
 use super::accidents::{Accident, AccidentModel, Trade};
+use super::apprentices::Apprentices;
 use super::ecology::{RegionalEcologyError, RegionalEcologyState};
 use super::economy::enterprise::{Enterprise, PayReference};
 use super::economy::island::{IslandEconomy, IslandEconomyError, PETROLEUM};
@@ -459,6 +460,9 @@ pub struct IslandLifeSnapshot {
     /// structure shelters anybody.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub builders: BTreeMap<u64, String>,
+    /// Who is learning to doctor, nurse or teach.
+    #[serde(default, skip_serializing_if = "Apprentices::is_empty")]
+    pub apprentices: Apprentices,
     /// Where each person knows of food and water (R6). Empty in an island
     /// saved before anyone remembered places: they learn by looking.
     #[serde(default)]
@@ -679,6 +683,8 @@ pub struct IslandLife {
     pub at_table: BTreeSet<String>,
     /// Who built which structure (D92).
     pub builders: BTreeMap<u64, String>,
+    /// Who is learning to doctor, nurse or teach.
+    pub apprentices: Apprentices,
     /// Who has eaten this step and has yet to drink with it: empty between
     /// steps, so it is not saved.
     pub(super) ate: BTreeSet<String>,
@@ -1067,6 +1073,7 @@ impl IslandLife {
             foraging: BTreeMap::new(),
             at_table: BTreeSet::new(),
             builders: BTreeMap::new(),
+            apprentices: Apprentices::default(),
             ate: BTreeSet::new(),
             known_places: Default::default(),
             industry: None,
@@ -1210,6 +1217,7 @@ impl IslandLife {
             foraging: self.foraging.clone(),
             at_table: self.at_table.clone(),
             builders: self.builders.clone(),
+            apprentices: self.apprentices.clone(),
             known_places: self.known_places.clone(),
             industry: self.industry.clone(),
             town_cell: self.town_cell,
@@ -1456,6 +1464,7 @@ impl IslandLife {
             foraging: snapshot.foraging,
             at_table: snapshot.at_table,
             builders: snapshot.builders,
+            apprentices: snapshot.apprentices,
             ate: BTreeSet::new(),
             known_places: snapshot.known_places,
             industry: snapshot.industry,
@@ -5208,9 +5217,21 @@ impl IslandLife {
 
     /// Who has a job in the town they could go and work at now: grown, not
     /// already busy with something else, and with hours of the fortnight left.
+    /// Those learning a profession are offered their lessons like a job.
     fn open_jobs(&self) -> BTreeMap<String, super::humans::OpenJob> {
         let (Some(money), Some(workplace)) = (self.money.as_ref(), self.town_cell) else {
             return BTreeMap::new();
+        };
+        let offer = |id: &str, hourly_cents: super::economy::money::Cents| {
+            let fortnight_cents = hourly_cents as f64 * super::society::FORTNIGHT_HOURS;
+            let savings = money
+                .ledger
+                .balance(&super::economy::money::Holder::Person(id.to_string()))
+                .max(0) as f64;
+            super::humans::OpenJob {
+                wage_need: fortnight_cents / (fortnight_cents + savings),
+                workplace,
+            }
         };
         let mut jobs = BTreeMap::new();
         for staff in money.enterprises.iter().flat_map(|e| &e.staff) {
@@ -5226,18 +5247,15 @@ impl IslandLife {
             {
                 continue;
             }
-            let fortnight_cents = staff.hourly_cents as f64 * super::society::FORTNIGHT_HOURS;
-            let savings = money
-                .ledger
-                .balance(&super::economy::money::Holder::Person(id.clone()))
-                .max(0) as f64;
-            jobs.insert(
-                id.clone(),
-                super::humans::OpenJob {
-                    wage_need: fortnight_cents / (fortnight_cents + savings),
-                    workplace,
-                },
-            );
+            jobs.insert(id.clone(), offer(id, staff.hourly_cents));
+        }
+        // Whoever is learning a profession wants the pay it will bring them,
+        // and goes while there is somebody at work to learn from.
+        for (id, hourly_cents) in self.lessons_now() {
+            if !self.is_on_an_errand(&id) {
+                let lesson = offer(&id, hourly_cents);
+                jobs.insert(id, lesson);
+            }
         }
         jobs
     }
@@ -5263,9 +5281,9 @@ impl IslandLife {
         let Some(cell) = self.town_cell else {
             return Ok(());
         };
-        let Some(money) = self.money.as_mut() else {
+        if self.money.is_none() {
             return Ok(());
-        };
+        }
         let pay = PayReference::from_reference(self.labour.library()).map_err(|e| {
             IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
         })?;
@@ -5292,6 +5310,10 @@ impl IslandLife {
             })
             .map(|h| h.agent_id().to_string())
             .collect();
+        self.learn_beside_them(&at_work, dt_s)?;
+        let Some(money) = self.money.as_mut() else {
+            return Ok(());
+        };
         for id in at_work {
             for enterprise in &mut money.enterprises {
                 if !self.actions.free_to_work_at(&id, &enterprise.name) {
@@ -5339,6 +5361,7 @@ impl IslandLife {
             self.fill_vacancies().map_err(IslandLifeError::Society)?;
             self.cash_in_the_leave_of_the_dead();
             self.take_people_in();
+            self.take_up_learning();
         }
         self.bill_homes()?;
         self.take_up_arrears()?;
@@ -7086,6 +7109,9 @@ impl IslandLife {
         // Absent from older islands, whose digests must not change.
         if !self.builders.is_empty() {
             h.update(canonical(&self.builders).as_bytes());
+        }
+        if !self.apprentices.is_empty() {
+            h.update(canonical(&self.apprentices).as_bytes());
         }
         if !self.accidents.is_empty() {
             h.update(canonical(&self.accidents).as_bytes());

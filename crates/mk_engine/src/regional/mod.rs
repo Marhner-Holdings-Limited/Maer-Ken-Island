@@ -5,6 +5,7 @@
 pub mod accidents;
 pub mod actions;
 pub mod agent_construction;
+pub mod apprentices;
 pub mod at_sea;
 pub mod bottled_gas;
 pub mod boundary;

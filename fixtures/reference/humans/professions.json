@@ -1,0 +1,74 @@
+{
+  "id": "professions",
+  "domain": "humans",
+  "title": "How much learning a doctor, a nurse and a teacher need",
+  "retrieved": "2026-12-30",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "nzqa_credit",
+      "citation": "New Zealand Qualifications Authority. About New Zealand qualifications and credentials; https://www2.nzqa.govt.nz/qualifications-and-standards/about-qualifications-and-credentials/",
+      "licence": "NZQA, facts cited"
+    },
+    {
+      "key": "nzqa_nursing",
+      "citation": "New Zealand Qualifications Authority. Qualification overview: Bachelor of Nursing, level 7; https://www.nzqa.govt.nz/nzqf/search/viewQualification.do?selectedItemKey=4775",
+      "licence": "NZQA, facts cited"
+    },
+    {
+      "key": "waikato_teaching",
+      "citation": "University of Waikato. Bachelor of Teaching; https://www.waikato.ac.nz/study/qualifications/bachelor-of-teaching/",
+      "licence": "University of Waikato, facts cited"
+    },
+    {
+      "key": "auckland_mbchb",
+      "citation": "University of Auckland Calendar. Regulations - Medical and Health Sciences: Bachelor of Medicine and Bachelor of Surgery; https://www.calendar.auckland.ac.nz/en/progreg/regulations-medical-and-health-sciences/mbchb.html",
+      "licence": "University of Auckland, facts cited"
+    }
+  ],
+  "items": [
+    {
+      "key": "learning_hours_per_credit",
+      "description": "Hours a learner typically spends for one credit, study on their own included",
+      "unit": "h/credit",
+      "source": "nzqa_credit",
+      "confidence": "medium",
+      "note": "Read in a search engine's excerpt of the page: the site refuses automated reading.",
+      "value": {
+        "point": 10
+      }
+    },
+    {
+      "key": "nurse_credits",
+      "description": "Credits in the degree that makes a registered nurse",
+      "unit": "credits",
+      "source": "nzqa_nursing",
+      "confidence": "medium",
+      "note": "Read in a search engine's excerpt of the page.",
+      "value": {
+        "point": 360
+      }
+    },
+    {
+      "key": "teacher_credits",
+      "description": "Points in the degree that makes a teacher, over three years",
+      "unit": "credits",
+      "source": "waikato_teaching",
+      "confidence": "high",
+      "value": {
+        "point": 360
+      }
+    },
+    {
+      "key": "doctor_credits",
+      "description": "Points in the degree that makes a doctor, over six full-time years",
+      "unit": "credits",
+      "source": "auckland_mbchb",
+      "confidence": "medium",
+      "note": "Read in a search engine's excerpt of the page. A house officer's years after the degree are not in it.",
+      "value": {
+        "point": 720
+      }
+    }
+  ]
+}

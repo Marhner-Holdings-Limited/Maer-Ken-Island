@@ -879,3 +879,63 @@ fn people_leave_a_job_for_one_they_would_sooner_have() {
     let (life, worker) = a_day_with_a_post_open(-1.0, 1.0);
     assert!(at(&life, town::HEALTH, &worker), "they stay");
 }
+
+/// Somebody without a job learns a profession beside whoever practises it,
+/// for as long as the degree takes, and can then follow them; nobody else can.
+#[test]
+fn a_profession_is_learnt_beside_whoever_practises_it() {
+    use mk_engine::regional::apprentices::Profession;
+    let mut life = island();
+    fund(&mut life, 1_000_000).unwrap();
+    let dir = mk_engine::validation::default_reference_dir();
+    let library = &mk_engine::validation::ReferenceLibrary::load(&dir).unwrap();
+    assert_eq!(Profession::Teacher.hours(library), Ok(3_600.0));
+    assert_eq!(Profession::Doctor.hours(library), Ok(7_200.0));
+    for _ in 0..3 * 86_400 / STEP {
+        life.advance(STEP).unwrap();
+    }
+    let teacher = Profession::Teacher;
+    let pupil = life.apprentices.learning[&teacher].clone();
+    let businesses = &life.money.as_ref().unwrap().enterprises;
+    let mut staff = businesses.iter().flat_map(|e| &e.staff);
+    assert!(staff.all(|s| s.person != pupil), "they have no job");
+    let learnt = life.apprentices.hours[&pupil][&teacher];
+    assert!(learnt > 0.0 && learnt < 3.0 * 24.0, "{learnt} h");
+    assert!(!life.has_learnt(&pupil, teacher));
+    let restored = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    assert_eq!(restored.state_digest(), life.state_digest());
+
+    // The teacher dies. Whoever is half taught cannot follow them.
+    let school = life.money.as_mut().unwrap();
+    let school = school.register_enterprise(town::SCHOOL);
+    let old = school.staff[0].person.clone();
+    school.resign(&old).unwrap();
+    life.humans
+        .registry
+        .get_human_mut(&old)
+        .unwrap()
+        .profile
+        .status = mk_core::human::HumanStatus::Dead;
+    let teaches = |life: &IslandLife| {
+        let school = life.money.as_ref().unwrap().enterprise(town::SCHOOL);
+        school.unwrap().staff.first().map(|s| s.person.clone())
+    };
+    let mut lost = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    for _ in 0..2 * 86_400 / STEP {
+        lost.advance(STEP).unwrap();
+    }
+    assert_eq!(teaches(&lost), None);
+    assert_eq!(
+        lost.apprentices.hours[&pupil][&teacher], learnt,
+        "no teacher"
+    );
+
+    // Whoever learnt it all can.
+    let hours = life.apprentices.hours.get_mut(&pupil).unwrap();
+    hours.insert(teacher, 3_600.0);
+    for _ in 0..2 * 86_400 / STEP {
+        life.advance(STEP).unwrap();
+    }
+    assert_eq!(teaches(&life), Some(pupil));
+    life.audit_society().unwrap();
+}
