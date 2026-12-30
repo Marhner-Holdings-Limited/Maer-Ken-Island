@@ -56,6 +56,10 @@ pub struct Chickenpox {
     pub known_of: usize,
     /// Those of them who never had it. Everybody else carries it.
     pub never_had: BTreeSet<String>,
+    /// Small babies whose mother had it before they were born: for a while
+    /// what she has against it guards them.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub guarded: BTreeSet<String>,
     pub cases: BTreeMap<String, Case>,
 }
 
@@ -77,6 +81,8 @@ pub struct ChickenpoxModel {
     /// Chance of catching it from somebody under the same roof the whole time
     /// they can pass it on: chickenpox, and shingles.
     at_home: [f64; 2],
+    /// Until what age a baby whose mother had it is safe from it.
+    guarded_years: f64,
     incubation_s: f64,
     /// Before the rash, and after it.
     catching_before_s: f64,
@@ -124,6 +130,7 @@ impl ChickenpoxModel {
             shingles_per_year: table(item("shingles_by_age"))?
                 .map(|per_10_000: f64| per_10_000 / 1.0e4),
             at_home: [caught, caught * point("shingles_infectiousness")?],
+            guarded_years: point("chickenpox_guarded_months")? / 12.0,
             incubation_s: middle("chickenpox_incubation_days")? * DAY_S,
             catching_before_s: middle("chickenpox_catching_before_rash_days")? * DAY_S,
             crusted_s: point("chickenpox_crusted_days")? * DAY_S,
@@ -243,9 +250,17 @@ impl IslandLife {
             .map(|h| (h.agent_id().to_string(), h.development.age_years))
             .collect();
         self.illness.chickenpox.known_of += new.len();
-        for (id, age) in new {
-            if self.chance(&id, HAD_IT_EPOCH, 0) >= model.had_it_by(age) {
-                self.illness.chickenpox.never_had.insert(id);
+        for (id, age) in &new {
+            if self.chance(&id, HAD_IT_EPOCH, 0) >= model.had_it_by(*age) {
+                self.illness.chickenpox.never_had.insert(id.clone());
+            }
+        }
+        for (id, _) in new.iter().filter(|(_, age)| *age < model.guarded_years) {
+            let human = self.humans.registry.get_human(id);
+            let mother = human.and_then(|h| h.parent_agent_ids()).map(|(_, m)| m);
+            let pox = &mut self.illness.chickenpox;
+            if mother.is_some_and(|m| !pox.never_had.contains(&m)) {
+                pox.guarded.insert(id.clone());
             }
         }
 
@@ -261,6 +276,13 @@ impl IslandLife {
             let pox = &mut self.illness.chickenpox;
             pox.never_had.retain(|id| alive.contains(id.as_str()));
             pox.cases.retain(|id, _| alive.contains(id.as_str()));
+            let grown_out: BTreeSet<&str> = living
+                .iter()
+                .filter(|(_, age)| *age >= model.guarded_years)
+                .map(|(id, _)| id.as_str())
+                .collect();
+            pox.guarded
+                .retain(|id| alive.contains(id.as_str()) && !grown_out.contains(id.as_str()));
         }
 
         // It breaks out again in whoever carries it.
@@ -289,6 +311,9 @@ impl IslandLife {
             let never_had: Vec<String> =
                 self.illness.chickenpox.never_had.iter().cloned().collect();
             for id in never_had {
+                if self.illness.chickenpox.guarded.contains(&id) {
+                    continue;
+                }
                 let per_s: f64 = catching
                     .iter()
                     .filter(|(other, _)| self.under_one_roof(&id, other))
@@ -336,6 +361,7 @@ impl IslandLife {
             let per_s = self.illness_model.chickenpox.passes_on_per_s(case, now_s);
             if per_s > 0.0
                 && pox.never_had.contains(id)
+                && !pox.guarded.contains(id)
                 // Those who live together are counted by the hour.
                 && !self.under_one_roof(id, other)
                 && self.chance(id, TALKING_EPOCH, now_s) < 1.0 - (-per_s * dt_s).exp()
@@ -576,6 +602,61 @@ mod tests {
         assert!(!alive(&life, &id));
         let h = life.humans.registry.get_human(&id).unwrap();
         assert_eq!(h.death_reason.as_deref(), Some("chickenpox"));
+    }
+
+    #[test]
+    fn a_small_baby_is_guarded_if_its_mother_had_it() {
+        let mut life = island();
+        life.advance(3_600).unwrap();
+        let (baby, father, mother) = life
+            .humans
+            .registry
+            .iter()
+            .filter(|h| h.development.age_years < 18.0)
+            .find_map(|h| {
+                let (father, mother) = h.parent_agent_ids()?;
+                Some((h.agent_id().to_string(), father, mother))
+            })
+            .unwrap();
+        // Bout after bout of shingles at home, and whether the child catches
+        // chickenpox from its father.
+        let catches_it = |life: &IslandLife, months: f64, mother_had_it: bool| {
+            let mut life = IslandLife::restore(canon(), life.snapshot()).unwrap();
+            let h = life.humans.registry.get_human_mut(&baby).unwrap();
+            h.development.age_years = months / 12.0;
+            let at = h.position;
+            // They are both at home.
+            let h = life.humans.registry.get_human_mut(&father).unwrap();
+            h.set_runtime_position(at);
+            let never_had = &mut life.illness.chickenpox.never_had;
+            never_had.clear();
+            never_had.insert(baby.clone());
+            if !mother_had_it {
+                never_had.insert(mother.clone());
+            }
+            // Everybody is looked at as if the baby had just been born.
+            life.illness.chickenpox.known_of = 0;
+            life.chickenpox_step(0.0);
+            assert_eq!(
+                life.illness.chickenpox.never_had.contains(&mother),
+                !mother_had_it
+            );
+            life.illness.chickenpox.never_had.remove(&father);
+            let restored = IslandLife::restore(canon(), life.snapshot()).unwrap();
+            assert_eq!(restored.state_digest(), life.state_digest());
+            for _ in 0..60 {
+                life.illness.chickenpox.cases.remove(&father);
+                life.break_out(&father);
+                for _ in 0..24 * 9 {
+                    life.sim_time_s += 3_600;
+                    life.chickenpox_step(3_600.0);
+                }
+            }
+            !life.illness.chickenpox.never_had.contains(&baby)
+        };
+        assert!(!catches_it(&life, 1.0, true));
+        assert!(catches_it(&life, 1.0, false), "she had nothing to give it");
+        assert!(catches_it(&life, 4.0, true), "it has worn off");
     }
 
     #[test]

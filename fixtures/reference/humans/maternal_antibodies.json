@@ -1,0 +1,26 @@
+{
+  "id": "maternal_antibodies",
+  "domain": "humans",
+  "title": "How long a mother's antibodies guard her baby",
+  "retrieved": "2026-12-30",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "waaijenborg2013",
+      "citation": "Waaijenborg S, Hahne SJM, Mollema L, et al. (2013). Waning of maternal antibodies against measles, mumps, rubella, and varicella in communities with contrasting vaccination coverage. Journal of Infectious Diseases 208(1):10-16. doi:10.1093/infdis/jit143 (abstract)",
+      "licence": "cited facts"
+    }
+  ],
+  "items": [
+    {
+      "key": "chickenpox_guarded_months",
+      "description": "How long infants are protected against chickenpox by their mother's antibodies, Netherlands 2006-2007. Other surveys find most have lost them by 5 or 6 months",
+      "unit": "months",
+      "source": "waaijenborg2013",
+      "confidence": "medium",
+      "value": {
+        "point": 3.4
+      }
+    }
+  ]
+}

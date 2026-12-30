@@ -1,5 +1,17 @@
 # Handoff
 
+## Friends build, babies grow, dusk lasts — 2026-12-30
+
+- Friends of 90 hours or more with a home and nothing pressing to do go out
+  and help whoever is building their hut, and go home again
+  (`regional/own_roof.rs`, `friends_lend_a_hand`). D92.
+- A child eats what it grows by, and the ledger's body grows with it; before,
+  it gained weight out of nothing (`IslandLife::grow`). D85.
+- A baby whose mother had chickenpox before the birth cannot catch it for 3.4
+  months (`regional/chickenpox.rs`, `guarded`). D88.
+- It is dark once the sun is 6 degrees down, not as it sets
+  (`regional/sight.rs`, `is_dark_at`). D86.
+
 ## The town cooks, and takes its holidays — 2026-12-30
 
 - A town household cooks before it eats, as the founders' house does
