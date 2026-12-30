@@ -165,6 +165,17 @@ fn father_of(human: &crate::humans::HumanBeing) -> Option<String> {
         .filter(|f| !f.is_empty())
 }
 
+/// How `human` came to be, as their birth record names it.
+fn birth_id_of(human: &crate::humans::HumanBeing) -> Option<String> {
+    human.profile.canonical_schema.as_ref().and_then(|s| {
+        s.reproductive_systems
+            .genetics_system
+            .birth_records
+            .last()
+            .map(|r| r.birth_id.clone())
+    })
+}
+
 pub(super) fn mother_of(human: &crate::humans::HumanBeing) -> Option<String> {
     human
         .profile
@@ -6225,6 +6236,19 @@ impl IslandLife {
         if self.physiques.genomes.is_empty() {
             self.physiques.day = self.sim_time_s / 86_400;
         }
+        // Saved before the island carried the genes of hair and eyes.
+        let uncoloured: Vec<String> = self
+            .humans
+            .registry
+            .iter()
+            .filter(|h| {
+                matches!(h.profile.status, mk_core::human::HumanStatus::Alive)
+                    && self.physiques.genomes.contains_key(h.agent_id())
+                    && self.physiques.lacks_colour(h.agent_id())
+            })
+            .map(|h| h.agent_id().to_string())
+            .collect();
+        self.colour(uncoloured, false);
         type Newcomer = (String, bool, f64, f64, Option<(String, String)>);
         let mut newcomers: Vec<Newcomer> = self
             .humans
@@ -6249,6 +6273,13 @@ impl IslandLife {
             .collect();
         newcomers.sort_by(|a, b| b.2.total_cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
         for (id, male, age_years, mass_kg, parents) in newcomers {
+            // Born here, or come with their family to found the town. Anyone
+            // else was given looks by whoever made them, and keeps them.
+            let birth = self.humans.registry.get_human(&id).and_then(birth_id_of);
+            let newborn = birth.is_some_and(|birth| {
+                (age_years < 1.0 && birth.starts_with("birth_"))
+                    || (self.sim_time_s == 0 && birth.starts_with("arrived_"))
+            });
             let parents = parents.as_ref().map(|(m, f)| (m.as_str(), f.as_str()));
             self.physiques.admit(
                 &self.physique_models,
@@ -6259,6 +6290,68 @@ impl IslandLife {
                 mass_kg,
                 parents,
             );
+            self.colour(vec![id], newborn);
+        }
+    }
+
+    /// Give each of `ids` the genes of their hair and eyes, parents before
+    /// their children; the `newborn` take their colours from them.
+    fn colour(&mut self, ids: Vec<String>, newborn: bool) {
+        let registry = &self.humans.registry;
+        let eyes_of = |id: &str| {
+            registry
+                .get_human(id)
+                .map_or_else(String::new, |h| h.body.eye_color.clone())
+        };
+        type Uncoloured = (
+            f64,
+            String,
+            super::looks::Colours,
+            Option<[(String, String); 2]>,
+        );
+        let mut people: Vec<Uncoloured> = ids
+            .iter()
+            .filter_map(|id| registry.get_human(id))
+            .map(|h| {
+                let parents = mother_of(h).zip(father_of(h)).map(|(m, f)| {
+                    let eyes = [eyes_of(&m), eyes_of(&f)];
+                    let [of_m, of_f] = eyes;
+                    [(m, of_m), (f, of_f)]
+                });
+                let looks = super::looks::Colours {
+                    hair: h.body.hair_color.clone(),
+                    eyes: h.body.eye_color.clone(),
+                };
+                (
+                    h.development.age_years,
+                    h.agent_id().to_string(),
+                    looks,
+                    parents,
+                )
+            })
+            .collect();
+        people.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        for (_, id, looks, parents) in people {
+            let shown = self.physiques.colour(
+                &self.physique_models,
+                &self.scenario.seed,
+                &id,
+                &looks,
+                parents
+                    .as_ref()
+                    .map(|[m, f]| [(m.0.as_str(), m.1.as_str()), (f.0.as_str(), f.1.as_str())]),
+                newborn,
+            );
+            let (Some(shown), Some(human)) = (shown, self.humans.registry.get_human_mut(&id))
+            else {
+                continue;
+            };
+            if let Some(schema) = human.profile.canonical_schema.as_mut() {
+                schema.body.appearance.hair_color = shown.hair.clone();
+                schema.body.appearance.eye_color = shown.eyes.clone();
+            }
+            human.body.hair_color = shown.hair;
+            human.body.eye_color = shown.eyes;
         }
     }
 
@@ -8558,6 +8651,71 @@ mod tests {
             household,
             "townsfolk do not live in the house"
         );
+    }
+
+    /// Everyone carries the genes of their hair and eyes: the town's
+    /// children take theirs from their parents, the founders keep the looks
+    /// they were made with, and an island saved before there were any gives
+    /// them to its people without changing how anyone looks.
+    #[test]
+    fn looks_come_from_the_parents_and_old_saves_keep_theirs() {
+        let mut life = small_patch_life();
+        let looks = |life: &IslandLife| -> BTreeMap<String, (String, String)> {
+            life.humans
+                .registry
+                .iter()
+                .map(|h| {
+                    let (hair, eyes) = (h.body.hair_color.clone(), h.body.eye_color.clone());
+                    if let Some(schema) = &h.profile.canonical_schema {
+                        if life.townsfolk.contains(h.agent_id()) {
+                            assert_eq!(schema.body.appearance.hair_color, hair);
+                            assert_eq!(schema.body.appearance.eye_color, eyes);
+                        }
+                    }
+                    (h.agent_id().to_string(), (hair, eyes))
+                })
+                .collect()
+        };
+        let before = looks(&life);
+        assert_eq!(before["Gem-K"], ("black".into(), "brown".into()));
+        assert_eq!(before["Gem-D"], ("brown".into(), "blue".into()));
+        let mut children = 0;
+        for h in life.humans.registry.iter() {
+            assert!(!life.physiques.lacks_colour(h.agent_id()));
+            let Some((mother, father)) = mother_of(h).zip(father_of(h)) else {
+                continue;
+            };
+            children += 1;
+            let genes = &life.physiques.genomes[h.agent_id()];
+            for (copy, parent) in [(&genes.maternal, mother), (&genes.paternal, father)] {
+                let parent = &life.physiques.genomes[&parent];
+                for (gene, allele) in copy.pigment.iter().enumerate() {
+                    assert!([&parent.maternal, &parent.paternal]
+                        .iter()
+                        .any(|p| p.pigment[gene] == *allele));
+                }
+            }
+        }
+        assert!(children > 0, "the town has children");
+
+        // Kept through a save, to the last bit.
+        let kept = IslandLife::restore(life.canon.clone(), life.snapshot()).unwrap();
+        assert_eq!(kept.state_digest(), life.state_digest());
+        assert_eq!(looks(&kept), before);
+
+        for genome in life.physiques.genomes.values_mut() {
+            genome.maternal.pigment.clear();
+            genome.paternal.pigment.clear();
+        }
+        let mut old = IslandLife::restore(life.canon.clone(), life.snapshot()).unwrap();
+        assert!(old.physiques.lacks_colour("Gem-K"));
+        old.admit_physiques();
+        assert!(old
+            .humans
+            .registry
+            .iter()
+            .all(|h| !old.physiques.lacks_colour(h.agent_id())));
+        assert_eq!(looks(&old), before);
     }
 
     /// The island keeps the founders' money (Task 7, D61): their sourced

@@ -30,6 +30,7 @@ fn a_child_born_mid_run_is_adopted_with_its_mothers_carbon_and_position() {
     let mut w = world();
     let mut child = HumanBeing::new("Baby-1".to_string(), BiologicalSex::Female);
     child.body.weight_kg = 3.3;
+    (child.body.hair_color, child.body.eye_color) = ("none".into(), "none".into());
     child.development = mk_engine::humans::DevelopmentSnapshot::new(0.3);
     child
         .profile
@@ -58,6 +59,11 @@ fn a_child_born_mid_run_is_adopted_with_its_mothers_carbon_and_position() {
         w.life.materials.is_registered("Baby-1"),
         "the newborn is in the books"
     );
+    let born = w.life.humans.registry.get_human("Baby-1").unwrap();
+    assert_ne!(born.body.hair_color, "none", "its genes give it its hair");
+    assert_ne!(born.body.eye_color, "none", "and its eyes");
+    let schema = born.profile.canonical_schema.as_ref().unwrap();
+    assert_eq!(schema.body.appearance.eye_color, born.body.eye_color);
     let after = w.life.materials.stock_of(Reservoir::HumanCarbon);
     assert!(
         (after - before).abs() < 1e-9,

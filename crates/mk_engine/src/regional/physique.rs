@@ -16,6 +16,7 @@
 
 use super::fitness::{BodyNow, Fitness, TrainingModels};
 use super::genome::{Genome, GenomeMap, Stream};
+use super::looks::Colours;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -84,6 +85,64 @@ impl Physiques {
         self.fitness.insert(id.to_string(), body);
     }
 
+    /// Whether `id` still lacks the genes of their hair and eyes: someone
+    /// new, or saved before the island carried them.
+    pub fn lacks_colour(&self, id: &str) -> bool {
+        self.genomes
+            .get(id)
+            .is_none_or(|g| g.maternal.pigment.is_empty() || g.paternal.pigment.is_empty())
+    }
+
+    /// Give `id`, who has a genome, the genes of their hair and eyes.
+    ///
+    /// Someone `newborn` to parents the island knows has the colours their
+    /// genes make, which are returned. Anyone else keeps the colours they
+    /// have (`looks`), and is given genes that could have made them.
+    /// `parents` are the mother's and father's ids and their eye colours.
+    pub fn colour(
+        &mut self,
+        models: &PhysiqueModels,
+        seed: &[u8; 32],
+        id: &str,
+        looks: &Colours,
+        parents: Option<[(&str, &str); 2]>,
+        newborn: bool,
+    ) -> Option<Colours> {
+        let model = &models.genome.pigment;
+        let mut stream = Stream::new(seed, &format!("looks:{id}"));
+        let genome = self.genomes.get(id)?;
+        let known = |parent: Option<(&str, &str)>| {
+            let g = parent.and_then(|(p, _)| self.genomes.get(p))?;
+            let (a, b) = (&g.maternal.pigment[..], &g.paternal.pigment[..]);
+            (!a.is_empty() && !b.is_empty()).then_some((a, b))
+        };
+        let (mother, father) = (known(parents.map(|p| p[0])), known(parents.map(|p| p[1])));
+        let (pair, shown) = if let (true, Some(parents)) = (newborn, parents) {
+            // A parent who died before the island carried these genes
+            // passes on what anyone might.
+            let mut copy = |own: &[u8]| {
+                if own.is_empty() {
+                    model.founding_copy(&mut stream)
+                } else {
+                    own.to_vec()
+                }
+            };
+            let pair = (
+                copy(&genome.maternal.pigment),
+                copy(&genome.paternal.pigment),
+            );
+            let eyes = parents.map(|(_, eyes)| eyes);
+            let shown = model.show((&pair.0, &pair.1), &eyes, &mut stream);
+            (pair, Some(shown))
+        } else {
+            (model.genes_behind(looks, mother, father, &mut stream), None)
+        };
+        let genome = self.genomes.get_mut(id)?;
+        genome.maternal.pigment = pair.0;
+        genome.paternal.pigment = pair.1;
+        shown
+    }
+
     /// Record `seconds` of work at `met`, carrying or lifting `load_kg`.
     pub fn record(
         &mut self,
@@ -149,6 +208,43 @@ mod tests {
             q.genomes["kid"].de_novo
         };
         assert_eq!(orphan, 0, "parents unknown to the island: a founder");
+    }
+
+    #[test]
+    fn a_newborn_shows_its_parents_genes_and_the_settled_keep_their_looks() {
+        let m = models();
+        let mut p = Physiques::default();
+        let looks = |hair: &str, eyes: &str| Colours {
+            hair: hair.into(),
+            eyes: eyes.into(),
+        };
+        let seed = [7; 32];
+        for (id, male) in [("mum", false), ("dad", true)] {
+            p.admit(&m, &seed, id, male, 30.0, 70.0, None);
+            assert!(p.lacks_colour(id));
+            let kept = p.colour(&m, &seed, id, &looks("blonde", "blue"), None, false);
+            assert_eq!(kept, None, "a founder keeps their looks");
+            assert!(!p.lacks_colour(id));
+        }
+        let parents = Some([("mum", "blue"), ("dad", "blue")]);
+        let mut brown_eyed = 0;
+        for n in 0..60 {
+            let id = format!("kid{n}");
+            p.admit(&m, &seed, &id, true, 0.0, 3.4, Some(("mum", "dad")));
+            // Conceived from parents who carry them, a child has them already.
+            assert!(!p.lacks_colour(&id));
+            let genes = p.genomes[&id].maternal.pigment.clone();
+            for (g, allele) in genes.iter().enumerate() {
+                let mum = &p.genomes["mum"];
+                assert!([mum.maternal.pigment[g], mum.paternal.pigment[g]].contains(allele));
+            }
+            let shown = p
+                .colour(&m, &seed, &id, &looks("black", "brown"), parents, true)
+                .expect("a newborn's colours are its genes'");
+            assert_eq!(p.genomes[&id].maternal.pigment, genes);
+            brown_eyed += u32::from(shown.eyes == "brown");
+        }
+        assert!(brown_eyed <= 6, "{brown_eyed} of 60 to blue-eyed parents");
     }
 
     #[test]

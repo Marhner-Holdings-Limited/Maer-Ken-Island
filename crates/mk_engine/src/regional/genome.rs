@@ -62,6 +62,8 @@ pub struct GenomeMap {
     pub mutation_rate_per_bp: f64,
     pub locus_spacing_bp: u64,
     pub traits: Vec<HeritableTrait>,
+    /// The genes of hair and eye colour that ride on these chromosomes.
+    pub pigment: super::looks::PigmentModel,
 }
 
 /// One copy of every chromosome. `chromosomes[22]` is the X or the Y.
@@ -69,6 +71,10 @@ pub struct GenomeMap {
 pub struct Haplotype {
     pub y: bool,
     pub chromosomes: Vec<Vec<Base>>,
+    /// The allele carried at each gene of hair and eye colour
+    /// ([`super::looks`]); empty in a person not yet given theirs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pigment: Vec<u8>,
 }
 
 /// A person's genome: the copy from their mother and the one from their
@@ -206,6 +212,7 @@ impl GenomeMap {
                 .ok_or("de_novo_mutation_rate: per_bp_per_generation")?,
             locus_spacing_bp: LOCUS_SPACING_BP,
             traits,
+            pigment: super::looks::PigmentModel::from_reference(library)?,
         })
     }
 
@@ -231,7 +238,11 @@ impl GenomeMap {
                 (0..self.loci(c)).map(|_| s.base()).collect()
             })
             .collect();
-        Haplotype { y, chromosomes }
+        Haplotype {
+            y,
+            chromosomes,
+            pigment: Vec::new(),
+        }
     }
 
     /// A founder: two unrelated copies and their own environment.
@@ -256,6 +267,10 @@ impl GenomeMap {
     ) -> (Haplotype, u32) {
         let mut mutations = 0;
         let mut chromosomes = Vec::with_capacity(X + 1);
+        let (first, second) = (&parent.maternal.pigment, &parent.paternal.pigment);
+        // Passed on only by someone who has them on both copies.
+        let coloured = !first.is_empty() && first.len() == second.len();
+        let mut pigment = if coloured { first.clone() } else { Vec::new() };
         for c in 0..=X {
             let (a, b) = (
                 &parent.maternal.chromosomes[c],
@@ -272,18 +287,28 @@ impl GenomeMap {
                 cuts.sort_unstable();
                 let mut from_b = s.uniform() < 0.5;
                 let mut next = cuts.iter().peekable();
-                (0..n)
+                let second_copy: Vec<bool> = (0..n)
                     .map(|i| {
                         while next.peek().is_some_and(|&&cut| cut <= i) {
                             next.next();
                             from_b = !from_b;
                         }
-                        if from_b {
-                            b[i]
-                        } else {
-                            a[i]
-                        }
+                        from_b
                     })
+                    .collect();
+                if coloured {
+                    // A gene goes with the stretch it lies on.
+                    for (gene, bp) in self.pigment.on_chromosome(c) {
+                        let i = ((bp / self.locus_spacing_bp) as usize).min(n - 1);
+                        if second_copy[i] {
+                            pigment[gene] = second[gene];
+                        }
+                    }
+                }
+                second_copy
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &from_b)| if from_b { b[i] } else { a[i] })
                     .collect()
             } else if y {
                 // A father's Y came from his father (D66: the pseudo-
@@ -302,7 +327,14 @@ impl GenomeMap {
             chromosomes.push(copy);
         }
         let y = !female && y;
-        (Haplotype { y, chromosomes }, mutations)
+        (
+            Haplotype {
+                y,
+                chromosomes,
+                pigment,
+            },
+            mutations,
+        )
     }
 
     /// A child of `mother` and `father`, of the sex the runtime gave it.
