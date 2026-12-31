@@ -1,5 +1,20 @@
 # Handoff
 
+## The founders cover the farm's pay — 2026-12-31
+
+- On payday Gem-D and Gem-K make up what the estate farm is short of, by share,
+  as they do for the clinic and the school (owner, 2026-12-31;
+  `town::OWNERS_COVER_PAY`, D82). The money goes into the farm's account and the
+  farm pays its grower from there.
+- Before it the farm lost its grower about every 28 days. Side by side over one
+  year, it ended with no grower and an empty stall without the cover, and with a
+  grower, 2,828 kg of potatoes and 483 kg of lamb with it. It cost the founders
+  about $12,700 between them.
+- Next, before any seasons: the garden is one hectare, sized for about nine, and
+  the farm is to feed everybody on the island (owner, 2026-12-31).
+- `crates/mk_engine/tests/island_long_run.rs` runs several years and reports
+  each month. It is run by hand: about an hour a year.
+
 ## Migraine, and cystitis — 2026-12-31
 
 - A quarter of women and one man in thirteen between 20 and 65 have migraine:
@@ -45,8 +60,8 @@
   but nobody in it 41% of the time. The farm cannot pay a full-time grower, so
   growers leave about every 28 days, and it takes 10 to 21 days to replace
   them. Stock rises about 20 kg a day with a grower through the first four and
-  falls about 28 without. Whether the founders cover the farm's pay each
-  payday, as they do the clinic's, is the owner's to say.
+  falls about 28 without. The founders have covered the farm's pay
+  since the owner said so later that day (above).
 
 ## Curiosity and courtship wear off — 2026-12-31
 

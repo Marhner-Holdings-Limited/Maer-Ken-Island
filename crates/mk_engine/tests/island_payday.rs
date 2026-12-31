@@ -17,7 +17,7 @@ use mk_engine::regional::actions::{
 use mk_engine::regional::commands::{Applied, IslandCommand};
 use mk_engine::regional::create_human::{CreateLocation, IslandCreateHuman};
 use mk_engine::regional::economy::enterprise::{Enterprise, PayReference, PAY_PERIOD_S};
-use mk_engine::regional::economy::money::Holder;
+use mk_engine::regional::economy::money::{Holder, Movement};
 use mk_engine::regional::embodiment::{AdmitExternalAccountRequest, DisconnectFallbackPolicy};
 use mk_engine::regional::geophysics::is_buildable_cell;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
@@ -473,6 +473,9 @@ fn the_founders_make_up_the_clinics_pay_while_they_have_the_money() {
     let spare = founders(&life)[1] - 1_000;
     move_money(&mut life, &person("Gem-K"), &Holder::Bank, spare);
     let [d, k] = founders(&life);
+    // The farm has takings of its own, so what it is short of is not its bill.
+    let books = life.money.as_mut().unwrap();
+    books.register_enterprise(town::ESTATE_FARM).staff.clear();
 
     reach_payday(&mut life);
 
@@ -975,5 +978,61 @@ fn a_farm_its_grower_left_unpaid_opens_again() {
         "{slip:?}"
     );
     assert_eq!(farm(&life).staff.len(), 1, "somebody takes it on");
+    life.audit_society().unwrap();
+}
+
+/// The farm keeps its grower: the founders make up what it is short of on
+/// payday, before anybody has to walk out.
+#[test]
+fn the_founders_make_up_the_farms_pay_and_the_grower_stays() {
+    let mut life = island();
+    let farm = |life: &IslandLife| {
+        let money = life.money.as_ref().unwrap();
+        money.enterprise(town::ESTATE_FARM).unwrap().clone()
+    };
+    let grower = farm(&life).staff[0].person.clone();
+    let till = balance(&life, &farm(&life).holder());
+    if till > 0 {
+        let holder = farm(&life).holder();
+        move_money(&mut life, &holder, &Holder::Bank, till);
+    }
+    let books = life.money.as_mut().unwrap();
+    let books = books.register_enterprise(town::ESTATE_FARM);
+    books.record_hours(&pay(), &grower, 10.0).unwrap();
+    let takings = farm(&life).month_income;
+
+    call_payday(&mut life);
+    for _ in 0..3 * 86_400 / STEP {
+        if farm(&life).payroll_due_s.is_none() {
+            break;
+        }
+        life.advance(STEP).unwrap();
+    }
+
+    let slip = farm(&life).payslips.last().cloned();
+    let slip = slip.expect("the grower's pay was processed");
+    assert!(
+        slip.person == grower && slip.paid > 0 && slip.owed == 0,
+        "{slip:?}"
+    );
+    assert!(farm(&life).staff.iter().any(|s| s.person == grower));
+    // It came through the farm's account, from both founders alike.
+    let ledger = &life.money.as_ref().unwrap().ledger;
+    let put_in = |founder: &str| -> i64 {
+        let to = Holder::Enterprise(town::ESTATE_FARM.into());
+        let from = Movement::Paid {
+            from: person(founder),
+        };
+        ledger
+            .log()
+            .iter()
+            .filter(|t| t.memo == "owners cover wages" && t.to == to && t.movement == from)
+            .map(|t| t.cents)
+            .sum()
+    };
+    let (d, k) = (put_in("Gem-D"), put_in("Gem-K"));
+    assert!(d > 0 && (d - k).abs() <= 1, "{d} and {k} cents");
+    let sold = farm(&life).month_income - takings;
+    assert!(sold < d + k, "their money is not takings");
     life.audit_society().unwrap();
 }
