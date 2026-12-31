@@ -1,5 +1,16 @@
 # Handoff
 
+## People step in when somebody is attacked — 2026-12-31
+
+- Grown people who see somebody hit may step in, by the odds filmed in 81
+  street assaults: mostly those who know one of the two (`humans/stepping_in.rs`,
+  D96). The blow lands all the same and the attacker may strike again. The one
+  hit is grateful and holds less against whoever helped.
+- How often helpers are hurt is left out: the paper that counted it could not
+  be read (Liebst, Philpot, Levine and Lindegaard 2020, Psychology of
+  Violence).
+- Nobody is attacked in the simulated week, so its digest does not move.
+
 ## Stored food goes bad, and why the stall runs out — 2026-12-31
 
 - Potatoes lose a tenth of themselves in four months on the stall, in larders

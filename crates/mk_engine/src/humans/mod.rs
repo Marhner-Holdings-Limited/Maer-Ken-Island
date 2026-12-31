@@ -52,6 +52,7 @@ pub mod sleep;
 pub mod social_cognition;
 pub mod social_systems;
 pub mod spawn;
+mod stepping_in;
 pub mod sunshine;
 pub mod technology;
 pub mod thought;
@@ -1440,8 +1441,9 @@ impl HumanSystem {
                     crate::io::global_events::log_human_died(tick, &agent_id, age, Some("assault"));
                     newly_dead.push((agent_id, age, "assault".to_string()));
                 } else {
-                    let victim = self.registry.get_all_humans()[target_index].agent_id();
-                    self.attacked.push(victim.to_string());
+                    self.attacked
+                        .push(humans[target_index].agent_id().to_string());
+                    stepping_in::step_in(humans, source_index, target_index, tick, rng_registry);
                 }
             }
         }
@@ -3363,6 +3365,61 @@ mod tests {
         let held = humans[1].grudge_against("attacker");
         feel_the_violence(&mut humans, 1, 0, 0.2);
         assert!(humans[1].grudge_against("attacker") < held);
+    }
+
+    #[test]
+    fn whoever_is_hit_in_front_of_friends_is_stood_up_for() {
+        use mk_core::grid::{Grid2, GridSpec};
+        let mut system = HumanSystem::new();
+        let here = GridPosition::new(18, 36);
+        for name in ["attacker", "victim", "friend a", "friend b", "friend c"] {
+            let mut human = HumanBeing::new(name.to_string(), BiologicalSex::Male);
+            human.development.age_years = 30.0;
+            human.set_runtime_position(here);
+            human.time_together.insert("victim".into(), 300.0);
+            system.registry.add_human_no_storage(human);
+        }
+        let grid = GridSpec::new(36, 72);
+        let topology =
+            crate::topology::GridTopology::planetary(&grid, mk_core::grid::CANON_PLANET_RADIUS_M);
+        let land = Grid2::new(&grid, 100.0);
+        let mut economy = crate::resource_economy::ResourceEconomyState::new();
+        let rng = mk_core::rng::RngRegistry::new([3; 32]);
+        for tick in 0..10 {
+            system.step_on_with_decisions(
+                1.0 / 525_960.0,
+                tick,
+                &rng,
+                &topology,
+                &mut economy,
+                &land,
+                |_, _| AgentWorldObservation {
+                    social_density: 1.0,
+                    ..Default::default()
+                },
+                None,
+                |human, _, _| {
+                    let (kind, intensity) = match human.agent_id() {
+                        "attacker" => (ActionKind::Harm, 0.05),
+                        _ => (ActionKind::Idle, 0.0),
+                    };
+                    Some(AgentAction { kind, intensity })
+                },
+            );
+        }
+        let stirred = |id: &str, feeling| {
+            let human = system.registry.get_human(id).unwrap();
+            human.emotion.stirred(feeling)
+        };
+        let hit: Vec<&str> = ["victim", "friend a", "friend b", "friend c"]
+            .into_iter()
+            .filter(|id| system.registry.get_human(id).unwrap().body.injury > 0.0)
+            .collect();
+        assert!(!hit.is_empty(), "the blows land all the same");
+        assert!(hit
+            .iter()
+            .any(|id| stirred(id, emotion::Feeling::Gratitude) > 0.1));
+        assert_eq!(stirred("attacker", emotion::Feeling::Gratitude), 0.0);
     }
 
     #[test]

@@ -1,0 +1,136 @@
+{
+  "id": "stepping_in",
+  "domain": "humans",
+  "title": "Who steps in when somebody is attacked in front of them",
+  "retrieved": "2026-12-31",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "liebst_2019",
+      "citation": "Liebst LS, Philpot R, Bernasco W, Dausel KL, Ejbye-Ernst P, Nicolaisen MH, Lindegaard MR (2019). Social relations and presence of others predict bystander intervention: Evidence from violent incidents captured on CCTV. Aggressive Behavior 45(6), 598-609. doi:10.1002/ab.21853. Read in full, PMC6790599.",
+      "licence": "Facts cited with attribution"
+    }
+  ],
+  "items": [
+    {
+      "key": "stepping_in_odds",
+      "description": "Odds ratios for a bystander stepping in to a street assault",
+      "unit": "odds ratio",
+      "source": "liebst_2019",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "quantity",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "knows_somebody_fighting",
+              "values": [
+                20.52
+              ]
+            },
+            {
+              "label": "two_sd_more_bystanders",
+              "values": [
+                0.28
+              ]
+            },
+            {
+              "label": "man",
+              "values": [
+                3.6
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Table A3. The first two are from the model with only those two in it, the third from the model with the controls, where the first two are 18.71 and 0.24. 95% intervals: 9.98-42.17, 0.15-0.52, 1.98-6.55. Knowing somebody runs from having met that day to family. Police-reported assaults in central Copenhagen, 2010-2012, 71% at night by bars."
+    },
+    {
+      "key": "stepping_in_filmed",
+      "description": "What the 81 films showed: who was watched, how many were there and what they did",
+      "unit": "counts; shares",
+      "source": "liebst_2019",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "quantity",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "fights",
+              "values": [
+                81
+              ]
+            },
+            {
+              "label": "all_who_stepped_in",
+              "values": [
+                217
+              ]
+            },
+            {
+              "label": "watched",
+              "values": [
+                747
+              ]
+            },
+            {
+              "label": "stepped_in",
+              "values": [
+                0.29
+              ]
+            },
+            {
+              "label": "only_calming",
+              "values": [
+                0.2
+              ]
+            },
+            {
+              "label": "only_joining",
+              "values": [
+                0.05
+              ]
+            },
+            {
+              "label": "both",
+              "values": [
+                0.04
+              ]
+            },
+            {
+              "label": "knew_somebody",
+              "values": [
+                0.29
+              ]
+            },
+            {
+              "label": "men",
+              "values": [
+                0.69
+              ]
+            },
+            {
+              "label": "bystanders_mean",
+              "values": [
+                18.28
+              ]
+            },
+            {
+              "label": "bystanders_sd",
+              "values": [
+                13.73
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Table 1, unweighted, and section 2.8.1. Everybody who stepped in was watched and only a sample of those who did not, so 0.29 is not the share of all bystanders who did. The text gives 215 or 217 who stepped in; 217 is used."
+    }
+  ]
+}
