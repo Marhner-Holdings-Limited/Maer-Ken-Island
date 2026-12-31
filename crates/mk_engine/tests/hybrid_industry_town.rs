@@ -718,7 +718,7 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
         economy
             .run_all_payrolls(&pay, month_end)
             .expect("staff are paid");
-        let closes = economy.advance(month_end).expect("month closes");
+        let closes = economy.advance(month_end, &pay).expect("month closes");
         assert!(!closes.is_empty());
         economy
             .ledger

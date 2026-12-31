@@ -767,13 +767,17 @@ impl IslandEconomy {
     /// Run every month that has ended by `now_s`: the bank takes its
     /// instalments, each business closes its month and pays its dividends,
     /// and the ledger must still balance.
-    pub fn advance(&mut self, now_s: u64) -> Result<Vec<MonthClose>, IslandEconomyError> {
+    pub fn advance(
+        &mut self,
+        now_s: u64,
+        pay: &PayReference,
+    ) -> Result<Vec<MonthClose>, IslandEconomyError> {
         let mut closes = Vec::new();
         while now_s >= self.next_month_s {
             let at_s = self.next_month_s;
             self.ledger.service_loans(at_s);
             for enterprise in &mut self.enterprises {
-                closes.push(enterprise.close_month(&mut self.ledger, at_s)?);
+                closes.push(enterprise.close_month(&mut self.ledger, pay, at_s)?);
             }
             self.ledger.audit()?;
             self.next_month_s += self.month_s;
@@ -795,11 +799,13 @@ mod tests {
     #[test]
     fn the_books_open_with_the_founders_deposits_and_close_each_month() {
         let finance = finance();
+        let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
+        let pay = PayReference::from_reference(&library).unwrap();
         let year_s = 12 * 1_000;
         let mut economy = IslandEconomy::open(&finance, year_s, 0, &[PETROLEUM]).unwrap();
         assert_eq!(economy.ledger.issued(), 2 * finance.founder_opening_cents);
         assert!(
-            economy.advance(999).unwrap().is_empty(),
+            economy.advance(999, &pay).unwrap().is_empty(),
             "the month runs on"
         );
 
@@ -810,7 +816,7 @@ mod tests {
             .issue(500, company, 10_000, "takings")
             .unwrap();
         economy.enterprises[0].book_income(10_000);
-        let closes = economy.advance(2_500).unwrap();
+        let closes = economy.advance(2_500, &pay).unwrap();
         assert_eq!(closes.len(), 2, "two months ended");
         assert_eq!(closes[0].profit, 10_000);
         assert_eq!(

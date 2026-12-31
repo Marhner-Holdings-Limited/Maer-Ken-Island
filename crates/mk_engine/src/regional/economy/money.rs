@@ -485,7 +485,8 @@ impl BillingAccount {
 }
 
 /// Pay out an enterprise's month: [`PAYOUT_SHARE`] of `profit` to its
-/// shareholders by share, the rest kept by the business. A loss pays
+/// shareholders by share, but no more than the `spare` it has over what it
+/// owes, the rest kept by the business. A loss pays
 /// nothing (the business bears it from its own account). Shares are whole
 /// cents to each holder in order, with any cent left by rounding kept by the
 /// business. Returns what was paid to each.
@@ -494,12 +495,13 @@ pub fn pay_dividends(
     at_s: u64,
     enterprise: &Holder,
     profit: Cents,
+    spare: Cents,
     shareholders: &[(Holder, f64)],
 ) -> Result<Vec<(Holder, Cents)>, MoneyError> {
-    if profit <= 0 {
+    if profit <= 0 || spare <= 0 {
         return Ok(Vec::new());
     }
-    let pool = (profit as f64 * PAYOUT_SHARE).floor() as Cents;
+    let pool = ((profit as f64 * PAYOUT_SHARE).floor() as Cents).min(spare);
     let paid: Vec<(Holder, Cents)> = shareholders
         .iter()
         .map(|(holder, share)| (holder.clone(), (pool as f64 * share).floor() as Cents))
@@ -731,7 +733,15 @@ mod tests {
         ledger
             .issue(0, hydro.clone(), 1_000_000, "takings")
             .unwrap();
-        let paid = pay_dividends(&mut ledger, 1, &hydro, 400_001, &founders_shares()).unwrap();
+        let paid = pay_dividends(
+            &mut ledger,
+            1,
+            &hydro,
+            400_001,
+            1_000_000,
+            &founders_shares(),
+        )
+        .unwrap();
         // Half of 400,001 is 200,000 (the odd cent stays); each founder 100,000.
         assert_eq!(
             paid,
@@ -739,7 +749,7 @@ mod tests {
         );
         assert_eq!(ledger.balance(&hydro), 800_000);
         assert!(
-            pay_dividends(&mut ledger, 2, &hydro, -5, &founders_shares())
+            pay_dividends(&mut ledger, 2, &hydro, -5, 800_000, &founders_shares())
                 .unwrap()
                 .is_empty()
         );
@@ -796,7 +806,7 @@ mod tests {
         let shop = Holder::Enterprise("shop".to_string());
         ledger.issue(0, shop.clone(), 150, "takings").unwrap();
         // A 400-cent profit pays 100 to each founder; the shop holds 150.
-        assert!(pay_dividends(&mut ledger, 1, &shop, 400, &founders_shares()).is_err());
+        assert!(pay_dividends(&mut ledger, 1, &shop, 400, 400, &founders_shares()).is_err());
         assert_eq!(ledger.balance(&shop), 150);
         assert_eq!(ledger.balance(&person("Gem-D")), 0);
         ledger.audit().unwrap();

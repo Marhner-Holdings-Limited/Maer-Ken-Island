@@ -1,5 +1,20 @@
 # Handoff
 
+## Staff before owners, and the first hour's light — 2026-12-30
+
+- A business pays its owners a dividend only out of what it holds over the pay
+  it owes (`Enterprise::close_month`). The farm paid one in a month its grower
+  left unpaid. D61.
+- A new island starts with the light and warmth of its own time of day
+  (`RegionalPhysicalState::from_geophysics`). The spin-up is two whole years,
+  which is not a whole number of days, so the first hour of the first night was
+  sunny.
+- Open: the town's farm cannot pay a full-time grower. Potatoes bring in about
+  $800 in ten island days against $2,200 in wages; the lamb comes only after a
+  worked year. The grower leaves unpaid every four weeks, the stall has nobody
+  for ten days, and the founders then settle up (D82). Paying it as they pay
+  the clinic and school is for the owner to decide.
+
 ## Friends build, babies grow, dusk lasts — 2026-12-30
 
 - Friends of 90 hours or more with a home and nothing pressing to do go out

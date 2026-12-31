@@ -545,14 +545,19 @@ impl Enterprise {
     }
 
     /// Close the month: profit is takings less costs, half of a profit is
-    /// paid to the shareholders, and the month starts again.
+    /// paid to the shareholders, and the month starts again. What is owed for
+    /// work already done is kept back: a company may pay its owners only if
+    /// it can still pay its debts (Companies Act 1993, ss 4 and 52).
     pub fn close_month(
         &mut self,
         ledger: &mut MoneyLedger,
+        pay: &PayReference,
         at_s: u64,
     ) -> Result<MonthClose, EnterpriseError> {
         let profit = self.month_income - self.month_costs;
-        let dividends = pay_dividends(ledger, at_s, &self.holder(), profit, &self.shareholders)?;
+        let holder = self.holder();
+        let spare = ledger.balance(&holder) - self.pay_due(pay);
+        let dividends = pay_dividends(ledger, at_s, &holder, profit, spare, &self.shareholders)?;
         let close = MonthClose {
             enterprise: self.name.clone(),
             at_s,
@@ -758,7 +763,9 @@ mod tests {
         hydro.record_hours(&pay, "w", 80.0).unwrap();
         hydro.run_payroll(&mut ledger, &pay, PAY_PERIOD_S).unwrap();
         let costs = 320_000 + 11_200;
-        let close = hydro.close_month(&mut ledger, 2 * PAY_PERIOD_S).unwrap();
+        let close = hydro
+            .close_month(&mut ledger, &pay, 2 * PAY_PERIOD_S)
+            .unwrap();
         assert_eq!(close.costs, costs);
         assert_eq!(close.profit, 1_000_000 - costs);
         let half_each = (close.profit / 2) / 2;
@@ -770,6 +777,36 @@ mod tests {
             ]
         );
         assert_eq!(hydro.month_income, 0);
+        ledger.audit().unwrap();
+    }
+
+    /// The farm once paid its owners in a month its grower left unpaid.
+    #[test]
+    fn owners_wait_until_the_staff_can_be_paid() {
+        let pay = pay();
+        let mut ledger = MoneyLedger::default();
+        let mut farm = Enterprise::new("Gem Farm", founders_shares());
+        let town = Holder::Person("town".into());
+        ledger.issue(0, town.clone(), 1_000_000, "savings").unwrap();
+        farm.hire(&pay, "grower", 4_000).unwrap();
+        farm.sell(&mut ledger, 1, &town, 100_000, "potatoes")
+            .unwrap();
+        // 24 hours are owed for, $960 and KiwiSaver, of $1,000 held.
+        farm.record_hours(&pay, "grower", 24.0).unwrap();
+        let due = farm.pay_due(&pay);
+        let close = farm.close_month(&mut ledger, &pay, 2).unwrap();
+        assert_eq!(close.profit, 100_000);
+        let paid: Cents = close.dividends.iter().map(|(_, c)| c).sum();
+        assert_eq!(paid, (100_000 - due) / 2 * 2);
+        assert_eq!(ledger.balance(&farm.holder()), 100_000 - paid);
+
+        // Owing more than it holds, it pays them nothing, and the grower all
+        // there is.
+        farm.record_hours(&pay, "grower", 40.0).unwrap();
+        farm.sell(&mut ledger, 3, &town, 10_000, "potatoes")
+            .unwrap();
+        let close = farm.close_month(&mut ledger, &pay, 4).unwrap();
+        assert!(close.profit > 0 && close.dividends.is_empty());
         ledger.audit().unwrap();
     }
 }

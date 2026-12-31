@@ -5399,8 +5399,17 @@ impl IslandLife {
         self.bill_homes()?;
         self.take_up_arrears()?;
         self.take_up_a_roof();
-        if let Some(economy) = self.money.as_mut() {
-            economy.advance(now_s).map_err(IslandLifeError::Economy)?;
+        if let Some(economy) = self
+            .money
+            .as_mut()
+            .filter(|economy| now_s >= economy.next_month_s)
+        {
+            let pay = PayReference::from_reference(self.labour.library()).map_err(|e| {
+                IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
+            })?;
+            economy
+                .advance(now_s, &pay)
+                .map_err(IslandLifeError::Economy)?;
         }
         Ok(())
     }

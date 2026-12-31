@@ -117,6 +117,7 @@ fn founders_can_sell_homes_and_enterprises_with_optional_mortgages() {
 
     let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
     let finance = FinanceReference::from_reference(&library).unwrap();
+    let pay = PayReference::from_reference(&library).unwrap();
     let year_s = local_year_s();
 
     let mut economy = IslandEconomy::open(&finance, year_s, 0, &[town::STORE]).unwrap();
@@ -179,7 +180,7 @@ fn founders_can_sell_homes_and_enterprises_with_optional_mortgages() {
         .find(|e| e.name == town::STORE)
         .unwrap()
         .book_income(10_000);
-    let closes = economy.advance(economy.month_s).unwrap();
+    let closes = economy.advance(economy.month_s, &pay).unwrap();
     let store_close = closes.iter().find(|c| c.enterprise == town::STORE).unwrap();
     assert_eq!(
         store_close.dividends,
@@ -319,7 +320,7 @@ fn a_year_of_the_town_s_money_is_conserved_and_pays_out_by_the_owner_s_rules() {
 
             let gem_d = Holder::Person("Gem-D".into());
             let before = ledger.balance(&gem_d);
-            let close = utility.close_month(&mut ledger, t).unwrap();
+            let close = utility.close_month(&mut ledger, &pay, t).unwrap();
             let paid_d = ledger.balance(&gem_d) - before;
             if close.profit > 0 {
                 let expected = ((close.profit as f64 * PAYOUT_SHARE).floor() * 0.5).floor() as i64;
@@ -449,7 +450,7 @@ fn multi_enterprise_local_year_conserves_money_food_timber_and_hydro() {
             .unwrap();
         economy.call_scheduled_paydays(t);
         economy.run_all_payrolls(&pay, t).unwrap();
-        economy.advance(t).unwrap();
+        economy.advance(t, &pay).unwrap();
     }
 
     economy.ledger.audit().unwrap();

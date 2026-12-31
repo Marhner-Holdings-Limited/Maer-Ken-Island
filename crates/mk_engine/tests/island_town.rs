@@ -140,7 +140,7 @@ fn all_founder_enterprises_staff_house_pay_and_audit_cleanly() {
     }
 
     // Monthly close & 50/50 founder dividends still audit cleanly.
-    let closes = economy.advance(1_000).unwrap();
+    let closes = economy.advance(1_000, &pay).unwrap();
     assert_eq!(closes.len(), enterprise_names.len());
     for f in FOUNDERS {
         assert!(economy.ledger.balance(&Holder::Person(f.into())) > 0);
