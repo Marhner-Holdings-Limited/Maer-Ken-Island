@@ -11,6 +11,8 @@
 - Women go to the doctor for cystitis. The clinic opened with one course of the
   medicine, the most a New Zealand supply order allows, and nothing on the
   island makes more.
+- The week's digest is
+  `f4a9975f1582b0ed641715201f39bc91742c16341412e97daf9c48b1cd2c8a1e`.
 
 ## People fall when they are out walking — 2026-12-31
 
@@ -45,8 +47,6 @@
   them. Stock rises about 20 kg a day with a grower through the first four and
   falls about 28 without. Whether the founders cover the farm's pay each
   payday, as they do the clinic's, is the owner's to say.
-- The week's digest is
-  `3e6eaaf921e25381fcd4ef0403b4f187b898c341977d8352a6ea0eff6cc0d5f8`.
 
 ## Curiosity and courtship wear off — 2026-12-31
 
@@ -1217,7 +1217,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`3e6eaaf921e25381fcd4ef0403b4f187b898c341977d8352a6ea0eff6cc0d5f8`) pins one simulated week. Any change to what the founders or their world do
+  (`f4a9975f1582b0ed641715201f39bc91742c16341412e97daf9c48b1cd2c8a1e`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

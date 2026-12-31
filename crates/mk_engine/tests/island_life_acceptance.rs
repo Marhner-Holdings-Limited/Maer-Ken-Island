@@ -385,7 +385,11 @@ const DAY: u64 = 86_400;
 /// Re-pinned again on 2026-12-31, from 37494f87..., when stored food began to
 /// go bad (D69). The rest of the test passed first: 54,845 audits closed and
 /// nobody went short of food or water.
-const WEEK_DIGEST: &str = "3e6eaaf921e25381fcd4ef0403b4f187b898c341977d8352a6ea0eff6cc0d5f8";
+///
+/// Re-pinned again on 2026-12-31, from 3e6eaaf9..., when people began to have
+/// migraine and women cystitis (D97). The rest of the test passed first:
+/// 54,845 audits closed and nobody went short of food or water.
+const WEEK_DIGEST: &str = "f4a9975f1582b0ed641715201f39bc91742c16341412e97daf9c48b1cd2c8a1e";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
