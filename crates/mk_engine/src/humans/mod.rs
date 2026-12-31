@@ -1527,8 +1527,10 @@ impl HumanSystem {
                     ));
                 }
             } else {
-                // No one nearby to attempt with at all.
-                self.registry.get_all_humans_mut()[source_index].last_action_success = false;
+                // Nobody here they would ask, or who would have them.
+                let human = &mut self.registry.get_all_humans_mut()[source_index];
+                human.last_action_success = false;
+                human.reproduction.put_off = 1.0;
             }
         }
 

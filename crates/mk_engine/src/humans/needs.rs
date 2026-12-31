@@ -184,7 +184,7 @@ pub const COMPANY_WEARS_OFF_H: f64 = 10.0;
 /// Hours out and about that satisfy somebody who had none: what people of 15
 /// and over do in an average day of sport, exercise and recreation, and of
 /// leisure other than company, television, reading, games and thinking
-/// (`outings` in the relationships pack; BLS 2026).
+/// (`outings` in the pack `hard_work_and_outings`; BLS 2026).
 pub const OUTINGS_SATISFY_H: f64 = 0.72;
 /// Time constant (hours) over which that wears off. A choice: most people go
 /// out again the next day.

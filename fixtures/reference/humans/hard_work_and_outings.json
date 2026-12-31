@@ -1,0 +1,48 @@
+{
+  "id": "hard_work_and_outings",
+  "domain": "humans",
+  "title": "What hard labourers drink, and how long people are out and about for pleasure",
+  "retrieved": "2026-12-31",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "brake2003",
+      "citation": "Brake, D. J. and Bates, G. P. (2003). Fluid losses and hydration status of industrial workers under thermal stress working extended shifts. Occupational and Environmental Medicine 60(2), 90-96. doi:10.1136/oem.60.2.90",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "atus2025_leisure",
+      "citation": "U.S. Bureau of Labor Statistics (2026). American Time Use Survey, 2025 annual averages, Table 11A. https://www.bls.gov/news.release/atus.t11A.htm",
+      "licence": "US government work; facts cited with attribution"
+    }
+  ],
+  "items": [
+    {
+      "key": "drunk_at_hard_work",
+      "description": "What 39 men mining underground drank for each hour of work, averaged over shifts of 10 to 12.5 hours",
+      "unit": "L/hour",
+      "source": "brake2003",
+      "confidence": "medium",
+      "value": { "range": { "min": 0.3, "max": 1.5, "typical": 0.8 } },
+      "note": "It was very hot (wet bulb globe temperature 30.9 C on average) and their hydration held steady through the shift. In cooler air this is a ceiling."
+    },
+    {
+      "key": "outings",
+      "description": "Hours a day of leisure out and about, averaged over everybody",
+      "unit": "hours per day",
+      "source": "atus2025_leisure",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "activity",
+          "columns": ["everybody"],
+          "rows": [
+            { "label": "sport, exercise and recreation", "values": [0.34] },
+            { "label": "other leisure, including travel", "values": [0.38] }
+          ]
+        }
+      },
+      "note": "United States, people of 15 and over. Not all of it is out of doors, and walking for its own sake is not told apart."
+    }
+  ]
+}

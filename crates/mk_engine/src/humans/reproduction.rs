@@ -60,8 +60,8 @@ pub const CONSENT_DESIRE: f64 = 0.3;
 /// the frequency it produces.
 pub const SEXUAL_SATIETY_TIME_CONSTANT_DAYS: f64 =
     MEAN_INTERVAL_BETWEEN_ACTS_DAYS / std::f64::consts::LN_2;
-/// Time constant (days) over which having been turned down stops putting
-/// somebody off asking again. A choice: most leave it for that day.
+/// Time constant (days) over which having been turned down, or found nobody
+/// to ask, stops putting somebody off asking again. A choice: most leave it for that day.
 pub const PUT_OFF_TIME_CONSTANT_DAYS: f64 = 1.0;
 
 fn is_none_at_all(value: &f64) -> bool {
@@ -98,8 +98,8 @@ pub struct ReproductiveSystemSnapshot {
     pub libido: f64,
     pub arousal: f64,
     pub satisfaction: f64,
-    /// How far having been turned down lately puts them off asking (0.0 to
-    /// 1.0). It holds back their own asking, never whether they are willing.
+    /// How far having been turned down, or found nobody to ask, lately puts
+    /// them off asking (0.0 to 1.0). It holds back their own asking, never whether they are willing.
     #[serde(default, skip_serializing_if = "is_none_at_all")]
     pub put_off: f64,
     pub frustration: f64,

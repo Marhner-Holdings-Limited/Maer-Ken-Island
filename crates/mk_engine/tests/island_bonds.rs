@@ -86,6 +86,10 @@ fn the_figures_are_the_reference_packs() {
         craving.point(),
         Some(mk_engine::humans::needs::COMPANY_WEARS_OFF_H)
     );
+    let outings = table("outings");
+    let out = |row: &str| outings.get(row, "everybody").unwrap();
+    let hours_out = out("sport, exercise and recreation") + out("other leisure, including travel");
+    assert!((hours_out - mk_engine::humans::needs::OUTINGS_SATISFY_H).abs() < 1e-9);
     let effort = table("social_effort_by_layer");
     let get = |layer: &str, column: &str| effort.get(layer, column).unwrap();
     for (layer, closeness) in [

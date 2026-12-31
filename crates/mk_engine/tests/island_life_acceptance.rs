@@ -513,6 +513,8 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
         std::collections::BTreeMap::new();
     // Hours the town's adults slept.
     let mut town_slept: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+    // Hours the founders spent breaking stone or ground, or building.
+    let mut laboured: std::collections::BTreeMap<&str, f64> = std::collections::BTreeMap::new();
     for minute in 1..=(7 * 24 * 60) {
         w.advance(60).unwrap();
         coldest = coldest.min(w.outdoors_at_home_c());
@@ -538,6 +540,11 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
             sweat.0 += h.body.heat.map_or(0.0, |b| b.lost_kg);
             sweat.1 = h.needs.hot.max(sweat.1);
             sweat.2 = h.body.body_temperature_c.max(sweat.2);
+            let hard = matches!(
+                h.economy_action.kind,
+                mk_engine::humans::ActionKind::Mine | mk_engine::humans::ActionKind::Build
+            ) && !h.circadian.asleep;
+            *laboured.entry(id).or_default() += f64::from(hard) / 60.0;
             let meals = fed.entry(id).or_insert((0, 1.0));
             // Out gathering, they are eating only while they stop to eat:
             // the walk and the picking are work.
@@ -730,7 +737,13 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
     // kcal they burned, so this is their own expenditure and their own
     // choices meeting the survey: drinks are the pack's share of total water
     // not supplied by food, held to the half-to-one-and-a-half band the
-    // other pack comparisons here use.
+    // other pack comparisons here use. The survey's people mostly sit; for
+    // each hour of hard labour they may drink what miners did on top.
+    let at_work = lib
+        .item(ReferenceDomain::Humans, "drunk_at_hard_work")
+        .unwrap()
+        .central()
+        .unwrap();
     let intake = lib
         .item(ReferenceDomain::Humans, "total_water_adequate_intake")
         .unwrap()
@@ -749,11 +762,13 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
         };
         let drinks = intake.get(sex, "value").unwrap() * (1.0 - food_share);
         let drunk = w.water_drunk_kg.get(id).copied().unwrap_or(0.0) / 7.0;
+        let hours = laboured[id] / 7.0;
         println!(
-            "{id}: drank {drunk:.2} L a day against the {sex} adequate {drinks:.2} L from drinks"
+            "{id}: drank {drunk:.2} L a day against the {sex} adequate {drinks:.2} L from drinks, \
+             and {hours:.1} h of hard labour"
         );
         assert!(
-            (0.5 * drinks..=1.5 * drinks).contains(&drunk),
+            (0.5 * drinks..=1.5 * drinks + at_work * hours).contains(&drunk),
             "{id} drank {drunk:.2} L a day"
         );
     }
