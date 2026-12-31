@@ -10,6 +10,7 @@
 - **Release, Slow, Render, Benchmark & Audit Verification (2026-12-03, `48c1798` + `WEEK_DIGEST` re-pin):**
   - `--release` `slow_a_year_of_island_weather_matches_the_reference_packs`: **1/1 passed** (`62.78s`).
   - `--release` `slow_a_week_on_the_island_matches_the_reference_packs`: **1/1 passed** (`92.70s`), owner-approved re-pin to `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5` (`28,563` audits, `0` shortfalls, `108` economy events, `200,000` trees, `471 g C/m²/yr`).
+  - Re-pinned 2026-12-31 to `cf4f1d80f224e328fbd2be82dff9ec8a546be13eac936841f8475dd2cd4f16d8`: a new island starts with the light and warmth of its own time of day (D86).
   - Re-pinned 2026-12-30 to `7f7cc9347979bc3fc0fa4466e32d1578e701a1d7b1a6438f1a85bf9dc957dc9c`: children eat what they grow by (D85) and people see until the end of dusk (D86).
   - Re-pinned 2026-12-30 to `93af7bd9479752aaddc55b9863e058fa2521353f119a1eaa34737aa3065bc7f3`: some of the town spend their time learning to doctor, nurse or teach (D91).
   - Re-pinned 2026-12-30 to `cbfb6c072f72b27b78b7c9267dacfe897e36141f1f3812d1b36e9064ec30be06`: people are hurt at home too (D51), and callings turn the founders to one work or another (D47).
