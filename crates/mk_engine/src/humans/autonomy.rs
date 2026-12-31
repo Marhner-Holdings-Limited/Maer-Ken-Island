@@ -590,7 +590,8 @@ fn default_action_success() -> bool {
 /// *Science* 173:1103-1107). Desire is the same after an act: its learned
 /// value counts as much as the satiety the drive already respects has worn
 /// off (`ReproductiveSystemSnapshot::satisfaction`), and so is company's
-/// ([`NeedsSnapshot::company`]). Every other action keeps
+/// ([`NeedsSnapshot::company`]) and an outing's
+/// ([`NeedsSnapshot::outings`]). Every other action keeps
 /// its learned value whole.
 fn incentive(
     action: ActionKind,
@@ -602,6 +603,7 @@ fn incentive(
         ActionKind::SeekWater => needs.thirst,
         ActionKind::Intimacy => 1.0 - reproduction.satisfaction,
         ActionKind::SocialApproach => 1.0 - needs.company,
+        ActionKind::Explore => 1.0 - needs.outings,
         _ => 1.0,
     }
     .clamp(0.0, 1.0)
@@ -678,9 +680,12 @@ fn drive_for(
                 * (1.0 - needs.company)
         }
         ActionKind::Explore => {
-            observation.hazard_index.mul_add(-0.3, 0.4)
+            // Curiosity is satisfied too, for a while: without that people
+            // wandered ten hours of every day.
+            (observation.hazard_index.mul_add(-0.3, 0.4)
                 + genetics.novelty_seek * 0.35
-                + willed_urge(core_systems.chaotic_urges.exploration) * 0.3
+                + willed_urge(core_systems.chaotic_urges.exploration) * 0.3)
+                * (1.0 - needs.outings)
         }
         ActionKind::Gather => {
             needs.hunger * 0.25 + needs.thirst * 0.25 + observation.resource_abundance * 0.25
@@ -943,6 +948,12 @@ mod tests {
         assert_eq!(incentive(ActionKind::SeekFood, &sated, &reproduction), 0.0);
         assert_eq!(incentive(ActionKind::SeekFood, &hungry, &reproduction), 0.7);
         assert_eq!(incentive(ActionKind::Explore, &sated, &reproduction), 1.0);
+        let mut been_out = sated.clone();
+        been_out.outings = 1.0;
+        assert_eq!(
+            incentive(ActionKind::Explore, &been_out, &reproduction),
+            0.0
+        );
         // Desire after an act is the same: what was learned about it waits
         // for its satiety to wear off.
         let mut sated_desire = reproduction.clone();

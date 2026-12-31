@@ -1634,6 +1634,10 @@ impl HumanSystem {
         for human in self.registry.get_all_humans_mut() {
             let talked = talking.contains(human.agent_id());
             human.needs.pass_time_in_company(hours, talked);
+            let out = human.economy_action.kind == ActionKind::Explore
+                && !human.circadian.asleep
+                && human.development.age_years >= needs::OUTINGS_SATISFY_FROM_YEARS;
+            human.needs.pass_time_out(hours, out);
         }
 
         // Persist every living human's evolving state/experiences each tick

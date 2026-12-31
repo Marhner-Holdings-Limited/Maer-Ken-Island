@@ -181,6 +181,17 @@ pub const COMPANY_SATISFIES_H: f64 = 0.57;
 /// after 10 hours alone people crave company as they crave food after 10 hours
 /// without (Tomova et al. 2020, *Nat. Neurosci.* 23:1597).
 pub const COMPANY_WEARS_OFF_H: f64 = 10.0;
+/// Hours out and about that satisfy somebody who had none: what people of 15
+/// and over do in an average day of sport, exercise and recreation, and of
+/// leisure other than company, television, reading, games and thinking
+/// (`outings` in the relationships pack; BLS 2026).
+pub const OUTINGS_SATISFY_H: f64 = 0.72;
+/// Time constant (hours) over which that wears off. A choice: most people go
+/// out again the next day.
+pub const OUTINGS_WEAR_OFF_H: f64 = 24.0;
+/// The youngest the time-use survey asked (years). Children go on exploring:
+/// it is most of what they do.
+pub const OUTINGS_SATISFY_FROM_YEARS: f64 = 15.0;
 
 fn is_none_at_all(value: &f64) -> bool {
     *value == 0.0
@@ -218,6 +229,10 @@ pub struct NeedsSnapshot {
     /// Absent, so none, in states saved before company satisfied anybody.
     #[serde(default, skip_serializing_if = "is_none_at_all")]
     pub company: f64,
+    /// How far having been out and about lately satisfies them (0.0 to 1.0);
+    /// see [`Self::pass_time_out`].
+    #[serde(default, skip_serializing_if = "is_none_at_all")]
+    pub outings: f64,
     /// How cold they feel ([`super::warmth::Warmth::cold`]).
     #[serde(default, skip_serializing_if = "is_none_at_all")]
     pub cold: f64,
@@ -249,6 +264,19 @@ impl NeedsSnapshot {
             self.company += hours / COMPANY_SATISFIES_H;
         }
         self.company = self.company.clamp(0.0, 1.0) * (-hours / COMPANY_WEARS_OFF_H).exp();
+    }
+
+    /// `hours` have passed, spent looking around or not: an outing satisfies,
+    /// and the wish for another comes back, as with company.
+    pub fn pass_time_out(&mut self, hours: f64, exploring: bool) {
+        if hours > 24.0 {
+            self.outings = 0.0;
+            return;
+        }
+        if exploring {
+            self.outings += hours / OUTINGS_SATISFY_H;
+        }
+        self.outings = self.outings.clamp(0.0, 1.0) * (-hours / OUTINGS_WEAR_OFF_H).exp();
     }
 
     pub fn from_profile(profile: &HumanProfile) -> Self {
@@ -294,6 +322,7 @@ impl NeedsSnapshot {
             hunger: (1.0 - glucose).clamp(0.0, 1.0),
             thirst: 0.2,
             company: 0.0,
+            outings: 0.0,
             cold: 0.0,
             hot: 0.0,
             status: SurvivalStatus::Nourished,
@@ -442,6 +471,7 @@ impl NeedsSnapshot {
 
         Self {
             company: self.company,
+            outings: self.outings,
             cold: self.cold,
             hot: self.hot,
             glucose,
@@ -563,6 +593,21 @@ mod tests {
         // A step of a week leaves nobody satisfied, as a week alone would not.
         needs.pass_time_in_company(168.0, true);
         assert_eq!(needs.company, 0.0);
+    }
+
+    #[test]
+    fn an_outing_satisfies_until_about_the_next_day() {
+        let mut needs = NeedsSnapshot::from_profile(&profile());
+        for _ in 0..42 {
+            needs.pass_time_out(1.0 / 60.0, true);
+        }
+        assert!(needs.outings > 0.9, "{} after an outing", needs.outings);
+        for _ in 0..24 * 60 {
+            needs.pass_time_out(1.0 / 60.0, false);
+        }
+        assert!(needs.outings < 0.4, "{} a day later", needs.outings);
+        needs.pass_time_out(168.0, true);
+        assert_eq!(needs.outings, 0.0);
     }
 
     #[test]
