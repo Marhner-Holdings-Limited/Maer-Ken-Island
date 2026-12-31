@@ -29,6 +29,11 @@
    "key": "jackson_1996",
    "citation": "Jackson, R. B., Canadell, J., Ehleringer, J. R., Mooney, H. A., Sala, O. E. and Schulze, E. D. (1996) A global analysis of root distributions for terrestrial biomes. Oecologia 108, 389-411, doi:10.1007/BF00333714; Table 1",
    "licence": "Facts cited with attribution"
+  },
+  {
+   "key": "jolly_2022",
+   "citation": "Jolly, C. J., Dickman, C. R., Doherty, T. S., van Eeden, L. M., Geary, W. L., Legge, S. M., Woinarski, J. C. Z. and Nimmo, D. G. (2022) Animal mortality during fire. Global Change Biology 28(6), 2053-2065, doi:10.1111/gcb.16044; abstract",
+   "licence": "Numerical value cited as a fact"
   }
  ],
  "items": [
@@ -260,6 +265,17 @@
       }
      ]
     }
+   }
+  },
+  {
+   "key": "animals_killed_by_fire",
+   "description": "Share of the animals on burnt ground that the fire kills: the mean predicted by a review of 31 studies, 95% interval 0.01 to 0.09. Most of the fires were planned (82%) or of low severity (70%); severe ones kill more",
+   "unit": "fraction",
+   "source": "jolly_2022",
+   "confidence": "low",
+   "note": "Low because the interval is ninefold wide and few of the fires reviewed were severe, while the fires here spread unchecked. The studies are of many kinds of animal, not of the island's herbivores.",
+   "value": {
+    "point": 0.03
    }
   }
  ]

@@ -10,7 +10,8 @@
 //! has taken where there are trees, cut the wood, and put up a hut. Each of
 //! those is a job of its own that takes its real time, and they take up the
 //! next only when they choose shelter or building over whatever else they
-//! want, so it can take them days.
+//! want, so it can take them days. The rest of their household, and friends
+//! at a loose end, come and lend a hand.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,6 +31,14 @@ use crate::humans::{feelings, ActionKind};
 use crate::resource_economy::{structure_shelter_quality, RecipeId};
 
 type Cell = (usize, usize);
+
+/// What somebody is about when nothing presses, and a friend could do with a
+/// hand: company, building, or wandering about. A choice.
+const AT_A_LOOSE_END: [ActionKind; 3] = [
+    ActionKind::SocialApproach,
+    ActionKind::Build,
+    ActionKind::Explore,
+];
 
 /// How far (cells) somebody goes to look for ground to build on.
 const SEARCH_CELLS: usize = 5;
@@ -180,16 +189,64 @@ impl IslandLife {
     }
 
     /// `host`, and how long they have known `person`, if they would take
-    /// them into their home: a grown-up of their own mind and a close friend
-    /// who does not hold much against them.
+    /// them into their home: a close friend.
     fn would_take_in(&self, host: &str, person: &str) -> Option<(String, f64)> {
         let human = self.humans.registry.get_human(host)?;
-        let willing = human.development.age_years >= MINIMUM_ADULT_CONSENT_AGE_YEARS
-            && matches!(self.cognition_provider(host), CognitionProvider::Native)
-            && human.closeness_to(person) == Closeness::CloseFriend
-            && human.grudge_against(person) < feelings::KEEPS_AWAY;
+        let willing = self.would_help(host, person, Closeness::CloseFriend);
         let hours = human.time_together.get(person).copied().unwrap_or(0.0);
         willing.then(|| (host.to_string(), hours))
+    }
+
+    /// Whether `helper` would put themselves out for `person`: a grown-up of
+    /// their own mind who is at least this close to them and does not hold
+    /// much against them.
+    pub(super) fn would_help(&self, helper: &str, person: &str, at_least: Closeness) -> bool {
+        matches!(self.cognition_provider(helper), CognitionProvider::Native)
+            && self.humans.registry.get_human(helper).is_some_and(|h| {
+                h.development.age_years >= MINIMUM_ADULT_CONSENT_AGE_YEARS
+                    && h.closeness_to(person) >= at_least
+                    && h.grudge_against(person) < feelings::KEEPS_AWAY
+            })
+    }
+
+    /// Whether `id` is free just now and has chosen one of these `wishes`.
+    fn is_free_and_wants(&self, id: &str, wishes: &[ActionKind]) -> bool {
+        matches!(self.cognition_provider(id), CognitionProvider::Native)
+            && !self.is_on_an_errand(id)
+            && !self.at_table.contains(id)
+            && self.humans.registry.get_human(id).is_some_and(|h| {
+                matches!(h.profile.status, HumanStatus::Alive)
+                    && !h.circadian.asleep
+                    && wishes.contains(&h.economy_action.kind)
+            })
+    }
+
+    /// Friends with a home of their own go and help whoever is building
+    /// theirs, when they are at a loose end (R7).
+    fn friends_lend_a_hand(&mut self, homeless: &[String], builders: &BTreeSet<String>) {
+        for friend in self.townsfolk.clone() {
+            if homeless.contains(&friend) || !self.is_free_and_wants(&friend, &AT_A_LOOSE_END) {
+                continue;
+            }
+            let builder = builders
+                .iter()
+                .find(|b| self.would_help(&friend, b, Closeness::Friend));
+            let Some(builder) = builder else {
+                continue;
+            };
+            let Some(request) = self.go_and_help(&friend, builder) else {
+                continue;
+            };
+            let there = matches!(request, TimedActionRequest::LendAHand { .. });
+            let started = self.submit_native_timed_action(NativeTimedActionCommand {
+                inhabitant_id: friend.clone(),
+                request,
+            });
+            if there && started.is_ok() {
+                self.moves(&friend, feelings::GAVE_SOMETHING);
+                self.moves(builder, feelings::GIVEN_SOMETHING);
+            }
+        }
     }
 
     /// Whoever has no roof and has just chosen shelter or building takes up
@@ -217,17 +274,10 @@ impl IslandLife {
             .filter(|id| self.available_material_for(id, Material::Wood) >= hut_kg)
             .map(|id| (self.lives_with(id), id.clone()))
             .collect();
-        for id in homeless {
+        for id in homeless.iter().cloned() {
             let household = self.lives_with(&id);
-            let willing = matches!(self.cognition_provider(&id), CognitionProvider::Native)
-                && !self.is_on_an_errand(&id)
-                && self.humans.registry.get_human(&id).is_some_and(|h| {
-                    !h.circadian.asleep
-                        && matches!(
-                            h.economy_action.kind,
-                            ActionKind::SeekShelter | ActionKind::Build
-                        )
-                });
+            let willing =
+                self.is_free_and_wants(&id, &[ActionKind::SeekShelter, ActionKind::Build]);
             if !willing {
                 continue;
             }
@@ -253,6 +303,15 @@ impl IslandLife {
                 building.insert(household, id);
             }
         }
+        let builders = homeless
+            .iter()
+            .filter(|id| {
+                let job = self.actions.active.get(*id);
+                job.is_some_and(|a| a.kind.shared_task().is_some())
+            })
+            .cloned()
+            .collect();
+        self.friends_lend_a_hand(&homeless, &builders);
     }
 
     /// What `id` does to help `leader`: lend them a hand if they are at it

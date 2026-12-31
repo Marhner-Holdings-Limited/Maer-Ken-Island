@@ -48,6 +48,7 @@ pub mod local_vegetation;
 pub mod looks;
 pub mod maritime;
 pub mod materials;
+pub mod moving_house;
 pub mod ocean;
 pub mod own_roof;
 pub mod par;

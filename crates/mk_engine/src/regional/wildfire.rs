@@ -21,10 +21,13 @@ use mk_core::rng::{RngKey, SubsystemId};
 use mk_island::DomainLevel;
 use serde::{Deserialize, Serialize};
 
+use super::actions::{is_adjacent, ActiveTimedActionKind};
 use super::ecology::RegionalEcologyState;
+use super::embodiment::CognitionProvider;
 use super::labour::LabourError;
 use super::levels::sample_coarse_at_medium;
 use super::life::{IslandLife, IslandLifeError};
+use crate::humans::feelings;
 use crate::validation::{ReferenceDomain, ReferenceLibrary, ReferenceTable};
 
 type Cell = (usize, usize);
@@ -61,6 +64,8 @@ pub struct WildfireModel {
     litter_wet: f64,
     goes_out_per_day: f64,
     still_air: f64,
+    /// Share of the animals on burnt ground that it kills.
+    kills_animals: f64,
     needleleaf: Burns,
     broadleaf: Burns,
     dry_forest: Burns,
@@ -127,6 +132,7 @@ impl WildfireModel {
             litter_wet: limit("litter_wet")?,
             goes_out_per_day: limit("goes_out_per_day")?,
             still_air: limit("still_air")?,
+            kills_animals: point("animals_killed_by_fire")?,
             needleleaf: burns("needleleaf_evergreen", "boreal_forest")?,
             broadleaf: burns("broadleaf_evergreen", "temperate_deciduous_forest")?,
             dry_forest: burns("broadleaf_dry_deciduous", "tropical_deciduous_forest")?,
@@ -259,7 +265,7 @@ impl Wildfires {
 
 /// Burn `share` of a cell, of which this fire has burnt `already`. Returns the
 /// carbon burnt off the living plants and off the litter, and that of the
-/// plants killed (kg C m⁻² of the cell).
+/// plants and animals killed (kg C m⁻² of the cell).
 fn burn_cell(
     model: &WildfireModel,
     ecology: &mut RegionalEcologyState,
@@ -290,14 +296,21 @@ fn burn_cell(
         let fruit = edible.at(i);
         edible.take(i, fruit * lost / held.max(f64::MIN_POSITIVE));
     }
+    // The rest of the animals get away, or live through it.
+    let animals = ecology.herbivore_kgc_m2.get_mut(cell.0, cell.1);
+    let carcasses = (*animals * share * model.kills_animals
+        / (1.0 - already * model.kills_animals))
+        .clamp(0.0, animals.max(0.0));
+    *animals -= carcasses;
     let biome = *ecology.biome_grid.get(cell.0, cell.1);
     let litter = ecology.soil.as_mut().map_or(0.0, |soil| {
         let of_litter = burns.above * burns.burns_litter;
         let gone = soil.burn_undecomposed(i, share * of_litter / (1.0 - already * of_litter));
         soil.receive_plants(i, biome, lost - burnt);
+        soil.receive_carcasses(i, carcasses);
         gone
     });
-    (burnt, litter, lost - burnt)
+    (burnt, litter, lost - burnt + carcasses)
 }
 
 impl IslandLife {
@@ -414,6 +427,77 @@ impl IslandLife {
             }
         }
         Ok(())
+    }
+
+    /// Whoever is awake out on burning ground drops what they are doing and
+    /// walks to the next cell that is not on fire: not the one the wind is
+    /// taking it to, and of the others the one nearest where they live. No
+    /// fire here runs faster than 0.72 km/h, so they get away. Nor does
+    /// anybody walk into one for food. Thirst is another matter: it kills in
+    /// days, and the water there may be all there is.
+    pub(super) fn flee_the_fires(&mut self) -> Result<(), IslandLifeError> {
+        if self.wildfires.burning.is_empty() {
+            return Ok(());
+        }
+        let medium = DomainLevel::Medium;
+        let (rows, cols) = (self.domain.rows(medium), self.domain.cols(medium));
+        let awake: Vec<String> = self
+            .humans
+            .registry
+            .iter()
+            .filter(|h| matches!(h.profile.status, HumanStatus::Alive) && !h.circadian.asleep)
+            .map(|h| h.agent_id().to_string())
+            .filter(|id| {
+                matches!(self.cognition_provider(id), CognitionProvider::Native)
+                    && !self.actions.afloat(id)
+            })
+            .collect();
+        for id in awake {
+            let trip = self.foraging.get(&id);
+            if trip.is_some_and(|t| self.wildfires.burns_at(t.cell)) {
+                self.foraging.remove(&id);
+            }
+            let here = self.standing_cell(&id, rows, cols);
+            // The house and the town stay as they are (D90).
+            if !self.wildfires.burns_at(here)
+                || self.at_home(here)
+                || self.town_cell == Some(here)
+                || self.is_leaving(&id, here)
+            {
+                continue;
+            }
+            let downwind = self.downwind_of(here);
+            let home = match self.town_cell {
+                Some(town) if self.townsfolk.contains(&id) => town,
+                _ => self.placed.location,
+            };
+            let away = |c: Cell| c.0.abs_diff(home.0).pow(2) + c.1.abs_diff(home.1).pow(2);
+            let land = &self.physical.geophysics.land_mask;
+            let to = (here.0.saturating_sub(1)..=here.0 + 1)
+                .flat_map(|r| (here.1.saturating_sub(1)..=here.1 + 1).map(move |c| (r, c)))
+                .filter(|to| is_adjacent(here, *to) && land.get_safe(to.0, to.1) == Some(&true))
+                .filter(|to| !self.wildfires.burns_at(*to))
+                .min_by_key(|to| (Some(*to) == downwind, away(*to), *to));
+            let Some(to) = to else {
+                continue;
+            };
+            self.actions.cancel_for(&id);
+            self.water_trips.remove(&id);
+            self.foraging.remove(&id);
+            self.walk_to(&id, here, to)?;
+            self.moves(&id, feelings::A_FIRE_NEAR);
+        }
+        Ok(())
+    }
+
+    /// Whether `id` is already on the way from `here` to somewhere else.
+    fn is_leaving(&self, id: &str, here: Cell) -> bool {
+        let walks = self.foraging.get(id).is_some_and(|t| t.cell != here);
+        walks
+            || self.actions.active.get(id).is_some_and(|a| {
+                matches!(a.kind, ActiveTimedActionKind::TravelLand { dest_row, dest_col, .. }
+                    if !self.wildfires.burns_at((dest_row, dest_col)))
+            })
     }
 
     /// Let one fire run for `hours`. Whether it has anywhere left to go.
@@ -589,12 +673,17 @@ mod tests {
                 .iter()
                 .flatten()
                 .sum();
-            (life.ecology.biomass_kgc_m2.data().iter().sum::<f64>() + soil) * area
+            (life.ecology.biomass_kgc_m2.data().iter().sum::<f64>()
+                + life.ecology.herbivore_kgc_m2.data().iter().sum::<f64>()
+                + soil)
+                * area
         };
         let before = (
             *life.ecology.biomass_kgc_m2.get(cell.0, cell.1),
             carbon(&life),
         );
+        let animals = *life.ecology.herbivore_kgc_m2.get(cell.0, cell.1);
+        assert!(animals > 0.0);
         let mut fire = lit(cell);
         for _ in 0..40 {
             life.run_fire(&mut fire, 24.0, area / 1.0e6).unwrap();
@@ -606,9 +695,65 @@ mod tests {
         // Half of the forest it burnt over is gone, and the rest stands.
         let left = life.ecology.biomass_kgc_m2.get(cell.0, cell.1) / before.0;
         assert!((left - 0.5).abs() < 1e-9, "{left}");
+        // Three in a hundred of the animals died in it (Jolly et al. 2022).
+        let alive = life.ecology.herbivore_kgc_m2.get(cell.0, cell.1) / animals;
+        assert!((alive - 0.97).abs() < 1e-9, "{alive}");
         let smoke = before.1 - carbon(&life);
         assert!(smoke > 0.0);
         assert!((smoke / life.wildfires.smoke_kgc - 1.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn whoever_is_out_in_a_fire_gets_out_of_it() {
+        use crate::humans::emotion::Feeling;
+        let mut life = island();
+        life.advance(12 * 3_600).unwrap();
+        let cell = forest(&mut life, 0.02);
+        let id = life
+            .townsfolk
+            .iter()
+            .find(|id| {
+                let h = life.humans.registry.get_human(id).unwrap();
+                h.development.age_years >= 18.0
+            })
+            .unwrap()
+            .clone();
+        let at = |life: &IslandLife| {
+            let h = life.humans.registry.get_human(&id).unwrap();
+            (h.position.row as usize, h.position.col as usize)
+        };
+        life.actions.cancel_for(&id);
+        life.foraging.remove(&id);
+        life.water_trips.remove(&id);
+        life.walk_to(&id, at(&life), cell).unwrap();
+        life.wildfires.burning.push(lit(cell));
+        let h = life.humans.registry.get_human_mut(&id).unwrap();
+        h.circadian.asleep = false;
+        life.flee_the_fires().unwrap();
+        assert!(!life.foraging.contains_key(&id), "they do not walk into it");
+
+        let h = life.humans.registry.get_human_mut(&id).unwrap();
+        h.set_runtime_position(crate::humans::GridPosition::new(
+            cell.0 as i32,
+            cell.1 as i32,
+        ));
+        life.flee_the_fires().unwrap();
+        let to = life.foraging[&id].cell;
+        assert!(to != cell && Some(to) != life.downwind_of(cell));
+        let h = life.humans.registry.get_human(&id).unwrap();
+        assert!(h.emotion.stirred(Feeling::Fear) > 0.3);
+        life.flee_the_fires().unwrap();
+        assert_eq!(life.foraging[&id].cell, to, "they keep to it");
+        let mut minutes = 0;
+        while at(&life) == cell {
+            assert!(minutes < 180, "still in it after {minutes} minutes");
+            let h = life.humans.registry.get_human_mut(&id).unwrap();
+            h.circadian.asleep = false;
+            life.advance(60).unwrap();
+            minutes += 1;
+        }
+        assert!(!life.wildfires.burns_at(at(&life)), "out of it");
+        println!("out in {minutes} minutes");
     }
 
     #[test]

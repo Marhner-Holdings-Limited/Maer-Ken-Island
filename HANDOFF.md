@@ -1,5 +1,26 @@
 # Handoff
 
+## Friends build, babies grow, dusk lasts — 2026-12-30
+
+- Friends of 90 hours or more with a home and nothing pressing to do go out
+  and help whoever is building their hut, and go home again
+  (`regional/own_roof.rs`, `friends_lend_a_hand`). D92.
+- A child eats what it grows by, and the ledger's body grows with it; before,
+  it gained weight out of nothing (`IslandLife::grow`). D85.
+- A baby whose mother had chickenpox before the birth cannot catch it for 3.4
+  months (`regional/chickenpox.rs`, `guarded`). D88.
+- It is dark once the sun is 6 degrees down, not as it sets
+  (`regional/sight.rs`, `is_dark_at`). D86.
+- Whoever is awake out in a wildfire gets out of it, and nobody walks into one
+  for food (`regional/wildfire.rs`, `flee_the_fires`). It kills 3% of the wild animals where it burns. D90.
+- Partners in the town set up home together, a grown child on a wage leaves an
+  over-full home, and an empty home is let again (`regional/moving_house.rs`,
+  `TownHousing::moved`). `town_household` is where somebody lives now, no longer
+  only the household they came with. D93.
+- The week's digest is
+  `7f7cc9347979bc3fc0fa4466e32d1578e701a1d7b1a6438f1a85bf9dc957dc9c`: the
+  town's children eat what they grow by, and people see at dusk.
+
 ## The town cooks, and takes its holidays — 2026-12-30
 
 - A town household cooks before it eats, as the founders' house does
@@ -1110,7 +1131,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`93af7bd9479752aaddc55b9863e058fa2521353f119a1eaa34737aa3065bc7f3`) pins one simulated week. Any change to what the founders or their world do
+  (`7f7cc9347979bc3fc0fa4466e32d1578e701a1d7b1a6438f1a85bf9dc957dc9c`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

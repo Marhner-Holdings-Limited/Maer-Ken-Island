@@ -945,6 +945,47 @@ mod tests {
         assert_eq!(life.state_digest(), again.state_digest());
     }
 
+    /// What a child puts on it has to eat, and it goes into its body.
+    #[test]
+    fn a_growing_child_eats_what_it_grows_by() {
+        let mut life = island();
+        let baby = with_child(&mut life, 0.75);
+        let weight = |life: &IslandLife| {
+            let h = life.humans.registry.get_human(&baby).unwrap();
+            h.body.weight_kg
+        };
+        let owed = |life: &IslandLife| life.respired_since_meal.get(&baby).copied().unwrap_or(0.0);
+        life.advance(3_600).unwrap();
+        let was = (
+            weight(&life),
+            life.materials.body_carbon_kg(&baby).unwrap() + owed(&life),
+        );
+        let days = 10;
+        for _ in 0..days * 24 {
+            life.advance(3_600).unwrap();
+        }
+        let gained_kg = weight(&life) - was.0;
+        assert!(gained_kg > 0.1, "{gained_kg} kg in {days} days");
+        let kept_kgc = life.materials.body_carbon_kg(&baby).unwrap() + owed(&life) - was.1;
+        let grew_kgc = gained_kg * crate::regional::materials::BODY_CARBON_PER_KG;
+        assert!(
+            (kept_kgc / grew_kgc - 1.0).abs() < 0.02,
+            "{kept_kgc} kg C for {grew_kgc}"
+        );
+        // As much as was measured in what children put on.
+        let library =
+            crate::validation::ReferenceLibrary::load(&crate::validation::default_reference_dir())
+                .unwrap();
+        let item = library.item(
+            crate::validation::ReferenceDomain::Humans,
+            "energy_in_new_tissue",
+        );
+        let kcal_per_kg = item.and_then(|i| i.point()).unwrap() * 1_000.0 / 4.184;
+        let eaten = crate::regional::materials::BODY_CARBON_PER_KG
+            / crate::regional::materials::respired_carbon_kg_per_kcal();
+        assert!((eaten / kcal_per_kg - 1.0).abs() < 0.1, "{eaten} kcal/kg");
+    }
+
     /// The town's first children came with their families: the mother who
     /// brought a baby nurses it and it goes where she goes.
     #[test]

@@ -618,6 +618,27 @@ fn next_cell_on_land(
     panic!("no way over land from {from:?} to {to:?}");
 }
 
+/// Walk the external fisher over land to `to`, a cell at a time.
+fn walk_to(life: &mut IslandLife, id: &str, to: (usize, usize), command: &str) {
+    for step in 0..12 {
+        let at = standing_cell(life, id);
+        if at == to {
+            return;
+        }
+        let (dest_row, dest_col) = next_cell_on_land(life, at, to);
+        life.apply_command(IslandCommand::ExternalTimedAction(
+            ExternalTimedActionCommand {
+                account_id: "acct-fisher".to_string(),
+                command_id: format!("{command}-{step}"),
+                request: TimedActionRequest::TravelLand { dest_row, dest_col },
+            },
+        ))
+        .expect("walks");
+        advance_until_idle(life, id, 12_000);
+    }
+    assert_eq!(standing_cell(life, id), to);
+}
+
 #[test]
 fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
     let mut life = island();
@@ -665,6 +686,19 @@ fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
     .expect("build boat");
     advance_until_idle(&mut life, &fisher_id, 12_000);
     let vessel_id = *life.actions.vessels.keys().next().expect("vessel");
+
+    // Eat before going out: anyone who puts to sea hungry soon rows home.
+    let hunger = |life: &IslandLife| {
+        let fisher = life.humans.registry.get_human(&fisher_id);
+        fisher.expect("fisher").needs.hunger
+    };
+    let mut minutes = 0;
+    while hunger(&life) > 0.3 {
+        assert!(minutes < 5_000, "still hungry: {}", hunger(&life));
+        life.advance(STEP).expect("island advances");
+        minutes += 1;
+    }
+    walk_to(&mut life, &fisher_id, coast_land, "cmd-to-boat");
 
     // Sail onto dock_sea.
     life.apply_command(IslandCommand::ExternalTimedAction(
@@ -758,22 +792,7 @@ fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
 
     // Go back to the coast, a cell at a time: she may still be at sea, or have
     // walked to food she knows of. Then consume caught Meat and water.
-    for step in 0..12 {
-        let at = standing_cell(&life, &fisher_id);
-        if at == coast_land {
-            break;
-        }
-        let (dest_row, dest_col) = next_cell_on_land(&life, at, coast_land);
-        life.apply_command(IslandCommand::ExternalTimedAction(
-            ExternalTimedActionCommand {
-                account_id: "acct-fisher".to_string(),
-                command_id: format!("cmd-back-{step}"),
-                request: TimedActionRequest::TravelLand { dest_row, dest_col },
-            },
-        ))
-        .expect("back to the coast");
-        advance_until_idle(&mut life, &fisher_id, 12_000);
-    }
+    walk_to(&mut life, &fisher_id, coast_land, "cmd-back");
     assert_eq!(standing_cell(&life, &fisher_id), coast_land);
 
     life.apply_command(IslandCommand::ExternalTimedAction(

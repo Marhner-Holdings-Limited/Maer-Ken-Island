@@ -7,17 +7,17 @@
 //! learnt by day they still know, so people find their way to a familiar
 //! patch at night and learn no new ones.
 //!
-//! The light is the sun's alone. Even a full moon gives a tenth of what is
+//! The light is the sun's alone, and lasts until it is six degrees down. Even a full moon gives a tenth of what is
 //! needed (0.05-0.3 lux), and nobody on the island carries a lamp.
 
-use crate::humans::circadian::OUTDOOR_DAYLIGHT_LUX;
 use mk_island::DomainLevel;
 
 use super::life::IslandLife;
 
-/// Ground illuminance (lux) at the end of civil twilight in good weather
-/// (`fixtures/reference/humans/senses.json`, `light_to_see_by`).
-pub const DARK_BELOW_LUX: f64 = 3.2;
+/// How far (degrees) below the horizon the sun is when civil twilight ends
+/// (`fixtures/reference/humans/twilight.json`). Light on the ground is then
+/// down to 3.2 lux in good weather (`senses.json`, `light_to_see_by`).
+pub const DARK_BELOW_DEG: f64 = 6.0;
 
 impl IslandLife {
     /// How far (cells) someone at `at` can make out what would be noticed
@@ -32,15 +32,24 @@ impl IslandLife {
 
     /// Whether it is too dark outdoors at medium cell `at` to tell things
     /// apart.
-    pub fn is_dark_at(&self, (row, col): (usize, usize)) -> bool {
-        let coarse = self.domain.cell_size_m(DomainLevel::Coarse);
-        let (x, y) = self.domain.cell_center_m(DomainLevel::Medium, row, col);
-        let daylight = crate::perception::daylight_fraction(
-            &self.physical.insolation,
-            (y / coarse) as usize,
-            (x / coarse) as usize,
-        );
-        daylight * OUTDOOR_DAYLIGHT_LUX < DARK_BELOW_LUX
+    pub fn is_dark_at(&self, at: (usize, usize)) -> bool {
+        self.sun_height_deg(at) < -DARK_BELOW_DEG
+    }
+
+    /// How high (degrees) the sun stands over medium cell `at` just now;
+    /// negative when it is down.
+    pub fn sun_height_deg(&self, (row, col): (usize, usize)) -> f64 {
+        let now_s = self.sim_time_s as f64;
+        let orbit = crate::orbit::step_orbit(&self.canon, now_s);
+        let sun = crate::rotation::step_rotation(now_s, orbit.mean_anomaly, &self.canon);
+        let medium = DomainLevel::Medium;
+        let latitude = self.domain.latitude_rad_for_row(medium, row);
+        let hour_angle = self.domain.longitude_rad_for_col(medium, col) - sun.subsolar_longitude;
+        (latitude.sin() * sun.subsolar_latitude.sin()
+            + latitude.cos() * sun.subsolar_latitude.cos() * hour_angle.cos())
+        .clamp(-1.0, 1.0)
+        .asin()
+        .to_degrees()
     }
 }
 
@@ -62,15 +71,37 @@ mod tests {
     #[test]
     fn the_dark_starts_where_the_pack_says() {
         let library = ReferenceLibrary::load(&repo("fixtures/reference")).unwrap();
-        let light = library
-            .item(ReferenceDomain::Humans, "light_to_see_by")
-            .and_then(|i| i.table())
-            .unwrap();
-        assert_eq!(
-            light.get("end_of_civil_twilight", "lux"),
-            Some(DARK_BELOW_LUX)
+        let item = library.item(ReferenceDomain::Humans, "civil_twilight_sun_below_deg");
+        assert_eq!(item.and_then(|i| i.point()), Some(DARK_BELOW_DEG));
+    }
+
+    /// The light goes a while after the sun does, not with it.
+    #[test]
+    fn dusk_lies_between_sunset_and_the_dark() {
+        let mut scenario =
+            IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
+        scenario.estate_patch.tree_cap = 200;
+        let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
+        let mut life = IslandLife::bootstrap(scenario, canon).unwrap();
+        let at = life.placed.location;
+        let day_s = life.canon.rotation_period_s as u64;
+        let (mut light, mut dusk, mut dark) = (0, 0, 0);
+        for _ in 0..day_s / 60 {
+            life.sim_time_s += 60;
+            match (life.sun_height_deg(at) > 0.0, life.is_dark_at(at)) {
+                (true, false) => light += 1,
+                (false, false) => dusk += 1,
+                (false, true) => dark += 1,
+                (true, true) => panic!("dark with the sun up"),
+            }
+        }
+        assert!(light > 0 && dark > 0);
+        // Twice six degrees or more of the 360 it goes round in a day.
+        let least = day_s / 60 * 12 / 360;
+        assert!(
+            (least - 2..4 * least).contains(&dusk),
+            "{dusk} min, {least}"
         );
-        assert!(light.get("full_moon_brightest", "lux").unwrap() < DARK_BELOW_LUX);
     }
 
     #[test]
@@ -83,8 +114,13 @@ mod tests {
         let at = (life.placed.location.0, life.placed.location.1);
         let cols = life.domain.cols(DomainLevel::Medium);
         let here = at.0 * cols + at.1;
+        let wait_until = |life: &mut IslandLife, dark: bool| {
+            while life.is_dark_at(at) != dark {
+                life.sim_time_s += 600;
+            }
+        };
 
-        life.physical.insolation.toa_w_m2.data_mut().fill(0.0);
+        wait_until(&mut life, true);
         assert!(life.is_dark_at(at));
         life.known_places.0.remove("Gem-D");
         life.see_from("Gem-D", at);
@@ -92,14 +128,14 @@ mod tests {
         assert_eq!(by_night.food.keys().copied().collect::<Vec<_>>(), [here]);
         assert!(by_night.water.iter().all(|c| *c == here));
 
-        life.physical.insolation.toa_w_m2.data_mut().fill(800.0);
+        wait_until(&mut life, false);
         assert!(!life.is_dark_at(at));
         life.see_from("Gem-D", at);
         let by_day = life.known_places.0["Gem-D"].clone();
         assert!(by_day.food.len() > 1, "{:?}", by_day.food);
 
         // Night falls again: what was seen by day is still known.
-        life.physical.insolation.toa_w_m2.data_mut().fill(0.0);
+        wait_until(&mut life, true);
         life.see_from("Gem-D", at);
         assert_eq!(life.known_places.0["Gem-D"].food.len(), by_day.food.len());
     }

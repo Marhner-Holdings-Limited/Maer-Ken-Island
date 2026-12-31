@@ -1,0 +1,26 @@
+{
+  "id": "twilight",
+  "domain": "humans",
+  "title": "When the light goes after sunset",
+  "retrieved": "2026-12-30",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "usno_rst",
+      "citation": "US Naval Observatory, Astronomical Applications Department. Rise, Set, and Twilight Definitions. https://aa.usno.navy.mil/faq/RST_defs",
+      "licence": "public domain"
+    }
+  ],
+  "items": [
+    {
+      "key": "civil_twilight_sun_below_deg",
+      "description": "How far the sun's centre is below the horizon when civil twilight ends, after which people normally need a lamp to do things out of doors",
+      "unit": "degrees",
+      "source": "usno_rst",
+      "confidence": "high",
+      "value": {
+        "point": 6.0
+      }
+    }
+  ]
+}

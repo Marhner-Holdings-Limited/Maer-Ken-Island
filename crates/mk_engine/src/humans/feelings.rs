@@ -42,6 +42,8 @@ pub const HAD_AN_ACCIDENT: Stirs = &[
     (Feeling::Disappointment, 0.4),
     (Feeling::Sadness, 0.2),
 ];
+/// The ground they are on is on fire.
+pub const A_FIRE_NEAR: Stirs = &[(Feeling::Fear, 0.6), (Feeling::Surprise, 0.5)];
 /// They have fallen ill.
 pub const FELL_ILL: Stirs = &[(Feeling::Fear, 0.2), (Feeling::Sadness, 0.2)];
 /// They hit someone. Those without remorse feel little of the first two.
@@ -141,6 +143,12 @@ pub const TAKEN_IN: Stirs = &[
     (Feeling::Relief, 0.5),
     (Feeling::Gratitude, 0.5),
     (Feeling::Shame, 0.1),
+];
+/// They have a home of their own, or one with their partner.
+pub const SET_UP_HOME: Stirs = &[
+    (Feeling::Joy, 0.4),
+    (Feeling::Hope, 0.4),
+    (Feeling::Pride, 0.2),
 ];
 /// They gave someone something.
 pub const GAVE_SOMETHING: Stirs = &[
