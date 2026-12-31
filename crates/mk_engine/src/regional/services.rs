@@ -182,7 +182,8 @@ impl IslandLife {
         }
         // The town's people, and anybody ill who has walked in.
         let mut callers: Vec<String> = households.values().flatten().cloned().collect();
-        for id in self.illness.infections.keys() {
+        let ill = &self.illness;
+        for id in ill.infections.keys().chain(ill.aches.cystitis.keys()) {
             if !callers.contains(id) {
                 callers.push(id.clone());
             }

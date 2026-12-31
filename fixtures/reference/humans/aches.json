@@ -1,0 +1,275 @@
+{
+  "id": "aches",
+  "domain": "humans",
+  "title": "Migraine, and cystitis in women: who, how often, how long and how bad",
+  "retrieved": "2026-12-31",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "launer1999",
+      "citation": "Launer LJ, Terwindt GM, Ferrari MD (1999). The prevalence and characteristics of migraine in a population-based cohort: the GEM study. Neurology 53(3):537-542. doi:10.1212/wnl.53.3.537 (abstract)",
+      "licence": "cited facts"
+    },
+    {
+      "key": "thomas2021",
+      "citation": "Thomas H et al. (2021). The relationship between headache-attributed disability and lost productivity: 2. Empirical evidence from population-based studies in nine disparate countries. The Journal of Headache and Pain 22:153. doi:10.1186/s10194-021-01362-z (table 1; the disability weight is quoted there from the Global Burden of Disease study 2015)",
+      "licence": "cited facts"
+    },
+    {
+      "key": "foxman2000",
+      "citation": "Foxman B et al. (2000). Urinary tract infection: self-reported incidence and associated costs. Annals of Epidemiology 10(8):509-515. doi:10.1016/s1047-2797(00)00072-7 (abstract)",
+      "licence": "cited facts"
+    },
+    {
+      "key": "ferry2004",
+      "citation": "Ferry SA et al. (2004). The natural course of uncomplicated lower urinary tract infection in women illustrated by a randomized placebo controlled study. Scandinavian Journal of Infectious Diseases 36(4):296-301. doi:10.1080/00365540410019642 (abstract)",
+      "licence": "cited facts"
+    },
+    {
+      "key": "gagyor2015",
+      "citation": "Gagyor I et al. (2015). Ibuprofen versus fosfomycin for uncomplicated urinary tract infection in women: randomised controlled trial. BMJ 351:h6544. doi:10.1136/bmj.h6544 (tables 1, 2 and 4)",
+      "licence": "cited facts"
+    },
+    {
+      "key": "bpac2026",
+      "citation": "bpac nz. Antibiotics: choices for common infections, urinary tract infection - cystitis: adult (first choice nitrofurantoin 100 mg modified-release twice daily for five days); https://bpac.org.nz/antibiotics",
+      "licence": "cited facts"
+    },
+    {
+      "key": "pharmac2027",
+      "citation": "Pharmac, New Zealand Pharmaceutical Schedule online, January 2027, nitrofurantoin; https://schedule.pharmac.govt.nz/ScheduleOnline.php?osq=nitrofurantoin",
+      "licence": "cited facts"
+    }
+  ],
+  "items": [
+    {
+      "key": "migraine_share",
+      "description": "Share who had migraine in the past year, in two Dutch counties",
+      "unit": "fraction",
+      "source": "launer1999",
+      "confidence": "high",
+      "value": {
+        "table": {
+          "row_label": "sex",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "women",
+              "values": [
+                0.25
+              ]
+            },
+            {
+              "label": "men",
+              "values": [
+                0.075
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "migraine_ages",
+      "description": "Ages of the people that study counted",
+      "unit": "years",
+      "source": "launer1999",
+      "confidence": "high",
+      "value": {
+        "range": {
+          "min": 20,
+          "max": 65
+        }
+      }
+    },
+    {
+      "key": "migraine_attacks_per_year",
+      "description": "Attacks a year of the middle person with migraine",
+      "unit": "attacks per year",
+      "source": "launer1999",
+      "confidence": "high",
+      "value": {
+        "point": 12
+      }
+    },
+    {
+      "key": "migraine_time_in_attack",
+      "description": "Share of the time the middle person with migraine spends in an attack, by country",
+      "unit": "percent",
+      "source": "thomas2021",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "country",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "China",
+              "values": [
+                5.5
+              ]
+            },
+            {
+              "label": "Ethiopia",
+              "values": [
+                6.6
+              ]
+            },
+            {
+              "label": "India",
+              "values": [
+                2.7
+              ]
+            },
+            {
+              "label": "Lithuania and Luxembourg",
+              "values": [
+                5.5
+              ]
+            },
+            {
+              "label": "Nepal",
+              "values": [
+                3.3
+              ]
+            },
+            {
+              "label": "Pakistan",
+              "values": [
+                3.0
+              ]
+            },
+            {
+              "label": "Russia",
+              "values": [
+                3.7
+              ]
+            },
+            {
+              "label": "Spain",
+              "values": [
+                6.6
+              ]
+            }
+          ]
+        }
+      },
+      "note": "The middle of the eight is used. With twelve attacks a year it makes an attack last a day and a half."
+    },
+    {
+      "key": "migraine_disability_weight",
+      "description": "How disabling an attack of migraine is, from 0 (full health) to 1 (death)",
+      "unit": "fraction",
+      "source": "thomas2021",
+      "confidence": "high",
+      "value": {
+        "point": 0.441
+      }
+    },
+    {
+      "key": "cystitis_in_a_year",
+      "description": "Share of women of 18 and over who reported at least one urinary tract infection in 12 months",
+      "unit": "fraction",
+      "source": "foxman2000",
+      "confidence": "medium",
+      "value": {
+        "point": 0.108
+      },
+      "note": "By their own account, in the United States. Taken as cystitis, and turned into a steady rate."
+    },
+    {
+      "key": "cystitis_from_age",
+      "description": "Age from which that survey asked",
+      "unit": "years",
+      "source": "foxman2000",
+      "confidence": "high",
+      "value": {
+        "point": 18
+      }
+    },
+    {
+      "key": "cystitis_followed_days",
+      "description": "Days after which both trials counted who was free of symptoms",
+      "unit": "days",
+      "source": "gagyor2015",
+      "confidence": "high",
+      "value": {
+        "point": 7
+      }
+    },
+    {
+      "key": "cystitis_gone_in_a_week",
+      "description": "Share of women free of symptoms after a week",
+      "unit": "fraction",
+      "source": "gagyor2015",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "treatment",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "none",
+              "values": [
+                0.28
+              ]
+            },
+            {
+              "label": "antibiotic",
+              "values": [
+                0.82
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Left alone: placebo in Ferry et al. 2004 (ferry2004). Antibiotic: one dose of fosfomycin in Gagyor et al. 2015, standing in for nitrofurantoin, whose own trial counts women who were better as well as those who were cured."
+    },
+    {
+      "key": "cystitis_impairment",
+      "description": "Mean score for how much cystitis kept women from what they do, on the day they saw a doctor (the arm left without an antibiotic)",
+      "unit": "points",
+      "source": "gagyor2015",
+      "confidence": "high",
+      "value": {
+        "point": 9.6
+      }
+    },
+    {
+      "key": "cystitis_impairment_scale",
+      "description": "Highest possible score on that scale",
+      "unit": "points",
+      "source": "gagyor2015",
+      "confidence": "high",
+      "value": {
+        "point": 20
+      }
+    },
+    {
+      "key": "nitrofurantoin_course_capsules",
+      "description": "100 mg modified-release capsules in a course for cystitis, two a day for five days",
+      "unit": "capsules",
+      "source": "bpac2026",
+      "confidence": "high",
+      "value": {
+        "point": 10
+      }
+    },
+    {
+      "key": "nitrofurantoin_practice_supply",
+      "description": "Most 100 mg modified-release capsules of nitrofurantoin available on one practitioner's supply order",
+      "unit": "capsules",
+      "source": "pharmac2027",
+      "confidence": "high",
+      "value": {
+        "point": 15
+      }
+    }
+  ]
+}

@@ -9,12 +9,15 @@
 //!
 //! The doctor changes that for as long as the clinic's capsules last. Nothing
 //! on the island makes more (`fixtures/reference/humans/illness.json`).
+//!
+//! What hurts and does not kill is in `regional::aches`.
 
 use std::collections::BTreeMap;
 
 use mk_core::human::HumanStatus;
 use serde::{Deserialize, Serialize};
 
+use super::aches::{Aches, AchesModel};
 use super::chickenpox::{Chickenpox, ChickenpoxModel};
 use super::embodiment::CognitionProvider;
 use super::housing::SECONDS_PER_YEAR;
@@ -64,6 +67,8 @@ pub struct Illness {
     pub capsules_used: u32,
     #[serde(default, skip_serializing_if = "Chickenpox::is_none")]
     pub chickenpox: Chickenpox,
+    #[serde(default, skip_serializing_if = "Aches::is_none")]
+    pub aches: Aches,
 }
 
 impl Illness {
@@ -83,6 +88,7 @@ pub struct IllnessModel {
     pub course_capsules: u32,
     pub clinic_capsules: u32,
     pub chickenpox: ChickenpoxModel,
+    pub aches: AchesModel,
 }
 
 impl IllnessModel {
@@ -112,6 +118,7 @@ impl IllnessModel {
             course_capsules: point("flucloxacillin_course_capsules")? as u32,
             clinic_capsules: point("flucloxacillin_practice_supply")? as u32,
             chickenpox: ChickenpoxModel::from_reference(library)?,
+            aches: AchesModel::from_reference(library)?,
         })
     }
 
@@ -160,7 +167,7 @@ impl IslandLife {
 
     /// Whether `id` is ill and the doctor has not seen it.
     pub(super) fn needs_the_doctor(&self, id: &str) -> bool {
-        self.illness.infections.get(id).is_some_and(|i| !i.seen)
+        self.illness.infections.get(id).is_some_and(|i| !i.seen) || self.cystitis_unseen(id)
     }
 
     fn course_ends(&self, id: &str, treated: bool, now_s: u64) -> Ends {
@@ -182,6 +189,7 @@ impl IslandLife {
     /// over, and who sets out for the doctor.
     pub(super) fn illness_step(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
         self.chickenpox_step(dt_s);
+        self.aches_step(dt_s)?;
         let now_s = self.sim_time_s;
         let chance = 1.0 - (-self.illness_model.onset_per_s * dt_s).exp();
         let living: Vec<(String, u32)> = self
@@ -292,7 +300,7 @@ impl IslandLife {
 
     /// Someone ill outside the town, able to pay, walks to it. The town's own
     /// people are there already, and an external agent decides for itself.
-    fn seek_the_doctor(&mut self, id: &str) -> Result<(), IslandLifeError> {
+    pub(super) fn seek_the_doctor(&mut self, id: &str) -> Result<(), IslandLifeError> {
         // The doctor needs no appointment.
         if self.town_doctor().as_deref() == Some(id) {
             if self.is_in_town(id) {
@@ -326,8 +334,9 @@ impl IslandLife {
         Ok(())
     }
 
-    /// The doctor sees `id`'s infection, and treats it if there are capsules.
+    /// The doctor sees what `id` has, and treats it if there are capsules.
     pub(super) fn doctor_sees(&mut self, id: &str) {
+        self.doctor_sees_cystitis(id);
         let now_s = self.sim_time_s;
         let course = self.illness_model.course_capsules;
         let treated = self.clinic_capsules() >= course;

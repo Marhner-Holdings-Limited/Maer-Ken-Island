@@ -1,5 +1,17 @@
 # Handoff
 
+## Migraine, and cystitis — 2026-12-31
+
+- A quarter of women and one man in thirteen between 20 and 65 have migraine:
+  twelve attacks a year of a day and a half. One grown woman in nine gets
+  cystitis in a year (`regional/aches.rs`, D97; figures in
+  `fixtures/reference/humans/aches.json`).
+- Both hurt and neither frightens: pain that will not kill is the body's new
+  `ache`, apart from the infection that people feel themselves dying of.
+- Women go to the doctor for cystitis. The clinic opened with one course of the
+  medicine, the most a New Zealand supply order allows, and nothing on the
+  island makes more.
+
 ## People fall when they are out walking — 2026-12-31
 
 - An hour on foot now carries a chance of a fall (`Trade::OnFoot` in

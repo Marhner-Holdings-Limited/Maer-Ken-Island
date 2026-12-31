@@ -165,6 +165,7 @@ impl SensorySnapshot {
             // A wound hurts as much as it is bad, and so does dying.
             .max(body.injury)
             .max(body.infection)
+            .max(body.ache)
             .max(super::dying::nearness(body, needs))
             .clamp(0.0, 1.0);
 

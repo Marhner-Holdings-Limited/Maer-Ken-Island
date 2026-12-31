@@ -597,3 +597,4 @@ Human biology, in every world.
 13. `mk_engine::humans::needs` (2026-12-31) — `NeedsSnapshot::outings` and `pass_time_out`: an adult's pull to explore is satisfied for about a day, and `autonomy` weighs `Explore` by it. In a step longer than a day it has all come back, so a world stepped by the week is unchanged.
 14. `mk_engine::humans::reproduction` (2026-12-31) — `put_off`: whoever is turned down, or finds nobody to ask, leaves it for about a day. It has all worn off after a step as long as the mean interval between acts. Consent does not read it.
 15. `mk_engine::humans::stepping_in` (2026-12-31) — new: who steps in when somebody is hit in front of them, and `feelings::STOOD_UP_FOR` and `STEPPED_IN`. In every world. Nobody is kept from hitting anybody.
+16. `mk_engine::humans::body` (2026-12-31) — `BodySnapshot::ache`: pain from what will not kill them. `sensory` feels it, and `dying` does not count it. Only the island sets it.
