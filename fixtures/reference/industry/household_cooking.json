@@ -1,8 +1,8 @@
 {
   "id": "household_cooking",
   "domain": "industry",
-  "title": "How many a house cooks for, and how long cooking takes",
-  "retrieved": "2026-12-30",
+  "title": "How many a house cooks for, and how long cooking and cleaning take",
+  "retrieved": "2026-12-31",
   "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
   "sources": [
     {
@@ -18,6 +18,11 @@
     {
       "key": "compendium2024",
       "citation": "Herrmann, S. D. et al. (2024). 2024 Adult Compendium of Physical Activities. Journal of Sport and Health Science 13(1), 6-12. Home activities, code 05050. https://pacompendium.com/home-activities/",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "statsnz2001",
+      "citation": "Statistics New Zealand (2001). Time Use Survey Report Released. Press release, 8 May 2001. https://m.scoop.co.nz/stories/GE0105/S00021.htm",
       "licence": "Facts cited with attribution"
     }
   ],
@@ -71,6 +76,36 @@
       "confidence": "high",
       "value": {
         "point": 2.0
+      }
+    },
+    {
+      "key": "cleaning_and_laundry_minutes",
+      "description": "Average time spent on cleaning and laundry",
+      "unit": "minutes per person per day",
+      "source": "statsnz2001",
+      "confidence": "medium",
+      "note": "New Zealand's 1998/99 Time Use Survey, as its press release gives it.",
+      "value": {
+        "table": {
+          "row_label": "whom",
+          "columns": [
+            "minutes_per_day"
+          ],
+          "rows": [
+            {
+              "label": "women",
+              "values": [
+                61
+              ]
+            },
+            {
+              "label": "men",
+              "values": [
+                15
+              ]
+            }
+          ]
+        }
       }
     }
   ]

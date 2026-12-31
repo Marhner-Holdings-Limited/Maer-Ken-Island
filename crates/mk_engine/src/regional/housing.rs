@@ -241,6 +241,13 @@ pub struct TownHousing {
     /// born into, by the household whose home it was (D93).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub moved: BTreeMap<String, String>,
+    /// Cleaning and washing waiting to be done at the founders' house (s).
+    #[serde(default, skip_serializing_if = "nothing_waiting")]
+    pub(super) founders_housework_s: f64,
+}
+
+fn nothing_waiting(s: &f64) -> bool {
+    *s == 0.0
 }
 
 impl TownHousing {
@@ -400,6 +407,7 @@ impl IslandLife {
             taught_h: 0.0,
             guests: BTreeMap::new(),
             moved: BTreeMap::new(),
+            founders_housework_s: 0.0,
         });
         Ok(())
     }
@@ -563,12 +571,13 @@ impl IslandLife {
         Some((index(at.y0, at.y1), index(at.x0, at.x1)))
     }
 
-    /// The founding households whose worker has a job on the estate's farm.
+    /// The founding households whose worker has a job on the estate.
     fn estate_households(&self) -> BTreeSet<u32> {
         self.money
             .iter()
-            .filter_map(|m| m.enterprise(town::ESTATE_FARM))
-            .flat_map(|farm| &farm.staff)
+            .flat_map(|m| &m.enterprises)
+            .filter(|e| town::is_on_the_estate(&e.name))
+            .flat_map(|e| &e.staff)
             .filter_map(|s| {
                 town::household_of(&s.person)?
                     .strip_prefix("town-")?
@@ -580,7 +589,7 @@ impl IslandLife {
 
     /// Where `enterprise`'s staff do their work.
     pub(super) fn workplace_of(&self, enterprise: &str) -> Option<(usize, usize)> {
-        if enterprise == town::ESTATE_FARM {
+        if town::is_on_the_estate(enterprise) {
             self.farm_cell()
         } else {
             self.town_cell

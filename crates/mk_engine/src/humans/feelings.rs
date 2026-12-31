@@ -95,6 +95,8 @@ pub const LEFT_UNPAID: Stirs = &[
     (Feeling::Resentment, 0.2),
     (Feeling::Fear, 0.1),
 ];
+/// Nobody has cleaned their house for a week.
+pub const A_DIRTY_HOUSE: Stirs = &[(Feeling::Disgust, 0.2), (Feeling::Shame, 0.1)];
 /// Their power was cut off for not paying.
 pub const POWER_CUT: Stirs = &[
     (Feeling::Sadness, 0.15),

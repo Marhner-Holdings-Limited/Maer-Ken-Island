@@ -39,11 +39,15 @@ const LIKES_IT: f64 = 0.3;
 /// How much of a day's effort work out of doors takes, 0 to 1. A choice.
 const OUTDOOR_EFFORT: f64 = 0.6;
 
+/// How much of a day's effort cooking and cleaning take, 0 to 1. A choice.
+const HOUSEWORK_EFFORT: f64 = 0.4;
+
 /// The kind of work a post at `enterprise` is, and the effort it takes.
 fn work_at(enterprise: &str, admin: bool) -> (Work, f64) {
     match enterprise {
         _ if admin => (Work::ServeTown, DESK_EFFORT),
         town::ESTATE_FARM => (Work::Farm, OUTDOOR_EFFORT),
+        town::ESTATE_HOUSE => (Work::Cook, HOUSEWORK_EFFORT),
         town::FISHERY => (Work::Fish, OUTDOOR_EFFORT),
         town::FORESTRY => (Work::Fell, OUTDOOR_EFFORT),
         _ => (Work::ServeTown, DESK_EFFORT),

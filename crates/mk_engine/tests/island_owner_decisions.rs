@@ -10,7 +10,7 @@ use mk_core::human::BiologicalSex;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::materials::{composition, Material};
 use mk_engine::regional::property::estate_block;
-use mk_engine::regional::town::{household_of, ESTATE_FARM};
+use mk_engine::regional::town::{household_of, is_on_the_estate, ESTATE_FARM, ESTATE_HOUSE};
 use mk_island::{DomainLevel, IslandProfile, IslandScenario};
 
 fn repo(path: &str) -> PathBuf {
@@ -47,12 +47,13 @@ fn stands(life: &IslandLife, id: &str) -> (usize, usize) {
     (at.row as usize, at.col as usize)
 }
 
-/// The households of the farm's staff.
+/// The households of the estate's staff.
 fn staff_households(life: &IslandLife) -> BTreeSet<String> {
-    let farm = life.money.as_ref().unwrap().enterprise(ESTATE_FARM);
-    farm.expect("the farm")
-        .staff
+    let businesses = &life.money.as_ref().unwrap().enterprises;
+    businesses
         .iter()
+        .filter(|e| is_on_the_estate(&e.name))
+        .flat_map(|e| &e.staff)
         .map(|s| household_of(&s.person).expect("a household").to_string())
         .collect()
 }
@@ -78,7 +79,7 @@ fn the_estate_is_as_big_as_pukekohe_and_the_town_starts_at_its_edge() {
 }
 
 #[test]
-fn the_farms_staff_live_in_their_own_cottages_on_the_estate_rent_free() {
+fn the_estates_staff_live_in_their_own_cottages_on_the_estate_rent_free() {
     let life = started();
     let farm = life.farm_cell().expect("a farm");
     assert!(estate_block(life.placed.location).contains(&farm));
@@ -142,4 +143,39 @@ fn the_farm_is_laid_out_to_feed_everybody_on_the_island() {
         "{people} people, {growers} growers: {grown_kgc:.0} kg C grown, {eaten_kgc:.0} eaten"
     );
     assert!(grown_kgc > eaten_kgc, "{grown_kgc} against {eaten_kgc}");
+}
+
+/// One maid and two kitchen staff, who really do the house's work.
+#[test]
+fn the_founders_house_has_a_maid_and_kitchen_staff_who_cook_and_clean() {
+    let mut life = started();
+    let house = life.money.as_ref().unwrap().enterprise(ESTATE_HOUSE);
+    let staff: Vec<String> = house
+        .expect("the house's staff")
+        .staff
+        .iter()
+        .map(|s| s.person.clone())
+        .collect();
+    assert_eq!(staff.len(), 3);
+    let cooked = |life: &IslandLife| {
+        let burner = life.wood_burner.as_ref().unwrap();
+        burner.kitchen.cooked_kg > 0.0 || burner.kitchen.on_the_stove.is_some()
+    };
+    life.split_wood_kg = life.materials.stock_kg(Material::Wood);
+    let worked = |life: &IslandLife| -> f64 {
+        let house = life.money.as_ref().unwrap().enterprise(ESTATE_HOUSE);
+        house.unwrap().staff.iter().map(|s| s.hours_unpaid).sum()
+    };
+    let (mut cleaned, mut meals) = (false, false);
+    let mut waiting = 0.0;
+    for _ in 0..3 * 24 * 60 {
+        life.advance(60).expect("the island runs");
+        let now = life.housing.as_ref().unwrap().founders_housework_s();
+        cleaned |= now < waiting;
+        waiting = now;
+        meals |= cooked(&life);
+    }
+    assert!(worked(&life) > 8.0, "{} h in three days", worked(&life));
+    assert!(cleaned, "somebody cleaned");
+    assert!(meals, "somebody cooked");
 }

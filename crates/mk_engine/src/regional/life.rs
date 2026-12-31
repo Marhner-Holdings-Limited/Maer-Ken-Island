@@ -4657,7 +4657,7 @@ impl IslandLife {
     /// Living members of the founders' household who are at home.
     /// Town residents do not draw on the estate house's water or heating,
     /// even if their map cell overlaps the estate patch.
-    fn people_at_home(&self) -> usize {
+    pub(super) fn people_at_home(&self) -> usize {
         let (rows, cols) = (
             self.domain.rows(DomainLevel::Medium),
             self.domain.cols(DomainLevel::Medium),
@@ -5040,7 +5040,7 @@ impl IslandLife {
     /// A meal for everyone at home who is owed one: how much food it is (kg),
     /// with what they will burn while it cooks and they eat it, and how many
     /// people's food for a day that comes to.
-    fn a_meal_for_everyone(&self) -> Result<(f64, f64), IslandLifeError> {
+    pub(super) fn a_meal_for_everyone(&self) -> Result<(f64, f64), IslandLifeError> {
         let (rows, cols) = (
             self.domain.rows(DomainLevel::Medium),
             self.domain.cols(DomainLevel::Medium),
@@ -5186,12 +5186,10 @@ impl IslandLife {
         }
         let mut growers = 1;
         let founded = loop {
-            let founded = town::found_from_reference(
-                library,
-                &super::stall::openings(growers),
-                &self.scenario.seed,
-            )
-            .map_err(missing)?;
+            let mut openings = super::house_staff::openings();
+            openings.extend(super::stall::openings(growers));
+            let founded = town::found_from_reference(library, &openings, &self.scenario.seed)
+                .map_err(missing)?;
             let needed = garden.growers_for(founded.people.len() + founders.len(), day_kgc);
             if needed <= growers {
                 break founded;
@@ -5201,13 +5199,13 @@ impl IslandLife {
                 return Err(missing("no farm could feed its own staff".into()));
             }
         };
-        let on_the_farm = |person: &town::Townsperson| {
+        let on_the_estate = |person: &town::Townsperson| {
             founded.people.iter().any(|worker| {
                 worker.household == person.household
                     && worker
                         .job
                         .as_ref()
-                        .is_some_and(|(business, _)| business == town::ESTATE_FARM)
+                        .is_some_and(|(business, _)| town::is_on_the_estate(business))
             })
         };
         let pay = PayReference::from_reference(library).map_err(|e| missing(format!("{e:?}")))?;
@@ -5221,7 +5219,7 @@ impl IslandLife {
             age_years: p.age_years,
         };
         let (staff, townspeople): (Vec<_>, Vec<_>) =
-            founded.people.iter().partition(|p| on_the_farm(p));
+            founded.people.iter().partition(|p| on_the_estate(p));
         let staff: Vec<Newcomer> = staff.into_iter().map(newcomer).collect();
         let townspeople: Vec<Newcomer> = townspeople.into_iter().map(newcomer).collect();
         // The island keeps no calendar: its clock counts from the Unix epoch,
@@ -5291,7 +5289,12 @@ impl IslandLife {
             _ => None,
         };
         let money = self.money.as_mut().expect("checked above");
-        for name in [town::HEALTH, town::SCHOOL, town::ESTATE_FARM] {
+        for name in [
+            town::HEALTH,
+            town::SCHOOL,
+            town::ESTATE_FARM,
+            town::ESTATE_HOUSE,
+        ] {
             money
                 .enterprises
                 .push(Enterprise::new(name, money.owners.clone()));
@@ -5303,10 +5306,12 @@ impl IslandLife {
             let rate = industry(enterprise)
                 .and_then(|i| pay.industry_rate(i))
                 .or_else(|| {
-                    (enterprise == town::ESTATE_FARM)
+                    town::is_on_the_estate(enterprise)
                         .then(|| {
                             pay.occupation_rate(if role == town::SUPERVISOR {
                                 "Managers"
+                            } else if enterprise == town::ESTATE_HOUSE {
+                                "Community and personal service workers"
                             } else {
                                 "Labourers"
                             })
@@ -5495,6 +5500,7 @@ impl IslandLife {
             .map(|h| h.agent_id().to_string())
             .collect();
         self.learn_beside_them(&at_work, dt_s)?;
+        let mut in_the_house = Vec::new();
         let Some(money) = self.money.as_mut() else {
             return Ok(());
         };
@@ -5506,7 +5512,7 @@ impl IslandLife {
                 .zip(farm)
                 .is_some_and(|(h, farm)| on(h, farm));
             for enterprise in &mut money.enterprises {
-                if at_the_farm != (enterprise.name == town::ESTATE_FARM) {
+                if at_the_farm != town::is_on_the_estate(&enterprise.name) {
                     continue;
                 }
                 if !self.actions.free_to_work_at(&id, &enterprise.name) {
@@ -5515,6 +5521,9 @@ impl IslandLife {
                 let staff = enterprise.staff.iter().find(|s| s.person == id);
                 if let Some(staff) = staff.filter(|s| !super::society::is_away(s)) {
                     let teaches = !staff.admin;
+                    if enterprise.name == town::ESTATE_HOUSE && !staff.admin {
+                        in_the_house.extend(enterprise.place_of(&id).map(|at| (id.clone(), at)));
+                    }
                     let mut hours = dt_s / 3_600.0;
                     if let (town::SCHOOL, true, Some(housing)) =
                         (enterprise.name.as_str(), teaches, self.housing.as_mut())
@@ -5537,6 +5546,9 @@ impl IslandLife {
                     })?;
                 }
             }
+        }
+        for (id, place) in in_the_house {
+            self.keep_house(&id, place, dt_s)?;
         }
         Ok(())
     }
@@ -7208,6 +7220,7 @@ impl IslandLife {
             self.up_and_about(human_s as f64);
             self.accidents_step()?;
             self.garden_step(human_s)?;
+            self.house_gets_dirty(human_s)?;
             self.economy_step()?;
             self.everyone_looks_around();
             self.flee_the_fires()?;
