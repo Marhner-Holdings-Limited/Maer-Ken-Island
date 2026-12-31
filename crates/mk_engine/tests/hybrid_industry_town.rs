@@ -663,23 +663,21 @@ fn founding_town_payroll_enterprises_dividends_and_delinquency_work_for_native_a
         aria_before + 14_000
     );
     // On the same payday Gem-K, an owner, makes up what the clinic and the
-    // school are short of (owner, 2026-12-28).
+    // school are short of (owner, 2026-12-28). They may also buy food while
+    // the pay is processed, and nothing else.
     let gem_k = Holder::Person("Gem-K".to_string());
-    let covered: i64 = money
+    let spent: i64 = money
         .ledger
         .log()
         .iter()
         .skip(lines_before)
         .filter(|t| {
-            t.memo == "owners cover wages"
+            ["owners cover wages", "potatoes", "lamb"].contains(&t.memo.as_str())
                 && matches!(&t.movement, Movement::Paid { from } if *from == gem_k)
         })
         .map(|t| t.cents)
         .sum();
-    assert_eq!(
-        money.ledger.balance(&gem_k),
-        gem_k_before + 14_000 - covered
-    );
+    assert_eq!(money.ledger.balance(&gem_k), gem_k_before + 14_000 - spent);
     assert!(money.ledger.balance(&Holder::KiwiSaver(aria_id.clone())) > 0);
     assert!(money.ledger.balance(&Holder::KiwiSaver("Gem-K".into())) > 0);
 
