@@ -1527,8 +1527,10 @@ impl HumanSystem {
                     ));
                 }
             } else {
-                // No one nearby to attempt with at all.
-                self.registry.get_all_humans_mut()[source_index].last_action_success = false;
+                // Nobody here they would ask, or who would have them.
+                let human = &mut self.registry.get_all_humans_mut()[source_index];
+                human.last_action_success = false;
+                human.reproduction.put_off = 1.0;
             }
         }
 
@@ -1634,6 +1636,10 @@ impl HumanSystem {
         for human in self.registry.get_all_humans_mut() {
             let talked = talking.contains(human.agent_id());
             human.needs.pass_time_in_company(hours, talked);
+            let out = human.economy_action.kind == ActionKind::Explore
+                && !human.circadian.asleep
+                && human.development.age_years >= needs::OUTINGS_SATISFY_FROM_YEARS;
+            human.needs.pass_time_out(hours, out);
         }
 
         // Persist every living human's evolving state/experiences each tick
@@ -2017,6 +2023,7 @@ fn apply_intimacy(initiator: &mut HumanBeing, target: &mut HumanBeing) -> bool {
     } else {
         initiator.reproduction.frustration =
             (initiator.reproduction.frustration + 0.15).clamp(0.0, 1.0);
+        initiator.reproduction.put_off = 1.0;
         initiator.moved_by(feelings::TURNED_DOWN, 1.0);
     }
 
@@ -3165,6 +3172,22 @@ mod tests {
         assert!(initiator.reproduction.frustration > initiator_frustration_before);
         // The refused target is unaffected — refusal is not itself harmful.
         assert_eq!(target.reproduction.satisfaction, target_satisfaction_before);
+        // The one turned down leaves it for a while; the other is as they were.
+        assert_eq!(initiator.reproduction.put_off, 1.0);
+        assert_eq!(target.reproduction.put_off, 0.0);
+        let days = |days: f64| {
+            let step = initiator.reproduction.step(
+                30.0,
+                &lifecycle::reproductive_timeline(&initiator),
+                false,
+                &initiator.needs,
+                &initiator.social_cognition,
+                days / 365.25,
+            );
+            step.put_off
+        };
+        assert!(days(0.1) > 0.8);
+        assert!(days(3.0) < 0.1);
         assert_eq!(
             target.reproduction.sexual_activity_count,
             target_count_before

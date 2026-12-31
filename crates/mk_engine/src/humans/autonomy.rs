@@ -590,7 +590,8 @@ fn default_action_success() -> bool {
 /// *Science* 173:1103-1107). Desire is the same after an act: its learned
 /// value counts as much as the satiety the drive already respects has worn
 /// off (`ReproductiveSystemSnapshot::satisfaction`), and so is company's
-/// ([`NeedsSnapshot::company`]). Every other action keeps
+/// ([`NeedsSnapshot::company`]) and an outing's
+/// ([`NeedsSnapshot::outings`]). Every other action keeps
 /// its learned value whole.
 fn incentive(
     action: ActionKind,
@@ -600,8 +601,9 @@ fn incentive(
     match action {
         ActionKind::SeekFood => needs.hunger,
         ActionKind::SeekWater => needs.thirst,
-        ActionKind::Intimacy => 1.0 - reproduction.satisfaction,
+        ActionKind::Intimacy => (1.0 - reproduction.satisfaction) * (1.0 - reproduction.put_off),
         ActionKind::SocialApproach => 1.0 - needs.company,
+        ActionKind::Explore => 1.0 - needs.outings,
         _ => 1.0,
     }
     .clamp(0.0, 1.0)
@@ -678,9 +680,12 @@ fn drive_for(
                 * (1.0 - needs.company)
         }
         ActionKind::Explore => {
-            observation.hazard_index.mul_add(-0.3, 0.4)
+            // Curiosity is satisfied too, for a while: without that people
+            // wandered ten hours of every day.
+            (observation.hazard_index.mul_add(-0.3, 0.4)
                 + genetics.novelty_seek * 0.35
-                + willed_urge(core_systems.chaotic_urges.exploration) * 0.3
+                + willed_urge(core_systems.chaotic_urges.exploration) * 0.3)
+                * (1.0 - needs.outings)
         }
         ActionKind::Gather => {
             needs.hunger * 0.25 + needs.thirst * 0.25 + observation.resource_abundance * 0.25
@@ -737,6 +742,7 @@ fn drive_for(
                 + reproduction.attraction_average * 0.3
                 + willed_urge(core_systems.chaotic_urges.reproduction) * 0.2)
                 * (1.0 - reproduction.satisfaction.clamp(0.0, 1.0))
+                * (1.0 - reproduction.put_off.clamp(0.0, 1.0))
         }
         // Curiosity proxy: same `exploration` willed urge and
         // `novelty_seek` trait that drive physical `Explore`, gated by
@@ -943,6 +949,12 @@ mod tests {
         assert_eq!(incentive(ActionKind::SeekFood, &sated, &reproduction), 0.0);
         assert_eq!(incentive(ActionKind::SeekFood, &hungry, &reproduction), 0.7);
         assert_eq!(incentive(ActionKind::Explore, &sated, &reproduction), 1.0);
+        let mut been_out = sated.clone();
+        been_out.outings = 1.0;
+        assert_eq!(
+            incentive(ActionKind::Explore, &been_out, &reproduction),
+            0.0
+        );
         // Desire after an act is the same: what was learned about it waits
         // for its satiety to wear off.
         let mut sated_desire = reproduction.clone();
@@ -950,6 +962,9 @@ mod tests {
         assert_eq!(incentive(ActionKind::Intimacy, &sated, &sated_desire), 0.0);
         sated_desire.satisfaction = 0.25;
         assert_eq!(incentive(ActionKind::Intimacy, &sated, &sated_desire), 0.75);
+        // So does having just been turned down.
+        sated_desire.put_off = 1.0;
+        assert_eq!(incentive(ActionKind::Intimacy, &sated, &sated_desire), 0.0);
         let (mut sated_meals, mut hungry_meals) = (0, 0);
         for tick in 0..200 {
             for (needs, meals) in [(&sated, &mut sated_meals), (&hungry, &mut hungry_meals)] {

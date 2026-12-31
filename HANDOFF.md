@@ -1,5 +1,20 @@
 # Handoff
 
+## Curiosity and courtship wear off — 2026-12-31
+
+- An adult's pull to explore is satisfied by 0.72 hours out and comes back
+  over a day (`humans/needs.rs`, `outings`). It never wore off before, and the
+  town wandered ten hours of a 36-hour day. People there now work about seven
+  hours of it instead of three. D94.
+- Whoever is turned down, or finds nobody to ask, leaves it for about a day
+  (`humans/reproduction.rs`, `put_off`). One person had spent twelve hours a
+  day asking. Whether somebody is willing does not depend on it. D95.
+- Founders quarry for hours a day now and drink up to 4.8 litres. The week's
+  test allows what miners drink for each hour of hard labour.
+- Figures: `fixtures/reference/humans/hard_work_and_outings.json`.
+- The week's digest is
+  `37494f872330400da202f817a634e9d00a74aa6f92cc135deb12039c90f24939`.
+
 ## The town sleeps — 2026-12-31
 
 - At rest, asleep or at the table at home, townspeople are indoors: curtains,
@@ -14,8 +29,6 @@
   comes only after a worked year. The grower leaves unpaid every few weeks, the
   stall has nobody for ten days, and the founders then settle up (D82). Paying
   it as they pay the clinic and school is for the owner to decide.
-- The week's digest is
-  `c5baad848f2cf554853541b379997f6cdfb06804ba5ace4cf3142f01d6764056`.
 
 ## Staff before owners, and the first hour's light — 2026-12-30
 
@@ -1158,7 +1171,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`c5baad848f2cf554853541b379997f6cdfb06804ba5ace4cf3142f01d6764056`) pins one simulated week. Any change to what the founders or their world do
+  (`37494f872330400da202f817a634e9d00a74aa6f92cc135deb12039c90f24939`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move
