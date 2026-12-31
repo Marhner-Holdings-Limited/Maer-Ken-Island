@@ -9701,6 +9701,12 @@ mod tests {
                 }
             })
             .unwrap();
+            if !wood {
+                // Nor anybody to fetch some.
+                for business in &mut life.money.as_mut().unwrap().enterprises {
+                    business.staff.clear();
+                }
+            }
             life.split_wood_kg = if wood { 50.0 } else { 0.0 };
             let too_warm_c = life.outdoors_at_home_c() + 5.0;
             for offset in life.physical.diurnal_offset_k.data_mut() {

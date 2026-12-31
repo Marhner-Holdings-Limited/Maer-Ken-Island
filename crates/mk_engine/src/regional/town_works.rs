@@ -237,7 +237,6 @@ impl IslandLife {
 #[cfg(test)]
 mod tests {
     use super::super::illness::tests::island;
-    use super::super::materials::Material;
     use super::*;
 
     const DAY: f64 = 24.0;

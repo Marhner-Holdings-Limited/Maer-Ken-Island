@@ -21,8 +21,8 @@ pub mod dark_triad;
 pub mod decision;
 pub mod development;
 pub mod dialogue;
+pub mod discovery;
 pub mod dying;
-pub mod embodied_discovery;
 pub mod emotion;
 pub mod feelings;
 pub mod formal_predictive_processing;
@@ -1150,6 +1150,15 @@ impl HumanSystem {
             .iter()
             .map(|h| matches!(h.profile.status, HumanStatus::Alive).then(|| h.whereabouts()))
             .collect();
+        // What everybody awake is doing, for whoever has yet to learn it.
+        let doing: Vec<(usize, Whereabouts, ActionKind)> = self
+            .registry
+            .get_all_humans()
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| !h.circadian.asleep)
+            .filter_map(|(i, h)| Some((i, whereabouts[i]?, h.economy_action.kind)))
+            .collect();
         for (index, human) in self.registry.get_all_humans_mut().iter_mut().enumerate() {
             human.seed_runtime_position_from_birthplace_on(topology);
             let was_alive = matches!(human.profile.status, HumanStatus::Alive);
@@ -1165,6 +1174,15 @@ impl HumanSystem {
                     .is_some_and(|there| here.with(there))
             };
             human.notice_who_is_about(near);
+            if !human.autonomous_mind.not_yet_known.is_empty() && !human.circadian.asleep {
+                let hours = dt_years * discovery::HOURS_PER_YEAR;
+                let beside: Vec<ActionKind> = doing
+                    .iter()
+                    .filter(|(other, there, _)| *other != index && here.with(*there))
+                    .map(|(_, _, action)| *action)
+                    .collect();
+                human.autonomous_mind.watch(&beside, hours);
+            }
             let observation = observation_for(&human.position, human.agent_id());
             if observation.shelter_quality >= autonomy::SEEK_SATISFIED_ACCESS {
                 human.home = Some(human.position);
@@ -1186,6 +1204,15 @@ impl HumanSystem {
                 human.autonomous_mind.last_action = action;
             } else {
                 human.decide(&observation, tick, rng_registry);
+                if human.economy_action.kind == ActionKind::Explore && !human.circadian.asleep {
+                    human.autonomous_mind.look_round(
+                        observation.computer_access > 0.0,
+                        dt_years * discovery::HOURS_PER_YEAR,
+                        human.profile.human_id.0,
+                        tick,
+                        rng_registry,
+                    );
+                }
             }
             // Wanting intimacy with nobody within reach means going to someone first: what this human
             // actually does, and learns from, is approaching them.
@@ -1616,7 +1643,7 @@ impl HumanSystem {
             .iter()
             .flat_map(|(a, b)| [a.as_str(), b.as_str()])
             .collect();
-        let hours = dt_years * 365.25 * 24.0;
+        let hours = dt_years * discovery::HOURS_PER_YEAR;
         let conversations: Vec<(String, bonds::Closeness, f64)> = self
             .talking
             .iter()

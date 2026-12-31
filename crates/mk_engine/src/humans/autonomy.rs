@@ -174,6 +174,9 @@ pub struct AutonomousMind {
     pub experiences: VecDeque<AutonomousExperience>,
     pub learning_rate: f64,
     pub exploration_rate: f64,
+    /// What they do not know can be done ([`super::discovery`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_yet_known: Vec<super::discovery::NotYetKnown>,
 }
 
 impl Default for AutonomousMind {
@@ -194,6 +197,7 @@ impl Default for AutonomousMind {
             experiences: VecDeque::new(),
             learning_rate: 0.2,
             exploration_rate: 0.15,
+            not_yet_known: Vec::new(),
         }
     }
 }
@@ -305,6 +309,10 @@ impl AutonomousMind {
                 ActionKind::Code | ActionKind::WebSearch | ActionKind::SendEmail
             ) && observation.computer_access <= 0.0
             {
+                continue;
+            }
+            // Nor does anybody do what they have no idea can be done.
+            if !self.knows_of(action) {
                 continue;
             }
             // Nobody works at a job they do not have.

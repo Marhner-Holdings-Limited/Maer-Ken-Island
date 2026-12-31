@@ -1441,6 +1441,7 @@ fn town(life: &IslandLife) -> TownView {
                         HOMES,
                         POWER,
                         BANK,
+                        FORESTRY,
                         ESTATE_FARM,
                         ESTATE_HOUSE,
                     ]
