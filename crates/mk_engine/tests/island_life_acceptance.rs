@@ -506,11 +506,23 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
     // (kg sweated, hottest they felt, highest core temperature).
     let mut sweated: std::collections::BTreeMap<&str, (f64, f64, f64)> =
         std::collections::BTreeMap::new();
+    // Hours the town's adults slept.
+    let mut town_slept: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     for minute in 1..=(7 * 24 * 60) {
         w.advance(60).unwrap();
         coldest = coldest.min(w.outdoors_at_home_c());
         warmest = warmest.max(w.outdoors_at_home_c());
         heated += u32::from(w.wood_burner.as_ref().is_some_and(|b| b.heating));
+        if minute % 60 == 0 {
+            for id in &w.townsfolk {
+                let Some(h) = w.humans.registry.get_human(id) else {
+                    continue;
+                };
+                if h.development.age_years >= 18.0 {
+                    *town_slept.entry(id.clone()).or_default() += u32::from(h.circadian.asleep);
+                }
+            }
+        }
         for id in ["Gem-D", "Gem-K"] {
             let h = w.humans.registry.get_human(id).unwrap();
             let chill = chilled.entry(id).or_insert((0, 0, f64::MAX));
@@ -552,6 +564,12 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
          cold, shivering (minutes) and lowest core (°C): {chilled:?}"
     );
     println!("sweated (kg in the week), hottest felt, highest core (°C): {sweated:?}");
+    println!("hours the town's adults slept in the week: {town_slept:?}");
+    // Six hours is the least that may suit a healthy adult (Hirshkowitz et
+    // al. 2015). In daylight the town got under five.
+    let nightly_h =
+        f64::from(town_slept.values().sum::<u32>()) / 7.0 / town_slept.len().max(1) as f64;
+    assert!(nightly_h >= 6.0, "the town slept {nightly_h:.1} h in 24");
     println!("digest {}", hex(w.state_digest()));
     let deferred_digest = hex(w.state_digest());
     println!(
