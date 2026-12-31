@@ -8402,6 +8402,82 @@ mod tests {
         );
     }
 
+    /// A sawyer who walks off mid-cut leaves the other to finish with the
+    /// axe: the change survives a restart, the job takes the axe's time, and
+    /// the log is cut once with nothing lost.
+    #[test]
+    fn a_saw_cut_its_partner_leaves_is_finished_alone_after_a_restart() {
+        let scenario =
+            IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
+        let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
+        let mut life =
+            IslandLife::bootstrap(scenario, canon.clone()).expect("the island bootstraps");
+        let source_id = add_test_ground_log(&mut life);
+        let source = life.materials.log(source_id).unwrap().clone();
+        for who in ["Gem-D", "Gem-K"] {
+            life.positions.0.insert(
+                who.into(),
+                super::super::humans::EstatePosition {
+                    space: Space::Outdoors,
+                    position_m: source.butt_m(),
+                },
+            );
+            life.humans
+                .registry
+                .get_human_mut(who)
+                .unwrap()
+                .economy_action
+                .kind = crate::humans::ActionKind::Gather;
+        }
+        let first_id = life.materials.next_log_id();
+        let job = persisted_saw_crew_job(source_id, first_id, "Gem-K");
+        life.reserve_haul_plan(&job);
+        life.hauling.insert("Gem-D".into(), job);
+        life.work(30.0).unwrap();
+        let partner_kcal = life.labour_kcal["Gem-K"];
+
+        // Gem-K goes indoors halfway through the saw's minute.
+        life.positions.0.remove("Gem-K");
+        life.work(1.0).unwrap();
+        let alone_s = life
+            .labour
+            .fell_tree(LabourTool::SteelAxe, source.diameter_m * 100.0)
+            .unwrap()
+            .duration_s;
+        let mut life = IslandLife::restore(canon, life.snapshot()).expect("the job restores");
+        let job = &life.hauling["Gem-D"];
+        assert_eq!(job.worked_s, 31.0, "the time already put in still counts");
+        let task = job.tasks.front().unwrap();
+        assert!(matches!(
+            task.action,
+            timber::HaulAction::CrossCut { log_id, pieces: 2, first_id: f }
+                if log_id == source_id && f == first_id
+        ));
+        assert!(
+            (task.duration_s - alone_s).abs() < 1e-6,
+            "one cut with the axe takes {alone_s} s, not {}",
+            task.duration_s
+        );
+
+        // Not a moment before the axe is through, and then once only.
+        life.work(alone_s - 31.0 - 1.0).unwrap();
+        assert!(life.materials.log(source_id).is_some());
+        life.work(1.0 + 1e-6).unwrap();
+        assert!(life.materials.log(source_id).is_none());
+        let pieces = [first_id, first_id + 1].map(|id| life.materials.log(id).unwrap().clone());
+        let sum = |of: fn(&timber::Log) -> f64| pieces.iter().map(of).sum::<f64>();
+        assert_eq!(sum(|l| l.length_m), source.length_m);
+        assert_eq!(sum(|l| l.dry_kg), source.dry_kg);
+        assert_eq!(sum(|l| l.carbon_kgc), source.carbon_kgc);
+        assert_eq!(sum(|l| l.water_kg), source.water_kg);
+        assert_eq!(life.materials.next_log_id(), first_id + 2);
+        let partner_after = life.labour_kcal.get("Gem-K").copied().unwrap_or(0.0);
+        assert!(
+            partner_after <= partner_kcal,
+            "whoever left does no more of the work"
+        );
+    }
+
     #[test]
     fn a_beginner_fells_slower_than_the_pack_and_learns_from_it() {
         let mut scenario =
