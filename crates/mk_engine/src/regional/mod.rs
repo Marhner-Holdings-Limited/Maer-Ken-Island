@@ -3,6 +3,7 @@
 //! mk_island → mk_core`).
 
 pub mod accidents;
+pub mod aches;
 pub mod actions;
 pub mod agent_construction;
 pub mod apprentices;

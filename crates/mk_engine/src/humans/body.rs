@@ -70,6 +70,10 @@ pub struct BodySnapshot {
     /// the infection sets it; nothing here does.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub infection: f64,
+    /// How much something that will not kill them hurts, `0..=1`. Whoever runs
+    /// it sets it, as with an infection.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ache: f64,
     /// What they have on and how it holds, where the weather on them is
     /// known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -203,6 +207,7 @@ impl BodySnapshot {
             skin_tone: default_skin_tone(),
             injury: 0.0,
             infection: 0.0,
+            ache: 0.0,
             warmth: None,
             heat: None,
         }
@@ -345,6 +350,7 @@ impl BodySnapshot {
             skin_tone: default_skin_tone(),
             injury: 0.0,
             infection: 0.0,
+            ache: 0.0,
             warmth: None,
             heat: None,
         }

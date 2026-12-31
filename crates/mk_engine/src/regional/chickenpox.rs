@@ -226,7 +226,7 @@ impl ChickenpoxModel {
 }
 
 impl IslandLife {
-    fn chance(&self, id: &str, epoch: u32, at: u64) -> f64 {
+    pub(super) fn chance(&self, id: &str, epoch: u32, at: u64) -> f64 {
         let entity = self
             .humans
             .registry
