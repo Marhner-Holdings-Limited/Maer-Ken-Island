@@ -9,6 +9,9 @@
   (`RegionalPhysicalState::from_geophysics`). The spin-up is two whole years,
   which is not a whole number of days, so the first hour of the first night was
   sunny.
+- The week's digest is
+  `cf4f1d80f224e328fbd2be82dff9ec8a546be13eac936841f8475dd2cd4f16d8`:
+  the first hour is dark and cool.
 - Open: the town's farm cannot pay a full-time grower. Potatoes bring in about
   $800 in ten island days against $2,200 in wages; the lamb comes only after a
   worked year. The grower leaves unpaid every four weeks, the stall has nobody
@@ -1146,7 +1149,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`7f7cc9347979bc3fc0fa4466e32d1578e701a1d7b1a6438f1a85bf9dc957dc9c`) pins one simulated week. Any change to what the founders or their world do
+  (`cf4f1d80f224e328fbd2be82dff9ec8a546be13eac936841f8475dd2cd4f16d8`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

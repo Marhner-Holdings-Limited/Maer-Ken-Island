@@ -364,7 +364,12 @@ const DAY: u64 = 86_400;
 /// what they grow by (D85) and people to see until the end of dusk (D86). The
 /// rest of the test passed first: 55,559 audits closed, nobody went short of
 /// food or water, and both founders slept at home, 53 of 53 hours.
-const WEEK_DIGEST: &str = "7f7cc9347979bc3fc0fa4466e32d1578e701a1d7b1a6438f1a85bf9dc957dc9c";
+///
+/// Re-pinned again on 2026-12-31, from 7f7cc934..., when a new island came to
+/// start with the light and warmth of its own time of day (D86). The rest of
+/// the test passed first: 55,297 audits closed, nobody went short of food or
+/// water, and both founders slept at home, 53 of 53 hours.
+const WEEK_DIGEST: &str = "cf4f1d80f224e328fbd2be82dff9ec8a546be13eac936841f8475dd2cd4f16d8";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
