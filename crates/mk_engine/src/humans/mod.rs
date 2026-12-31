@@ -2021,6 +2021,7 @@ fn apply_intimacy(initiator: &mut HumanBeing, target: &mut HumanBeing) -> bool {
     } else {
         initiator.reproduction.frustration =
             (initiator.reproduction.frustration + 0.15).clamp(0.0, 1.0);
+        initiator.reproduction.put_off = 1.0;
         initiator.moved_by(feelings::TURNED_DOWN, 1.0);
     }
 
@@ -3169,6 +3170,22 @@ mod tests {
         assert!(initiator.reproduction.frustration > initiator_frustration_before);
         // The refused target is unaffected — refusal is not itself harmful.
         assert_eq!(target.reproduction.satisfaction, target_satisfaction_before);
+        // The one turned down leaves it for a while; the other is as they were.
+        assert_eq!(initiator.reproduction.put_off, 1.0);
+        assert_eq!(target.reproduction.put_off, 0.0);
+        let days = |days: f64| {
+            let step = initiator.reproduction.step(
+                30.0,
+                &lifecycle::reproductive_timeline(&initiator),
+                false,
+                &initiator.needs,
+                &initiator.social_cognition,
+                days / 365.25,
+            );
+            step.put_off
+        };
+        assert!(days(0.1) > 0.8);
+        assert!(days(3.0) < 0.1);
         assert_eq!(
             target.reproduction.sexual_activity_count,
             target_count_before

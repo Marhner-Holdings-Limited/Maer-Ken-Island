@@ -601,7 +601,7 @@ fn incentive(
     match action {
         ActionKind::SeekFood => needs.hunger,
         ActionKind::SeekWater => needs.thirst,
-        ActionKind::Intimacy => 1.0 - reproduction.satisfaction,
+        ActionKind::Intimacy => (1.0 - reproduction.satisfaction) * (1.0 - reproduction.put_off),
         ActionKind::SocialApproach => 1.0 - needs.company,
         ActionKind::Explore => 1.0 - needs.outings,
         _ => 1.0,
@@ -742,6 +742,7 @@ fn drive_for(
                 + reproduction.attraction_average * 0.3
                 + willed_urge(core_systems.chaotic_urges.reproduction) * 0.2)
                 * (1.0 - reproduction.satisfaction.clamp(0.0, 1.0))
+                * (1.0 - reproduction.put_off.clamp(0.0, 1.0))
         }
         // Curiosity proxy: same `exploration` willed urge and
         // `novelty_seek` trait that drive physical `Explore`, gated by
@@ -961,6 +962,9 @@ mod tests {
         assert_eq!(incentive(ActionKind::Intimacy, &sated, &sated_desire), 0.0);
         sated_desire.satisfaction = 0.25;
         assert_eq!(incentive(ActionKind::Intimacy, &sated, &sated_desire), 0.75);
+        // So does having just been turned down.
+        sated_desire.put_off = 1.0;
+        assert_eq!(incentive(ActionKind::Intimacy, &sated, &sated_desire), 0.0);
         let (mut sated_meals, mut hungry_meals) = (0, 0);
         for tick in 0..200 {
             for (needs, meals) in [(&sated, &mut sated_meals), (&hungry, &mut hungry_meals)] {

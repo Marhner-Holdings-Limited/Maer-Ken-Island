@@ -60,6 +60,13 @@ pub const CONSENT_DESIRE: f64 = 0.3;
 /// the frequency it produces.
 pub const SEXUAL_SATIETY_TIME_CONSTANT_DAYS: f64 =
     MEAN_INTERVAL_BETWEEN_ACTS_DAYS / std::f64::consts::LN_2;
+/// Time constant (days) over which having been turned down stops putting
+/// somebody off asking again. A choice: most leave it for that day.
+pub const PUT_OFF_TIME_CONSTANT_DAYS: f64 = 1.0;
+
+fn is_none_at_all(value: &f64) -> bool {
+    *value == 0.0
+}
 
 fn default_baseline_arousal() -> f64 {
     DEFAULT_AROUSAL
@@ -91,6 +98,10 @@ pub struct ReproductiveSystemSnapshot {
     pub libido: f64,
     pub arousal: f64,
     pub satisfaction: f64,
+    /// How far having been turned down lately puts them off asking (0.0 to
+    /// 1.0). It holds back their own asking, never whether they are willing.
+    #[serde(default, skip_serializing_if = "is_none_at_all")]
+    pub put_off: f64,
     pub frustration: f64,
     pub hormonal_influence: f64,
     /// Average of `attraction` map values (empty map -> 0.5 baseline).
@@ -335,6 +346,7 @@ impl ReproductiveSystemSnapshot {
             libido,
             arousal,
             satisfaction: sexual.satisfaction as f64,
+            put_off: 0.0,
             frustration: sexual.frustration as f64,
             hormonal_influence: sexual.hormonal_influence as f64,
             attraction_average: map_average(&sexual.attraction),
@@ -431,6 +443,12 @@ impl ReproductiveSystemSnapshot {
             self.satisfaction * (-dt_days / SEXUAL_SATIETY_TIME_CONSTANT_DAYS).exp()
         };
 
+        let put_off = if dt_days >= MEAN_INTERVAL_BETWEEN_ACTS_DAYS {
+            0.0
+        } else {
+            self.put_off * (-dt_days / PUT_OFF_TIME_CONSTANT_DAYS).exp()
+        };
+
         let bonding_blend = (0.15 * dt).clamp(0.0, 1.0);
         let bonding_average = lerp(
             self.bonding_average,
@@ -468,6 +486,7 @@ impl ReproductiveSystemSnapshot {
             libido,
             arousal,
             satisfaction,
+            put_off,
             bonding_average,
             fertility_cycle,
             pregnancy,
@@ -569,6 +588,7 @@ impl ReproductiveSystemSnapshot {
             libido: DEFAULT_LIBIDO,
             arousal: DEFAULT_AROUSAL,
             satisfaction: 0.0,
+            put_off: 0.0,
             frustration: 0.0,
             hormonal_influence: 0.0,
             attraction_average: 0.5,

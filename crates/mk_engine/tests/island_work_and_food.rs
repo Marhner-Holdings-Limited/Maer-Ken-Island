@@ -95,6 +95,9 @@ fn staff_choose_to_work_and_earn_only_for_the_minutes_they_worked() {
     let town = life.town_cell.expect("a town");
     let staff: Vec<String> = hours(&life).into_keys().collect();
     assert!(!staff.is_empty());
+    // One of them starts the day two cells out of town.
+    let away_from_home = life.humans.registry.get_human_mut(&staff[0]).unwrap();
+    away_from_home.position.row += 2;
     let (mut chose_work, mut idle_in_town, mut walked_in) = (0, 0, 0);
     let mut before = hours(&life);
     for _ in 0..DAY / STEP {
