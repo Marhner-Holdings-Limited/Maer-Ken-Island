@@ -1,32 +1,37 @@
-//! The town's stall: potatoes and lamb for wages.
+//! The estate farm's shop: potatoes, meat and milk for wages.
 //!
-//! Gem-D and Gem-K's Gem Estate Farm grows potatoes by hand on the town's
-//! own cell and sells them from a stall with an honesty box, so nobody has
-//! to stand behind it. Potatoes come first because the island counts plant
+//! Gem-D and Gem-K's Gem Estate Farm grows potatoes by hand on their own
+//! land and sells them from a stall with an honesty box, so nobody has to
+//! stand behind it. Potatoes come first because the island counts plant
 //! food at 75% water, close to a potato; a kilogram of flour is not.
 //!
 //! - **Growing** is [`FoodTimberEstate`] with nothing but potatoes in it: the
 //!   crop gets only as far as the grower's paid hours take it, and leaves the
-//!   living biomass of the town's cell. Yield, seed kept back and hours are
+//!   living biomass of the farm's cell. Yield, seed kept back and hours are
 //!   those of smallholders who work by hand (`hand_grown_potatoes`).
 //! - **The flock** grazes the same cell: the smallest closed flock that keeps
 //!   clear of inbreeding (`minimum_breeding_flock`), on the daily feed of a
 //!   ewe through her year (`sheep_dm_intake_by_stage`). What it eats leaves
 //!   the cell's plants; half is dung and the rest is breathed out. Once a
 //!   year the lambs not kept for the flock are killed and go on the stall.
-//!   Its hours are the grower's, with the garden's.
+//!   Its hours are the staff's, with the garden's.
+//! - **Cattle and pigs** (owner, 2026-10-13) are bred and killed to order:
+//!   a closed herd of each, of the size the flock is, raises no more than the
+//!   town will eat, and an animal is killed when the shop runs low. Some of
+//!   the cows are milked. Cattle graze; pigs eat barley the farm grows with
+//!   the estate's tractor, on the estate's diesel (`feed_the_stock`).
 //! - **Stock** is `Material::PlantFood` in the island's one ledger, held by
 //!   the farm, then by whoever bought it (`SocietyState::holdings`). What
 //!   nobody holds is the founders' pantry, as before.
 //! - **Buying** takes a shopping trip's time and is paid at Stats NZ's
-//!   average retail prices. Shoppers buy potatoes, and lamb for one of the
-//!   days they shop for when they can spare the money or the potatoes have
-//!   run out. A household eats from whatever any of its living
+//!   average retail prices. Shoppers buy potatoes, some milk, and meat for
+//!   one of the days they shop for, when they can spare the money or the
+//!   potatoes have run out. A household eats from whatever any of its living
 //!   members has bought.
 //!
 //! The harvest is spread evenly over the year. Potatoes go bad slowly on the
-//! stall, in larders and in the pantry (`potatoes_lost_in_store`); lamb does
-//! not.
+//! stall, in larders and in the pantry (`potatoes_lost_in_store`); milk goes
+//! off in days, and meat is kept frozen (`food_keeps`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -38,12 +43,14 @@ use serde::{Deserialize, Serialize};
 use super::ecology::RegionalEcologyState;
 use super::economy::money::{Cents, Holder, CENTS_PER_DOLLAR};
 use super::embodiment::{CognitionProvider, MINIMUM_ADULT_CONSENT_AGE_YEARS};
+use super::energy::FuelKind;
 use super::fauna::FAECES_FRACTION;
 use super::industry::farm::{Crop, CROPS};
 use super::industry::food_processing::Product;
 use super::industry::food_timber_estate::{
-    EnterpriseModels, EstateLand, FoodTimberEstate, MinimalStartConfig,
+    EnterpriseModels, EstateLand, FoodTimberEstate, MinimalStartConfig, YEAR_S,
 };
+use super::industry::livestock::{Cohort, Order};
 use super::labour::{LabourBody, LabourError};
 use super::life::{mother_of, ForageTrip, IslandLife, IslandLifeError};
 use super::materials::{composition, Material};
@@ -77,9 +84,24 @@ const PANTRY_ROUNDING_KG: f64 = 1.0e-6;
 const GARDEN_STEP_S: u64 = 3_600;
 
 /// What is kept in a town larder, in the order it is eaten.
-const FOODS: [Material; 2] = [Material::Meat, Material::PlantFood];
+const FOODS: [Material; 3] = [Material::Milk, Material::Meat, Material::PlantFood];
+
+/// The part of a shopping that is milk, by the carbon in it: about half a
+/// litre a day for each of the household. A choice.
+const MILK_SHARE: f64 = 0.1;
+
+/// The fewest cows milked, so there is milk while one is dry. A choice.
+const FEWEST_MILKED: f64 = 2.0;
+
+/// How much of a year's feed is in the barn when the farm opens. A choice.
+const FEED_AT_THE_START_YEARS: f64 = 0.5;
+
+/// How old the calves are that come with the herd (months). A choice.
+const FIRST_CALVES_MONTHS: f64 = 12.0;
 
 const HOURS_PER_MAN_DAY: f64 = 8.0;
+
+const DAY_S: u64 = 86_400;
 
 const HOURS_PER_MONTH: f64 = 365.25 / 12.0 * 24.0;
 
@@ -96,6 +118,9 @@ const EWES_YEAR: [&str; 5] = [
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Stall {
     pub garden: FoodTimberEstate,
+    /// Barley in the barn, for the pigs (kg).
+    #[serde(default)]
+    pub feed_kg: f64,
 }
 
 /// What the garden yields and the stall charges.
@@ -103,9 +128,24 @@ pub struct Stall {
 pub struct StallModels {
     pub garden: EnterpriseModels,
     pub cents_per_kg: f64,
-    pub lamb_cents_per_kg: f64,
+    /// What a kilogram of any meat costs: the mean of lamb, beef and pork.
+    pub meat_cents_per_kg: f64,
+    pub milk_cents_per_kg: f64,
+    /// Females and males of the smallest closed herd, of each kind.
     pub ewes: f64,
     pub rams: f64,
+    /// Dry matter a dairy cow and one of the other cattle eat in a day (kg).
+    pub milked_cow_kg_dm_per_day: f64,
+    pub cattle_kg_dm_per_day: f64,
+    /// Barley a sow or a boar, and a growing pig, eat in a day (kg).
+    pub sow_kg_per_day: f64,
+    pub pig_kg_per_day: f64,
+    pub barley_kg_per_ha: f64,
+    /// Diesel a hectare of grain takes, from ploughing to harvest.
+    pub diesel_l_per_ha: f64,
+    /// The part of the milk and of the frozen meat that goes off in an hour.
+    pub milk_off_per_h: f64,
+    pub meat_off_per_h: f64,
     /// Dry matter one of the flock eats in a day (kg).
     pub sheep_kg_dm_per_day: f64,
     pub shopping_s: f64,
@@ -145,6 +185,7 @@ impl StallModels {
             .iter()
             .position(|c| *c == Crop::Potatoes)
             .expect("potatoes are a crop");
+        let barley_kg_per_ha = garden.farm.crop_kg_per_ha(Crop::Barley);
         // Next year's seed goes back in the ground.
         garden.farm.crop_kg_per_ha[potatoes] = by_hand("yield_kg")? - by_hand("seed_kg")?;
         garden.labour.potatoes_ha = by_hand("labour_man_days")? * HOURS_PER_MAN_DAY;
@@ -153,10 +194,24 @@ impl StallModels {
         Ok(Self {
             garden,
             cents_per_kg: central("potatoes_retail_nz_2026_06")? * CENTS_PER_DOLLAR as f64,
-            lamb_cents_per_kg: central("lamb_retail_nz_2026_06")? * CENTS_PER_DOLLAR as f64,
+            meat_cents_per_kg: (central("lamb_retail_nz_2026_06")?
+                + central("beef_mince_retail_nz_2026_02")?
+                + central("roasting_pork_retail_nz_2026_07")?)
+                / 3.0
+                * CENTS_PER_DOLLAR as f64,
+            milk_cents_per_kg: central("milk_retail_nz_2026_06")? * CENTS_PER_DOLLAR as f64
+                / central("whole_milk_kg_per_l")?,
             ewes: cell("minimum_breeding_flock", "females", "head")?,
             rams: cell("minimum_breeding_flock", "males", "head")?,
             sheep_kg_dm_per_day,
+            milked_cow_kg_dm_per_day: central("dairy_cow_peak_dm_intake")?,
+            cattle_kg_dm_per_day: central("beef_cattle_dm_intake_example")?,
+            sow_kg_per_day: central("sow_feed_per_year")? / 365.25,
+            pig_kg_per_day: central("pig_grow_finish_feed_intake")?,
+            barley_kg_per_ha,
+            diesel_l_per_ha: central("wheat_diesel_per_ha_canterbury")?,
+            milk_off_per_h: 1.0 / (central("raw_milk_keeps_days")? * 24.0),
+            meat_off_per_h: 1.0 / (central("frozen_meat_keeps_months")? * HOURS_PER_MONTH),
             shopping_s: central("grocery_shopping_minutes_per_trip")? * 60.0,
             going_bad_per_h: -(1.0 - lost).ln() / (months * HOURS_PER_MONTH),
         })
@@ -177,16 +232,69 @@ impl StallModels {
         let eaten_kgc = mouths as f64 * day_kgc * 365.25;
         (TO_SPARE * eaten_kgc / grown_kgc).ceil().max(1.0) as u32
     }
+
+    /// What the cows, pigs and barley come to for a town that eats
+    /// `town_day_kgc` of food a day (kg C).
+    fn stock_for(&self, town_day_kgc: f64) -> StockPlan {
+        let year_kgc = town_day_kgc * 365.25;
+        let herd = &self.garden.livestock;
+        let milk_kg = MILK_SHARE * year_kgc / composition(Material::Milk).carbon_per_kg;
+        let milked = (TO_SPARE * milk_kg / self.garden.farm.milk_kg_per_cow)
+            .ceil()
+            .clamp(FEWEST_MILKED, self.ewes);
+        // Meat is one day's food in each shopping; the flock gives its part.
+        let lamb_kg =
+            self.ewes * (herd.lambs_per_ewe - herd.ewe_replacement) * herd.lamb_carcass_kg;
+        let meat_kg = year_kgc / SHOPPING_DAYS / composition(Material::Meat).carbon_per_kg;
+        let half_kg = 0.5 * (meat_kg - lamb_kg).max(0.0);
+        let pigs_per_year = half_kg / herd.pig_carcass_kg;
+        let fed_kg_per_day = (self.ewes + self.rams) * self.sow_kg_per_day
+            + pigs_per_year * herd.pig_finish_months / 12.0 * self.pig_kg_per_day;
+        StockPlan {
+            milked,
+            cattle_per_year: half_kg / herd.steer_carcass_kg,
+            pigs_per_year,
+            feed_ha: TO_SPARE * fed_kg_per_day * 365.25 / self.barley_kg_per_ha,
+            feed_kg_per_year: fed_kg_per_day * 365.25,
+        }
+    }
+
+    /// How many hands the animals and their feed need, each with as many
+    /// hours to do as a grower.
+    pub fn stock_hands_for(&self, town_day_kgc: f64) -> u32 {
+        let plan = self.stock_for(town_day_kgc);
+        let l = &self.garden.labour;
+        let hours = (self.ewes + self.rams) * (l.ewe + l.sow)
+            + plan.milked * l.dairy_cow
+            + (self.ewes - plan.milked) * l.beef_cow
+            + self.rams * l.other_cattle
+            + plan.feed_ha * l.cereals_ha;
+        (hours / (HA_PER_GROWER * l.potatoes_ha)).ceil().max(1.0) as u32
+    }
 }
 
-/// The farm's jobs: a supervisor, and its growers.
-pub fn openings(growers: u32) -> Vec<Opening> {
+/// The size of the farm's herds for a town.
+struct StockPlan {
+    milked: f64,
+    cattle_per_year: f64,
+    pigs_per_year: f64,
+    feed_ha: f64,
+    feed_kg_per_year: f64,
+}
+
+/// The farm's jobs: a supervisor, its growers, and those who see to the
+/// animals.
+pub fn openings(growers: u32, stock_hands: u32) -> Vec<Opening> {
     let farm = |role: &str, staff| Opening {
         enterprise: town::ESTATE_FARM.to_string(),
         role: role.to_string(),
         staff,
     };
-    vec![farm(town::SUPERVISOR, 1), farm("grower", growers)]
+    vec![
+        farm(town::SUPERVISOR, 1),
+        farm("grower", growers),
+        farm("stock hand", stock_hands),
+    ]
 }
 
 /// `eaten_kgc` of a cell's plants go through a flock: out as dung, and into
@@ -230,6 +338,45 @@ fn graze(
     }
 }
 
+/// The cattle graze and the pigs eat barley from the barn, for `hours`. The
+/// barley's carbon has stayed in the cell's plants until now.
+#[allow(clippy::too_many_arguments)]
+fn feed_the_stock(
+    stall: &mut Stall,
+    models: &StallModels,
+    ecology: &mut RegionalEcologyState,
+    cell: (usize, usize),
+    cell_area_m2: f64,
+    hours: u64,
+    ledger: &mut Ledger,
+) {
+    let days = hours as f64 / 24.0;
+    let garden = &mut stall.garden;
+    let milked = garden.farm.dairy_ha * models.garden.farm.dairy_cows_per_ha;
+    let herd = &mut garden.livestock;
+    let head = |young: &[Cohort]| young.iter().map(|c| c.head).sum::<f64>();
+    let grass_kg = (milked * models.milked_cow_kg_dm_per_day
+        + (herd.cows + herd.bulls + head(&herd.calves)) * models.cattle_kg_dm_per_day)
+        * days;
+    let wanted_kg = ((herd.sows + herd.boars) * models.sow_kg_per_day
+        + head(&herd.piglets) * models.pig_kg_per_day)
+        * days;
+    let barley_kg = wanted_kg.min(stall.feed_kg);
+    stall.feed_kg -= barley_kg;
+    if let Some(order) = herd.order.as_mut() {
+        order.hungry = barley_kg < wanted_kg;
+    }
+    let plants = composition(Material::PlantFood);
+    let kgc_per_kg_dm = plants.carbon_per_kg / (1.0 - plants.water_per_kg);
+    graze(
+        ecology,
+        cell,
+        cell_area_m2,
+        (grass_kg + barley_kg) * kgc_per_kg_dm,
+        ledger,
+    );
+}
+
 fn missing(what: String) -> IslandLifeError {
     IslandLifeError::Labour(LabourError::MissingReference(what))
 }
@@ -247,8 +394,8 @@ impl IslandLife {
                 dairy_ha: 0.0,
                 crops_ha: vec![(Crop::Potatoes, f64::from(growers) * HA_PER_GROWER)],
                 ewes: models.ewes,
-                cows: 0.0,
-                sows: 0.0,
+                cows: models.ewes,
+                sows: models.ewes,
                 plantation_ha: 0.0,
                 sawmill_capacity_m3_per_year: 0.0,
                 dairy_product: Product::Butter,
@@ -256,9 +403,59 @@ impl IslandLife {
             },
         )
         .map_err(IslandLifeError::FoodTimber)?;
-        garden.livestock.rams = models.rams;
-        self.stall = Some(Stall { garden });
+        let plan = models.stock_for(self.town_eats_kgc_per_day()?);
+        let month_s = YEAR_S / 12.0;
+        let stock = &mut garden.livestock;
+        (stock.rams, stock.bulls, stock.boars) = (models.rams, models.rams, models.rams);
+        // The herds come with last season's calves and pigs of every age.
+        stock.calves = vec![Cohort {
+            head: plan.cattle_per_year,
+            born_s: -FIRST_CALVES_MONTHS * month_s,
+        }];
+        let finish_months = models.garden.livestock.pig_finish_months;
+        stock.piglets = (0..=finish_months.floor() as u32)
+            .rev()
+            .map(|months| Cohort {
+                head: plan.pigs_per_year / 12.0,
+                born_s: -f64::from(months) * month_s,
+            })
+            .collect();
+        garden.sells_milk = true;
+        self.stall = Some(Stall {
+            garden,
+            feed_kg: FEED_AT_THE_START_YEARS * plan.feed_kg_per_year,
+        });
         self.stall_models = Some(models);
+        self.plan_the_stock()
+    }
+
+    /// Food the town eats on a quiet day (kg C).
+    fn town_eats_kgc_per_day(&self) -> Result<f64, IslandLifeError> {
+        let mut day_kgc = 0.0;
+        for id in self.living().filter(|id| self.townsfolk.contains(*id)) {
+            day_kgc += self.quiet_day_kgc(id)?;
+        }
+        Ok(day_kgc)
+    }
+
+    /// Set how many cows are milked, how much barley is grown and how many
+    /// young are raised, by who there is to feed. Milking and barley grow
+    /// with the town, and do not shrink.
+    fn plan_the_stock(&mut self) -> Result<(), IslandLifeError> {
+        let day_kgc = self.town_eats_kgc_per_day()?;
+        let (Some(stall), Some(models)) = (self.stall.as_mut(), self.stall_models.as_ref()) else {
+            return Ok(());
+        };
+        let plan = models.stock_for(day_kgc);
+        let garden = &mut stall.garden;
+        let per_ha = models.garden.farm.dairy_cows_per_ha;
+        let milked = plan.milked.max(garden.farm.dairy_ha * per_ha);
+        garden.farm.dairy_ha = milked / per_ha;
+        garden.livestock.cows = (models.ewes - milked).max(0.0);
+        garden.feed_ha = garden.feed_ha.max(plan.feed_ha);
+        let order = garden.livestock.order.get_or_insert_with(Order::default);
+        order.cattle_per_year = plan.cattle_per_year;
+        order.pigs_per_year = plan.pigs_per_year;
         Ok(())
     }
 
@@ -326,7 +523,13 @@ impl IslandLife {
         };
         let soil_modifier = self.soil_growth_modifier(cell);
         let cell_area_m2 = self.domain.cell_area_m2(DomainLevel::Medium);
-        let mut brought_in = Ok((0.0, 0.0));
+        if self.sim_time_s / DAY_S > self.sim_time_s.saturating_sub(dt_s) / DAY_S {
+            self.plan_the_stock()?;
+        }
+        // An animal is killed when the shop has less meat than a few days'.
+        let low_kg = self.town_eats_kgc_per_day()? / composition(Material::Meat).carbon_per_kg;
+        let shop_is_low = self.stall_meat_kg() < low_kg;
+        let mut brought_in = Ok((0.0, 0.0, 0.0));
         self.audited(|life, ledger| {
             let (Some(stall), Some(models)) = (life.stall.as_mut(), life.stall_models.as_ref())
             else {
@@ -339,6 +542,12 @@ impl IslandLife {
                 * feed.carbon_per_kg
                 / (1.0 - feed.water_per_kg);
             graze(&mut life.ecology, cell, cell_area_m2, eaten_kgc, ledger);
+            let order = stall
+                .garden
+                .livestock
+                .order
+                .get_or_insert_with(Order::default);
+            order.kill = shop_is_low;
             brought_in = stall
                 .garden
                 .step_and_settle(
@@ -355,13 +564,44 @@ impl IslandLife {
                     ledger,
                     None,
                 )
-                .map(|report| (report.plant_food_settled_kg, report.meat_settled_kg));
+                .map(|report| {
+                    let tended_years = report.step.dt_s / YEAR_S;
+                    // The tractor's work on the barley; none without diesel.
+                    let diesel_l = stall.garden.feed_ha * models.diesel_l_per_ha * tended_years;
+                    let burned_l = life
+                        .energy
+                        .burn_from_store(FuelKind::Diesel, diesel_l, ledger);
+                    if burned_l > 0.0 {
+                        stall.feed_kg += stall.garden.feed_ha
+                            * models.barley_kg_per_ha
+                            * tended_years
+                            * soil_modifier
+                            * (burned_l / diesel_l);
+                    }
+                    (
+                        report.plant_food_settled_kg,
+                        report.meat_settled_kg,
+                        report.milk_settled_kg,
+                    )
+                });
+            feed_the_stock(
+                stall,
+                models,
+                &mut life.ecology,
+                cell,
+                cell_area_m2,
+                hours,
+                ledger,
+            );
         })?;
-        let (potatoes_kg, lamb_kg) = brought_in.map_err(IslandLifeError::FoodTimber)?;
+        let (potatoes_kg, meat_kg, milk_kg) = brought_in.map_err(IslandLifeError::FoodTimber)?;
         self.society
             .credit_holding(town::ESTATE_FARM, Material::PlantFood, potatoes_kg);
         self.society
-            .credit_holding(town::ESTATE_FARM, Material::Meat, lamb_kg);
+            .credit_holding(town::ESTATE_FARM, Material::Meat, meat_kg);
+        self.society
+            .credit_holding(town::ESTATE_FARM, Material::Milk, milk_kg);
+        self.milk_and_meat_gone_off(hours)?;
         self.potatoes_gone_bad(hours).map(|_| ())
     }
 
@@ -391,6 +631,30 @@ impl IslandLife {
         Ok(gone_kg)
     }
 
+    /// `hours` of the milk and the meat going off, wherever they are kept.
+    fn milk_and_meat_gone_off(&mut self, hours: u64) -> Result<(), IslandLifeError> {
+        let Some(models) = self.stall_models.as_ref() else {
+            return Ok(());
+        };
+        let rates = [
+            (Material::Milk, models.milk_off_per_h),
+            (Material::Meat, models.meat_off_per_h),
+        ];
+        for (food, per_h) in rates {
+            let fraction = 1.0 - (-per_h * hours as f64).exp();
+            let gone_kg = self.society.lose_share_of_holdings(food, fraction);
+            if gone_kg <= 0.0 {
+                continue;
+            }
+            let mut thrown_out = Ok(());
+            self.audited(|life, ledger| {
+                thrown_out = life.materials.throw_out(food, gone_kg, ledger);
+            })?;
+            thrown_out.map_err(|e| IslandLifeError::Audit(e.to_string()))?;
+        }
+        Ok(())
+    }
+
     /// The founders' pantry: the plant food nobody else holds (kg).
     pub(super) fn pantry_kg(&self) -> f64 {
         let kg = self.materials.stock_kg(Material::PlantFood)
@@ -402,8 +666,13 @@ impl IslandLife {
         }
     }
 
-    /// Lamb on the stall (kg).
-    pub fn stall_lamb_kg(&self) -> f64 {
+    /// Milk in the shop (kg).
+    pub fn stall_milk_kg(&self) -> f64 {
+        self.society.holding(town::ESTATE_FARM, Material::Milk)
+    }
+
+    /// Meat in the shop (kg).
+    pub fn stall_meat_kg(&self) -> f64 {
         self.society.holding(town::ESTATE_FARM, Material::Meat)
     }
 
@@ -460,42 +729,59 @@ impl IslandLife {
         })
     }
 
-    /// What `id` would come away from the stall with now, wanting `kgc` of
-    /// food: kilograms of potatoes and of lamb.
-    fn basket_kg(&self, id: &str, kgc: f64) -> Result<(f64, f64), IslandLifeError> {
+    /// What `id` would come away from the shop with now, wanting `kgc` of
+    /// food: kilograms of each of [`FOODS`].
+    fn basket_kg(&self, id: &str, kgc: f64) -> Result<[f64; 3], IslandLifeError> {
         let (Some(models), Some(money)) = (self.stall_models.as_ref(), self.money.as_ref()) else {
-            return Ok((0.0, 0.0));
+            return Ok([0.0; 3]);
         };
         let cents = money.ledger.balance(&Holder::Person(id.to_string())).max(0) as f64;
-        let potato_kgc = composition(Material::PlantFood).carbon_per_kg;
-        let lamb_kgc = composition(Material::Meat).carbon_per_kg;
-        let mut potatoes = (kgc / potato_kgc)
+        let [milk_kgc, meat_kgc, potato_kgc] = FOODS.map(|food| composition(food).carbon_per_kg);
+        let (milk_stock, meat_stock) = (self.stall_milk_kg(), self.stall_meat_kg());
+        // The founders' pantry keeps no meat or milk.
+        if !self.townsfolk.contains(id) {
+            let potatoes = (kgc / potato_kgc)
+                .min(self.stall_kg())
+                .min(cents / models.cents_per_kg);
+            return Ok([0.0, 0.0, potatoes]);
+        }
+        let sold = |kg: f64| if kg >= SMALLEST_SALE_KG { kg } else { 0.0 };
+        if self.stall_kg() < SMALLEST_SALE_KG {
+            // No potatoes to be had: meat, then milk.
+            let meat = sold(
+                (kgc / meat_kgc)
+                    .min(meat_stock)
+                    .min(cents / models.meat_cents_per_kg),
+            );
+            let milk = sold(
+                ((kgc - meat * meat_kgc) / milk_kgc)
+                    .min(milk_stock)
+                    .min((cents - meat * models.meat_cents_per_kg) / models.milk_cents_per_kg),
+            );
+            return Ok([milk, meat, 0.0]);
+        }
+        let members = self
+            .town_household(id)
+            .and_then(|household| self.town_households().remove(&household))
+            .unwrap_or_default();
+        let spare = cents - self.month_of_food_cents(&members, money.month_s)? as f64;
+        let milk = sold(
+            (MILK_SHARE * kgc / milk_kgc)
+                .min(milk_stock)
+                .min(spare / models.milk_cents_per_kg),
+        );
+        let spare = spare - milk * models.milk_cents_per_kg;
+        let meat = sold(
+            (kgc / SHOPPING_DAYS / meat_kgc)
+                .min(meat_stock)
+                .min(spare / models.meat_cents_per_kg),
+        );
+        let paid = milk * models.milk_cents_per_kg + meat * models.meat_cents_per_kg;
+        let potatoes = ((kgc - milk * milk_kgc - meat * meat_kgc) / potato_kgc)
             .min(self.stall_kg())
-            .min(cents / models.cents_per_kg);
-        // The founders' pantry keeps no meat.
-        if !self.townsfolk.contains(id) || self.stall_lamb_kg() < SMALLEST_SALE_KG {
-            return Ok((potatoes, 0.0));
-        }
-        let mut lamb = 0.0;
-        if potatoes < SMALLEST_SALE_KG && self.stall_kg() < SMALLEST_SALE_KG {
-            // Nothing else to be had.
-            potatoes = 0.0;
-            lamb = (kgc / lamb_kgc).min(cents / models.lamb_cents_per_kg);
-        } else {
-            let members = self
-                .town_household(id)
-                .and_then(|household| self.town_households().remove(&household))
-                .unwrap_or_default();
-            let spare = cents - self.month_of_food_cents(&members, money.month_s)? as f64;
-            let treat = (kgc / SHOPPING_DAYS / lamb_kgc)
-                .min(self.stall_lamb_kg())
-                .min(spare / models.lamb_cents_per_kg);
-            if treat >= SMALLEST_SALE_KG {
-                lamb = treat;
-                potatoes = (potatoes - treat * lamb_kgc / potato_kgc).max(0.0);
-            }
-        }
-        Ok((potatoes, lamb.min(self.stall_lamb_kg())))
+            .min((cents - paid) / models.cents_per_kg)
+            .max(0.0);
+        Ok([milk, meat, potatoes])
     }
 
     /// Whether `id` could pay for the least anyone buys of something there.
@@ -509,7 +795,8 @@ impl IslandLife {
         };
         least(self.stall_kg(), models.cents_per_kg)
             || (self.townsfolk.contains(id)
-                && least(self.stall_lamb_kg(), models.lamb_cents_per_kg))
+                && (least(self.stall_meat_kg(), models.meat_cents_per_kg)
+                    || least(self.stall_milk_kg(), models.milk_cents_per_kg)))
     }
 
     /// Whether `id` may go shopping and can pay for something. Minors do not
@@ -578,8 +865,7 @@ impl IslandLife {
             .map_err(IslandLifeError::Labour)?;
         let wanted_kgc = (SHOPPING_DAYS * day_kgc)
             .clamp(SMALLEST_SALE_KG * carbon_per_kg, most_kg * carbon_per_kg);
-        let (potatoes, lamb) = self.basket_kg(id, wanted_kgc)?;
-        let load_kg = potatoes + lamb;
+        let load_kg = self.basket_kg(id, wanted_kgc)?.iter().sum();
         // For those who live beside it the walk is part of the shopping.
         let (mut out_s, mut back_s) = (0.0, 0.0);
         if stands != stall {
@@ -617,21 +903,18 @@ impl IslandLife {
     /// food: less if others got there first. Food for the founders' house
     /// goes into its pantry; a townsperson's is theirs.
     pub(super) fn buy_food(&mut self, id: &str, wanted_kgc: f64) -> Result<(), IslandLifeError> {
-        let (potatoes, lamb) = self.basket_kg(id, wanted_kgc)?;
+        let basket = self.basket_kg(id, wanted_kgc)?;
         let now_s = self.sim_time_s;
         let mut bought = false;
-        for (food, kg, name) in [
-            (Material::PlantFood, potatoes, "potatoes"),
-            (Material::Meat, lamb, "lamb"),
-        ] {
+        for (food, kg) in FOODS.into_iter().zip(basket) {
             let (Some(models), Some(money)) = (self.stall_models.as_ref(), self.money.as_mut())
             else {
                 return Ok(());
             };
-            let cents_per_kg = if food == Material::Meat {
-                models.lamb_cents_per_kg
-            } else {
-                models.cents_per_kg
+            let (cents_per_kg, name) = match food {
+                Material::Milk => (models.milk_cents_per_kg, "milk"),
+                Material::Meat => (models.meat_cents_per_kg, "meat"),
+                _ => (models.cents_per_kg, "potatoes"),
             };
             let buyer = Holder::Person(id.to_string());
             let cents = ((kg * cents_per_kg).round() as Cents).min(money.ledger.balance(&buyer));

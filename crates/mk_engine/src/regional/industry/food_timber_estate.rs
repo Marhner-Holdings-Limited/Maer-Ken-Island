@@ -230,6 +230,8 @@ pub struct EstateSettlementReport {
     pub soil_npp_modifier: f64,
     pub plant_food_settled_kg: f64,
     pub meat_settled_kg: f64,
+    #[serde(default)]
+    pub milk_settled_kg: f64,
     pub fish_settled_kg: f64,
     pub wood_settled_kg: f64,
     pub revenue_cents: Cents,
@@ -299,6 +301,18 @@ pub struct FoodTimberEstate {
     /// How far the farm's work is behind, at most [`CATCH_UP_S`].
     #[serde(default)]
     pub behind_s: f64,
+    /// Milk is sold fresh, not made into `dairy_product_choice`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sells_milk: bool,
+    #[serde(default, skip_serializing_if = "nothing")]
+    pub fresh_milk_kg: f64,
+    /// Land under grain for the pigs. The estate only counts its work.
+    #[serde(default, skip_serializing_if = "nothing")]
+    pub feed_ha: f64,
+}
+
+fn nothing(amount: &f64) -> bool {
+    *amount == 0.0
 }
 
 impl FoodTimberEstate {
@@ -360,6 +374,7 @@ impl FoodTimberEstate {
                 calves: Vec::new(),
                 sows: config.sows,
                 piglets: Vec::new(),
+                ..Stock::default()
             },
             plantation,
             builder: Builder::default(),
@@ -383,6 +398,9 @@ impl FoodTimberEstate {
             next_birth_s: YEAR_S,
             hours_worked: 0.0,
             behind_s: 0.0,
+            sells_milk: false,
+            fresh_milk_kg: 0.0,
+            feed_ha: 0.0,
         })
     }
 
@@ -399,8 +417,10 @@ impl FoodTimberEstate {
                 .sum::<f64>()
             + (self.livestock.ewes + self.livestock.rams) * l.ewe
             + self.livestock.cows * l.beef_cow
+            + self.livestock.bulls * l.other_cattle
+            + self.feed_ha * l.cereals_ha
             + head(&self.livestock.calves) * l.other_cattle
-            + self.livestock.sows * l.sow
+            + (self.livestock.sows + self.livestock.boars) * l.sow
             + head(&self.livestock.piglets) * l.growing_pig
     }
 
@@ -631,6 +651,8 @@ impl FoodTimberEstate {
             let kgc = plant_kg * composition(Material::PlantFood).carbon_per_kg
                 + (meat.lamb_kg + meat.beef_kg + meat.pork_kg)
                     * composition(Material::Meat).carbon_per_kg
+                + (estate.fresh_milk_kg - worked.fresh_milk_kg)
+                    * composition(Material::Milk).carbon_per_kg
                 + step.logs_felled_carbon_t * 1_000.0;
             Ok::<_, EstateError>((estate, step, plant_kg, kgc))
         };
@@ -660,6 +682,16 @@ impl FoodTimberEstate {
         if livestock_meat_kg > 0.0 {
             next_materials.slaughter_farmed(
                 livestock_meat_kg,
+                land.ecology,
+                land.cell,
+                land.cell_area_m2,
+                &mut next_ledger,
+            )?;
+        }
+        let milk_settled_kg = next_estate.fresh_milk_kg - self.fresh_milk_kg;
+        if milk_settled_kg > 0.0 {
+            next_materials.milk_farmed(
+                milk_settled_kg,
                 land.ecology,
                 land.cell,
                 land.cell_area_m2,
@@ -742,6 +774,7 @@ impl FoodTimberEstate {
             soil_npp_modifier,
             plant_food_settled_kg,
             meat_settled_kg,
+            milk_settled_kg,
             fish_settled_kg,
             wood_settled_kg,
             revenue_cents,
@@ -807,15 +840,19 @@ impl FoodTimberEstate {
             }
         }
         self.total_harvested_milk_kg += harvest.milk_kg;
-        let dairy_out_kg = models
-            .processing
-            .dairy(self.dairy_product_choice, harvest.milk_kg);
-        *self
-            .processed_food_kg
-            .entry(self.dairy_product_choice)
-            .or_insert(0.0) += dairy_out_kg;
-        plant_food_net_kg += dairy_out_kg;
-        self.processing_loss_kg += (harvest.milk_kg - dairy_out_kg).max(0.0);
+        if self.sells_milk {
+            self.fresh_milk_kg += harvest.milk_kg;
+        } else {
+            let dairy_out_kg = models
+                .processing
+                .dairy(self.dairy_product_choice, harvest.milk_kg);
+            *self
+                .processed_food_kg
+                .entry(self.dairy_product_choice)
+                .or_insert(0.0) += dairy_out_kg;
+            plant_food_net_kg += dairy_out_kg;
+            self.processing_loss_kg += (harvest.milk_kg - dairy_out_kg).max(0.0);
+        }
 
         // 2. Livestock farrowing, seasonal births, and finishing.
         self.livestock.farrow(&models.livestock, dt_s, next_s);
@@ -901,7 +938,8 @@ impl FoodTimberEstate {
         let food_input_kg = self.total_harvested_crop_kg + self.total_harvested_milk_kg;
         let food_accounted_kg = self.grain_store_kg.values().sum::<f64>()
             + self.processed_food_kg.values().sum::<f64>()
-            + self.processing_loss_kg;
+            + self.processing_loss_kg
+            + self.fresh_milk_kg;
         let food_residual_kg = (food_accounted_kg - food_input_kg).abs();
         if food_residual_kg > 1e-7 * food_input_kg.max(1.0) {
             return Err(EstateError::ConservationViolation(format!(

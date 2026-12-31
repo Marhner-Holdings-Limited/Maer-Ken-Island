@@ -31,7 +31,7 @@ fn report(life: &IslandLife, month: u64) {
     let mut line = format!(
         "month {month}: potatoes {:.0} kg, lamb {:.0} kg;",
         life.stall_kg(),
-        life.stall_lamb_kg()
+        life.stall_meat_kg()
     );
     for business in &money.enterprises {
         line += &format!(

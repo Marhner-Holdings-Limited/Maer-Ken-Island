@@ -2,7 +2,7 @@
   "id": "agriculture",
   "domain": "industry",
   "title": "New Zealand farming: dairy, sheep and beef, pigs, pasture, crops and Pukekohe area",
-  "retrieved": "2026-10-14",
+  "retrieved": "2026-12-31",
   "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
   "sources": [
     {
@@ -98,6 +98,26 @@
     {
       "key": "fao_x5415e_ch4",
       "citation": "FAO. Storage and processing of roots and tubers in the tropics, chapter 4, 'Handling and storage methods for fresh roots and tubers', section 4.3.3.2, 'Naturally ventilated ware potato stores' (fao.org/4/x5415e/x5415e04.htm, retrieved 2026-12-31).",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "ksu_iowa_ipic25m",
+      "citation": "Iowa Pork Industry Center and Kansas State University. Sow feed efficiency fact sheet, IPIC 25m (file dated 2013). https://www.ipic.iastate.edu/sfe/IPIC25m.pdf",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "safa2010",
+      "citation": "Safa, M., Samarasinghe, S. & Mohssen, M. (2010). Determination of fuel consumption and indirect factors affecting it in wheat production in Canterbury, New Zealand. Energy 35(12), 5400-5405. doi:10.1016/j.energy.2010.07.015 (abstract)",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "wikipedia_raw_milk",
+      "citation": "Wikipedia, Raw milk. https://en.wikipedia.org/wiki/Raw_milk (retrieved 2026-12-31)",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "vdh_cold_storage",
+      "citation": "Virginia Department of Health (2023). Cold Food Storage Chart. https://www.vdh.virginia.gov/content/uploads/sites/6/2023/07/Cold_Food_Storage_Chart.pdf",
       "licence": "Facts cited with attribution"
     }
   ],
@@ -1518,6 +1538,59 @@
         }
       },
       "note": "\"Good quality potatoes could be stored for four months with losses of about 10%.\" A mud-block store in Cameroon, aired at night when it is 13-18 C outside. The page does not say how much of the loss is water, breathing or rot, and gives no measurements behind it."
+    },
+    {
+      "key": "sow_feed_per_year",
+      "description": "Feed a sow takes in a year",
+      "unit": "kg/year",
+      "source": "ksu_iowa_ipic25m",
+      "confidence": "high",
+      "value": {
+        "range": {
+          "min": 952.5,
+          "max": 1134.0
+        }
+      },
+      "note": "Given as 2,100 to 2,500 lb."
+    },
+    {
+      "key": "wheat_diesel_per_ha_canterbury",
+      "description": "Diesel used growing a hectare of wheat in Canterbury, New Zealand, every operation together",
+      "unit": "L/ha",
+      "source": "safa2010",
+      "confidence": "high",
+      "value": {
+        "point": 65.3
+      },
+      "note": "Tillage takes 29.6 of it and harvesting 18."
+    },
+    {
+      "key": "raw_milk_keeps_days",
+      "description": "How long raw milk keeps in cold storage",
+      "unit": "days",
+      "source": "wikipedia_raw_milk",
+      "confidence": "low",
+      "value": {
+        "range": {
+          "min": 3,
+          "max": 5
+        }
+      },
+      "note": "Other pages say anything from 5 to 10 days; no official source was found."
+    },
+    {
+      "key": "frozen_meat_keeps_months",
+      "description": "How long lamb keeps its quality frozen",
+      "unit": "months",
+      "source": "vdh_cold_storage",
+      "confidence": "medium",
+      "value": {
+        "range": {
+          "min": 4,
+          "max": 12
+        }
+      },
+      "note": "Used for beef and pork too."
     }
   ]
 }

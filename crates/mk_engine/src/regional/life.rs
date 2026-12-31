@@ -5184,18 +5184,21 @@ impl IslandLife {
         for id in &founders {
             day_kgc = day_kgc.max(self.quiet_day_kgc(id)?);
         }
-        let mut growers = 1;
+        let (mut growers, mut stock_hands) = (1, 1);
         let founded = loop {
             let mut openings = super::house_staff::openings();
-            openings.extend(super::stall::openings(growers));
+            openings.extend(super::stall::openings(growers, stock_hands));
             let founded = town::found_from_reference(library, &openings, &self.scenario.seed)
                 .map_err(missing)?;
             let needed = garden.growers_for(founded.people.len() + founders.len(), day_kgc);
-            if needed <= growers {
+            // Everybody counted as an adult: no fewer hands than it takes.
+            let hands = garden.stock_hands_for(founded.people.len() as f64 * day_kgc);
+            if needed <= growers && hands <= stock_hands {
                 break founded;
             }
-            growers += 1;
-            if growers > MOST_GROWERS {
+            growers = needed.max(growers).min(growers + 1);
+            stock_hands = hands.max(stock_hands);
+            if growers.max(stock_hands) > MOST_GROWERS {
                 return Err(missing("no farm could feed its own staff".into()));
             }
         };
@@ -6373,12 +6376,23 @@ impl IslandLife {
     /// chopping and splitting MET. Only split wood feeds the cooking fire;
     /// splitting stops when all the store's wood is split.
     fn split_firewood(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
-        let unsplit = self.materials.stock_kg(Material::Wood) - self.split_wood_kg;
-        if unsplit <= 0.0 {
-            return Ok(());
-        }
         let builders = self.builders_at_home();
-        if builders.is_empty() {
+        self.split_wood_by(builders, dt_s)
+    }
+
+    /// Wood in the store nobody has split yet (kg).
+    pub(super) fn unsplit_wood_kg(&self) -> f64 {
+        (self.materials.stock_kg(Material::Wood) - self.split_wood_kg).max(0.0)
+    }
+
+    /// `builders` split the store's wood for `dt_s`.
+    pub(super) fn split_wood_by(
+        &mut self,
+        builders: Vec<(String, LabourBody)>,
+        dt_s: f64,
+    ) -> Result<(), IslandLifeError> {
+        let unsplit = self.unsplit_wood_kg();
+        if unsplit <= 0.0 || builders.is_empty() {
             return Ok(());
         }
         let missing =

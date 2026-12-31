@@ -6,7 +6,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use mk_core::canon::CanonLocked;
+use mk_core::flux::Ledger;
 use mk_core::human::BiologicalSex;
+use mk_engine::regional::energy::FuelKind;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::materials::{composition, Material};
 use mk_engine::regional::property::estate_block;
@@ -130,9 +132,6 @@ fn the_farm_is_laid_out_to_feed_everybody_on_the_island() {
     let life = started();
     let farm = life.stall.as_ref().expect("a farm");
     let hectares: f64 = farm.garden.farm.crops_ha.iter().map(|(_, ha)| ha).sum();
-    let growers = life.money.as_ref().unwrap().enterprise(ESTATE_FARM);
-    let growers = growers.unwrap().staff.len() - 1;
-    assert_eq!(hectares, growers as f64, "one each, by hand");
     let grown_kgc =
         hectares * (10_730.0 - 1_592.1) * composition(Material::PlantFood).carbon_per_kg;
     // 2,000 kcal a day each, children included, at the ledger's 0.0957 kg C
@@ -140,7 +139,7 @@ fn the_farm_is_laid_out_to_feed_everybody_on_the_island() {
     let people = life.humans.registry.iter().count() as f64;
     let eaten_kgc = people * 365.25 * 2.0 * 0.0957;
     eprintln!(
-        "{people} people, {growers} growers: {grown_kgc:.0} kg C grown, {eaten_kgc:.0} eaten"
+        "{people} people, {hectares} ha of potatoes: {grown_kgc:.0} kg C grown, {eaten_kgc:.0} eaten"
     );
     assert!(grown_kgc > eaten_kgc, "{grown_kgc} against {eaten_kgc}");
 }
@@ -161,7 +160,21 @@ fn the_founders_house_has_a_maid_and_kitchen_staff_who_cook_and_clean() {
         let burner = life.wood_burner.as_ref().unwrap();
         burner.kitchen.cooked_kg > 0.0 || burner.kitchen.on_the_stove.is_some()
     };
-    life.split_wood_kg = life.materials.stock_kg(Material::Wood);
+    // Logs from the estate's own trees, not split, and food in the pantry.
+    let cell = life.placed.location;
+    let area = life.domain.cell_area_m2(DomainLevel::Medium);
+    for (material, kg) in [(Material::Wood, 200.0), (Material::PlantFood, 50.0)] {
+        life.materials
+            .gather_biotic(
+                material,
+                kg,
+                &mut life.ecology,
+                cell,
+                area,
+                &mut Ledger::new(),
+            )
+            .expect("the estate has trees");
+    }
     let worked = |life: &IslandLife| -> f64 {
         let house = life.money.as_ref().unwrap().enterprise(ESTATE_HOUSE);
         house.unwrap().staff.iter().map(|s| s.hours_unpaid).sum()
@@ -177,5 +190,48 @@ fn the_founders_house_has_a_maid_and_kitchen_staff_who_cook_and_clean() {
     }
     assert!(worked(&life) > 8.0, "{} h in three days", worked(&life));
     assert!(cleaned, "somebody cleaned");
+    assert!(life.split_wood_kg > 0.0, "somebody split firewood");
     assert!(meals, "somebody cooked");
+}
+
+/// Beef, dairy, sheep and pigs, with herds that keep themselves going.
+#[test]
+fn the_farm_has_cattle_pigs_and_sheep_and_sells_their_milk_and_meat() {
+    let mut life = started();
+    let stock = &life.stall.as_ref().unwrap().garden.livestock;
+    let milked = life.stall.as_ref().unwrap().garden.farm.dairy_ha * 2.76;
+    assert!(milked >= 2.0 - 1e-9, "{milked} cows milked");
+    assert!((stock.cows + milked - 34.0).abs() < 1e-9);
+    assert_eq!((stock.bulls, stock.boars, stock.rams), (20.0, 20.0, 20.0));
+    assert_eq!((stock.sows, stock.ewes), (34.0, 34.0));
+    let farm = life
+        .money
+        .as_ref()
+        .unwrap()
+        .enterprise(ESTATE_FARM)
+        .unwrap();
+    println!("{} on the farm", farm.staff.len());
+    let diesel = life.energy.stored_litres(FuelKind::Diesel);
+    let feed_kg = life.stall.as_ref().unwrap().feed_kg;
+    let mut ate_milk = false;
+    for _ in 0..21 * 24 {
+        life.advance(3_600).expect("the island runs");
+        ate_milk |= life
+            .townsfolk
+            .iter()
+            .any(|id| life.society.holding(id, Material::Milk) > 0.0);
+    }
+    let stall = life.stall.as_ref().unwrap();
+    println!(
+        "after three weeks: milk {:.1} kg, meat {:.1} kg, feed {:.0} of {feed_kg:.0} kg, {:.0} ha of barley, diesel {:.0} of {diesel:.0} L",
+        life.stall_milk_kg(),
+        life.stall_meat_kg(),
+        stall.feed_kg,
+        stall.garden.feed_ha,
+        life.energy.stored_litres(FuelKind::Diesel),
+    );
+    assert!(stall.garden.fresh_milk_kg > 0.0, "cows were milked");
+    assert!(stall.garden.meat_store.pork_kg > 0.0, "a pig was killed");
+    assert!(ate_milk, "somebody bought milk");
+    assert!(stall.feed_kg > 0.8 * feed_kg, "the barley keeps up");
 }

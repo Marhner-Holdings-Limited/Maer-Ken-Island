@@ -3,13 +3,15 @@
 //! the estate and pay them out of their own money (D98).
 //!
 //! Kitchen staff cook the household's meals before anybody has to; the maid,
-//! and whoever is not needed at the stove, clean and wash for as long as the
-//! people of the house make work for them. What is left undone builds up, and
+//! and whoever is not needed at the stove, split firewood when it runs low,
+//! and clean and wash for as long as the people of the house make work for
+//! them. What is left undone builds up, and
 //! a week of it is unpleasant to live in.
 
 use mk_core::human::HumanStatus;
 
 use super::housing::TownHousing;
+use super::labour::LabourBody;
 use super::life::{IslandLife, IslandLifeError, EMPTY_POT_KG};
 use super::town::{self, Opening};
 use crate::humans::feelings;
@@ -24,6 +26,10 @@ const DIRTY_AFTER_DAYS: f64 = 7.0;
 /// The kitchen starts on a meal once the household is owed this much of a
 /// day's food: about one meal of three. A choice.
 const A_MEAL_DAYS: f64 = 1.0 / 3.0;
+
+/// Days of cooking there is firewood split for before anybody splits more.
+/// A choice.
+const FIREWOOD_DAYS: f64 = 7.0;
 
 /// The post the maid has; those after it are the kitchen's.
 const MAIDS_PLACE: usize = 0;
@@ -108,6 +114,18 @@ impl IslandLife {
             self.cook_or_serve(id, dt_s)?;
             return Ok(());
         }
+        // Nobody cooks without firewood.
+        if self.split_wood_kg < self.firewood_wanted_kg() && self.unsplit_wood_kg() > 0.0 {
+            let Some(body) = self
+                .humans
+                .registry
+                .get_human(id)
+                .map(LabourBody::from_human)
+            else {
+                return Ok(());
+            };
+            return self.split_wood_by(vec![(id.to_string(), body)], dt_s);
+        }
         let Some(housing) = self.housing.as_mut() else {
             return Ok(());
         };
@@ -118,6 +136,14 @@ impl IslandLife {
             self.stands_cooking(id, met, done_s, dt_s)?;
         }
         Ok(())
+    }
+
+    /// Firewood the staff keep by the stove (kg).
+    fn firewood_wanted_kg(&self) -> f64 {
+        let household = self.founders_household().len() as f64;
+        self.wood_burner.as_ref().map_or(0.0, |burner| {
+            burner.spec.cooking_kg(household * FIREWOOD_DAYS)
+        })
     }
 
     /// Whether the founders' household is due a meal that nobody has cooked.

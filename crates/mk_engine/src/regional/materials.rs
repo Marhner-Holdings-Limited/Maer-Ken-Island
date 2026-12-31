@@ -67,9 +67,11 @@ pub enum Material {
     Gold,
     /// Rubble broken out of silicate rock, to build with.
     Stone,
+    /// Whole milk.
+    Milk,
 }
 
-pub const ALL_MATERIALS: [Material; 11] = [
+pub const ALL_MATERIALS: [Material; 12] = [
     Material::Wood,
     Material::Charcoal,
     Material::Coal,
@@ -81,6 +83,7 @@ pub const ALL_MATERIALS: [Material; 11] = [
     Material::Water,
     Material::Gold,
     Material::Stone,
+    Material::Milk,
 ];
 
 /// Food amounts below one nanogram are numerical meal residuals, not a
@@ -172,6 +175,14 @@ pub fn composition(m: Material) -> Composition {
             water_per_kg: 0.0,
             origin: Mineral,
             source: "Au, an element",
+        },
+        // 3.15% protein (C 53%), 3.27% fat (C 77%), 4.78% lactose (C 42%).
+        Material::Milk => Composition {
+            carbon_per_kg: 0.062,
+            water_per_kg: 0.88,
+            origin: Animal,
+            source:
+                "USDA whole milk: 3.15% protein x 53% C + 3.27% fat x 77% C + 4.78% lactose x 42% C",
         },
         Material::Stone => Composition {
             carbon_per_kg: 0.0,
@@ -708,6 +719,19 @@ impl MaterialLedger {
         ledger: &mut Ledger,
     ) -> Result<f64, MaterialError> {
         self.gather_from_biomass(Material::Meat, meat_kg, ecology, cell, cell_area_m2, ledger)
+    }
+
+    /// Take in the milk of cows grazed on a cell: like their meat, its carbon
+    /// leaves the cell's biomass.
+    pub fn milk_farmed(
+        &mut self,
+        milk_kg: f64,
+        ecology: &mut RegionalEcologyState,
+        cell: (usize, usize),
+        cell_area_m2: f64,
+        ledger: &mut Ledger,
+    ) -> Result<f64, MaterialError> {
+        self.gather_from_biomass(Material::Milk, milk_kg, ecology, cell, cell_area_m2, ledger)
     }
 
     fn gather_from_biomass(
@@ -1899,7 +1923,10 @@ impl MaterialLedger {
         kg: f64,
         ledger: &mut Ledger,
     ) -> Result<(), MaterialError> {
-        if !matches!(material, Material::PlantFood | Material::Meat) {
+        if !matches!(
+            material,
+            Material::PlantFood | Material::Meat | Material::Milk
+        ) {
             return Err(MaterialError::WrongMaterial(material));
         }
         self.body_mut(id)?;

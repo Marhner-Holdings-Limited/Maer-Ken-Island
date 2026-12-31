@@ -2,7 +2,7 @@
   "id": "prices",
   "domain": "industry",
   "title": "New Zealand household electricity, water and wastewater prices",
-  "retrieved": "2026-10-22",
+  "retrieved": "2026-12-31",
   "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
   "sources": [
     {
@@ -63,6 +63,26 @@
     {
       "key": "baldwin2019",
       "citation": "Baldwin, J. N., Garrett, N., Larmer, P. J., Murray, C., Evans, R., Buchan, R., & Neville, S. (2019). Primary care doctor and nurse utilisation rates for billed consultations across the Comprehensive Care Primary Health Organisation. New Zealand Medical Journal, 132(1498), 79, abstract.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "interest_spi_2026_06",
+      "citation": "Te, M. (2026). Stats NZ's latest Selected Price Indexes figures (June 2026). interest.co.nz, 17 July 2026, quoting Stats NZ. https://www.interest.co.nz/economy/139418/stats-nzs-latest-selected-price-indexes-figures-show-petrol-and-diesel-prices",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "interest_spi_2026_02",
+      "citation": "Te, M. (2026). Annual food prices increase to 4.5% in year to February, according to latest Stats NZ data. interest.co.nz, 17 March 2026. https://www.interest.co.nz/economy/137660/annual-food-prices-increase-45-year-february-driven-higher-prices-meat-poultry-and",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "ruralnews_pork_2026_07",
+      "citation": "Rural News Group (2026). Pork Remains Among NZ's Most Affordable Meats: Stats NZ. 27 August 2026. https://ruralnewsgroup.co.nz/rural-news/rural-general-news/nz-pork-affordable-meat-stats-nz-food-price-index-july-2026",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "fdc_171265",
+      "citation": "USDA FoodData Central, SR Legacy, FDC ID 171265: Milk, whole, 3.25% milkfat, with added vitamin D, as given by eatsdata.com/whole-milk-nutrition-facts (retrieved 2026-12-31).",
       "licence": "Facts cited with attribution"
     }
   ],
@@ -268,6 +288,48 @@
         "point": 3.1
       },
       "note": "All ages together; 39% of patients saw no doctor in a given year."
+    },
+    {
+      "key": "milk_retail_nz_2026_06",
+      "description": "Average retail price of milk in New Zealand, June 2026, including GST",
+      "unit": "NZD/L",
+      "source": "interest_spi_2026_06",
+      "confidence": "high",
+      "value": {
+        "point": 2.52
+      },
+      "note": "Given as $5.04 for 2 litres."
+    },
+    {
+      "key": "beef_mince_retail_nz_2026_02",
+      "description": "Average retail price of beef mince in New Zealand, February 2026, including GST",
+      "unit": "NZD/kg",
+      "source": "interest_spi_2026_02",
+      "confidence": "high",
+      "value": {
+        "point": 24.46
+      }
+    },
+    {
+      "key": "roasting_pork_retail_nz_2026_07",
+      "description": "Average retail price of roasting pork in New Zealand, July 2026, including GST",
+      "unit": "NZD/kg",
+      "source": "ruralnews_pork_2026_07",
+      "confidence": "high",
+      "value": {
+        "point": 12.42
+      }
+    },
+    {
+      "key": "whole_milk_kg_per_l",
+      "description": "Density of whole milk",
+      "unit": "kg/L",
+      "source": "fdc_171265",
+      "confidence": "medium",
+      "value": {
+        "point": 1.031
+      },
+      "note": "One US cup, 236.6 mL, weighs 244 g."
     }
   ]
 }
