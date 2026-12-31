@@ -61,6 +61,18 @@ pub const SAW_VIOLENCE: Stirs = &[
     (Feeling::Anger, 0.3),
     (Feeling::Disgust, 0.3),
 ];
+/// Somebody stepped in when they were hit.
+pub const STOOD_UP_FOR: Stirs = &[
+    (Feeling::Gratitude, 0.5),
+    (Feeling::Relief, 0.4),
+    (Feeling::Admiration, 0.3),
+];
+/// They stepped in when somebody else was hit.
+pub const STEPPED_IN: Stirs = &[
+    (Feeling::Pride, 0.3),
+    (Feeling::Pity, 0.2),
+    (Feeling::Fear, 0.2),
+];
 /// They were paid in full.
 pub const PAID: Stirs = &[
     (Feeling::Joy, 0.2),
