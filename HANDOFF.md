@@ -1,5 +1,22 @@
 # Handoff
 
+## The town sleeps — 2026-12-31
+
+- At rest, asleep or at the table at home, townspeople are indoors: curtains,
+  and a lamp where the power is on (`regional/humans.rs`, `settled_at_home`).
+  A hut as good as a house can be darkened too, without a lamp. Before, only
+  the founders' house counted, the town slept under five hours in 24, and by
+  midyear its adults worked an hour or so of a 36-hour day. D86.
+- Over 200 days they now sleep 11 hours of 36 and work about three. The stall
+  sold out 6 times instead of 30, and not before day 180.
+- Open: the town's farm cannot pay a full-time grower. Fully worked, a local
+  year's potatoes bring in about $31,000 against about $50,000 in pay; the lamb
+  comes only after a worked year. The grower leaves unpaid every few weeks, the
+  stall has nobody for ten days, and the founders then settle up (D82). Paying
+  it as they pay the clinic and school is for the owner to decide.
+- The week's digest is
+  `c5baad848f2cf554853541b379997f6cdfb06804ba5ace4cf3142f01d6764056`.
+
 ## Staff before owners, and the first hour's light — 2026-12-30
 
 - A business pays its owners a dividend only out of what it holds over the pay
@@ -9,14 +26,6 @@
   (`RegionalPhysicalState::from_geophysics`). The spin-up is two whole years,
   which is not a whole number of days, so the first hour of the first night was
   sunny.
-- The week's digest is
-  `cf4f1d80f224e328fbd2be82dff9ec8a546be13eac936841f8475dd2cd4f16d8`:
-  the first hour is dark and cool.
-- Open: the town's farm cannot pay a full-time grower. Potatoes bring in about
-  $800 in ten island days against $2,200 in wages; the lamb comes only after a
-  worked year. The grower leaves unpaid every four weeks, the stall has nobody
-  for ten days, and the founders then settle up (D82). Paying it as they pay
-  the clinic and school is for the owner to decide.
 
 ## Friends build, babies grow, dusk lasts — 2026-12-30
 
@@ -1149,7 +1158,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`cf4f1d80f224e328fbd2be82dff9ec8a546be13eac936841f8475dd2cd4f16d8`) pins one simulated week. Any change to what the founders or their world do
+  (`c5baad848f2cf554853541b379997f6cdfb06804ba5ace4cf3142f01d6764056`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

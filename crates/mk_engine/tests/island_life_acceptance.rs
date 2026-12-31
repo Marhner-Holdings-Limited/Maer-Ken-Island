@@ -369,7 +369,12 @@ const DAY: u64 = 86_400;
 /// start with the light and warmth of its own time of day (D86). The rest of
 /// the test passed first: 55,297 audits closed, nobody went short of food or
 /// water, and both founders slept at home, 53 of 53 hours.
-const WEEK_DIGEST: &str = "cf4f1d80f224e328fbd2be82dff9ec8a546be13eac936841f8475dd2cd4f16d8";
+///
+/// Re-pinned again on 2026-12-31, from cf4f1d80..., when the town's homes got
+/// curtains and lamps (D86). The rest of the test passed first: 54,644 audits
+/// closed, nobody went short of food or water, the town's adults slept seven
+/// hours in 24, and both founders slept at home, 53 of 53 and 52 of 52 hours.
+const WEEK_DIGEST: &str = "c5baad848f2cf554853541b379997f6cdfb06804ba5ace4cf3142f01d6764056";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
