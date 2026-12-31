@@ -544,14 +544,22 @@ impl HydroPlantState {
     ) -> f64 {
         self.intake_closed = self.is_flood(river_m3_s);
         let kw = self.effective_output_kw(design, river_m3_s, environmental_m3_s);
-        if hours.is_finite() && hours > 0.0 && kw > 0.0 {
-            self.operating_hours += hours;
-            self.hours_since_overhaul += hours;
-            if self.overhaul_interval_hours.is_finite() && self.overhaul_interval_hours > 0.0 {
-                self.wear = (self.wear + hours / self.overhaul_interval_hours).clamp(0.0, 1.0);
-            }
+        if kw > 0.0 {
+            self.runs_for(hours);
         }
         kw
+    }
+
+    /// Count `hours` of running towards the next overhaul.
+    pub fn runs_for(&mut self, hours: f64) {
+        if !hours.is_finite() || hours <= 0.0 {
+            return;
+        }
+        self.operating_hours += hours;
+        self.hours_since_overhaul += hours;
+        if self.overhaul_interval_hours.is_finite() && self.overhaul_interval_hours > 0.0 {
+            self.wear = (self.wear + hours / self.overhaul_interval_hours).clamp(0.0, 1.0);
+        }
     }
 
     /// Perform routine maintenance, reducing `wear` by `wear_reduction`

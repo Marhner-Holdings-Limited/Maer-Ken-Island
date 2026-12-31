@@ -49,7 +49,7 @@ impl IslandLife {
         })
     }
 
-    fn partner_of(&self, id: &str) -> Option<String> {
+    pub(super) fn partner_of(&self, id: &str) -> Option<String> {
         self.humans.registry.get_human(id)?.pair_bond.clone()
     }
 
@@ -267,7 +267,7 @@ impl IslandLife {
 
     /// The smallest home with room for `people` that nobody lives in and
     /// nobody bought, by the household it was last let to.
-    fn empty_home(&self, people: usize) -> Option<String> {
+    pub(super) fn empty_home(&self, people: usize) -> Option<String> {
         let lived_in = self.town_households();
         let housing = self.housing.as_ref()?;
         housing
@@ -277,6 +277,13 @@ impl IslandLife {
             .filter(|h| room_for(h) >= people)
             .min_by_key(|h| h.bedrooms)
             .map(|h| h.household.clone())
+    }
+
+    /// Whether more people live in some home of the town than it has beds for.
+    pub(super) fn a_home_is_too_full(&self) -> bool {
+        self.housing.iter().flat_map(|h| &h.homes).any(|h| {
+            !h.on_estate && !h.tenancy.evicted && self.at_home_in(&h.household).len() > room_for(h)
+        })
     }
 
     /// `tenant` rents an empty home for `movers`, if there is one, what they
@@ -457,7 +464,7 @@ mod tests {
             "others' debts are not theirs"
         );
         // They are at home there, and billed for it.
-        assert!(life.housed_in_town().contains(&a));
+        assert!(life.housed_in_town().contains_key(&a));
     }
 
     #[test]

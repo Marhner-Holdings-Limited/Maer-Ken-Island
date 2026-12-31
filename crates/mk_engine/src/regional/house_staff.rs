@@ -91,7 +91,7 @@ impl IslandLife {
     }
 
     /// Everyone living who belongs to the founders' house.
-    fn founders_household(&self) -> Vec<String> {
+    pub(super) fn founders_household(&self) -> Vec<String> {
         self.humans
             .registry
             .iter()

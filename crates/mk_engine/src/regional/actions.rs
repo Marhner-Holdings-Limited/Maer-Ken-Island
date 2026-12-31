@@ -2040,11 +2040,12 @@ impl IslandLife {
             request @ (TimedActionRequest::DocumentArrears
             | TimedActionRequest::EvictTenant { .. }) => {
                 let homes = super::town::HOMES.to_string();
-                if !self
-                    .payroll_processors(&homes)
-                    .iter()
-                    .any(|id| id == inhabitant_id)
-                {
+                // The accountant writes it up; the housing manager acts on it.
+                let whose_job = match request {
+                    TimedActionRequest::EvictTenant { .. } => self.housing_managers(),
+                    _ => self.payroll_processors(&homes),
+                };
+                if !whose_job.iter().any(|id| id == inhabitant_id) {
                     return Err(TimedActionError::NotPayrollProcessor {
                         enterprise: homes,
                         inhabitant_id: inhabitant_id.to_string(),

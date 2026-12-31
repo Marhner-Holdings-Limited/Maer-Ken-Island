@@ -438,6 +438,41 @@ impl IslandLife {
         Ok(day_kgc)
     }
 
+    /// When there are more to feed than the farm was laid out for, dig
+    /// another grower's plot and look for somebody to work it.
+    fn break_in_more_ground(&mut self) -> Result<(), IslandLifeError> {
+        let mut day_kgc = 0.0_f64;
+        for id in self.living() {
+            day_kgc = day_kgc.max(self.quiet_day_kgc(id)?);
+        }
+        let mouths = self.living().count();
+        let (Some(stall), Some(models), Some(farm)) = (
+            self.stall.as_mut(),
+            self.stall_models.as_ref(),
+            self.money
+                .iter_mut()
+                .flat_map(|m| &mut m.enterprises)
+                .find(|e| e.name == town::ESTATE_FARM),
+        ) else {
+            return Ok(());
+        };
+        let garden = &mut stall.garden;
+        let dug_ha: f64 = garden.farm.crops_ha.iter().map(|(_, ha)| ha).sum();
+        let wanted_ha = f64::from(models.growers_for(mouths, day_kgc)) * HA_PER_GROWER;
+        // One plot at a time, and not while nobody will work the last one.
+        let Some(hourly_cents) = farm.staff.iter().map(|s| s.hourly_cents).min() else {
+            return Ok(());
+        };
+        if wanted_ha < dug_ha + HA_PER_GROWER || !farm.vacancies.is_empty() {
+            return Ok(());
+        }
+        garden
+            .expand_farm(0.0, &[(Crop::Potatoes, HA_PER_GROWER)])
+            .map_err(IslandLifeError::FoodTimber)?;
+        farm.open_post(hourly_cents);
+        Ok(())
+    }
+
     /// Set how many cows are milked, how much barley is grown and how many
     /// young are raised, by who there is to feed. Milking and barley grow
     /// with the town, and do not shrink.
@@ -525,6 +560,7 @@ impl IslandLife {
         let cell_area_m2 = self.domain.cell_area_m2(DomainLevel::Medium);
         if self.sim_time_s / DAY_S > self.sim_time_s.saturating_sub(dt_s) / DAY_S {
             self.plan_the_stock()?;
+            self.break_in_more_ground()?;
         }
         // An animal is killed when the shop has less meat than a few days'.
         let low_kg = self.town_eats_kgc_per_day()? / composition(Material::Meat).carbon_per_kg;
@@ -698,7 +734,7 @@ impl IslandLife {
         None
     }
 
-    fn living(&self) -> impl Iterator<Item = &str> {
+    pub(super) fn living(&self) -> impl Iterator<Item = &str> {
         self.humans
             .registry
             .iter()

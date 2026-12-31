@@ -1409,7 +1409,9 @@ pub struct TownWorker {
 
 fn town(life: &IslandLife) -> TownView {
     use mk_core::human::HumanStatus;
-    use mk_engine::regional::town::{ESTATE_FARM, ESTATE_HOUSE, HEALTH, HOMES, POWER, SCHOOL};
+    use mk_engine::regional::town::{
+        BANK, ESTATE_FARM, ESTATE_HOUSE, FORESTRY, HEALTH, HOMES, POWER, SCHOOL,
+    };
 
     let residents: Vec<_> = life
         .humans
@@ -1432,8 +1434,16 @@ fn town(life: &IslandLife) -> TownView {
                 .enterprises
                 .iter()
                 .filter(|e| {
-                    [HEALTH, SCHOOL, HOMES, POWER, ESTATE_FARM, ESTATE_HOUSE]
-                        .contains(&e.name.as_str())
+                    [
+                        HEALTH,
+                        SCHOOL,
+                        HOMES,
+                        POWER,
+                        BANK,
+                        ESTATE_FARM,
+                        ESTATE_HOUSE,
+                    ]
+                    .contains(&e.name.as_str())
                 })
                 .map(|e| TownEmployer {
                     name: e.name.clone(),

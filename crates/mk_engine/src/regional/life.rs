@@ -5184,9 +5184,12 @@ impl IslandLife {
         for id in &founders {
             day_kgc = day_kgc.max(self.quiet_day_kgc(id)?);
         }
+        let has_plants =
+            hydro.town.is_some() || self.industry.as_ref().is_some_and(|c| !c.fields.is_empty());
         let (mut growers, mut stock_hands) = (1, 1);
         let founded = loop {
             let mut openings = super::house_staff::openings();
+            openings.extend(super::town_works::openings(has_plants));
             openings.extend(super::stall::openings(growers, stock_hands));
             let founded = town::found_from_reference(library, &openings, &self.scenario.seed)
                 .map_err(missing)?;
@@ -5289,6 +5292,10 @@ impl IslandLife {
         let industry = |name: &str| match name {
             town::HEALTH => Some("Health Care and Social Assistance"),
             town::SCHOOL => Some("Education and Training"),
+            town::POWER => Some("Electricity, Gas, Water and Waste Services"),
+            town::HOMES => Some("Rental, Hiring and Real Estate Services"),
+            town::BANK => Some("Financial and Insurance Services"),
+            town::FORESTRY => Some("Forestry and Mining"),
             _ => None,
         };
         let money = self.money.as_mut().expect("checked above");
@@ -5297,7 +5304,13 @@ impl IslandLife {
             town::SCHOOL,
             town::ESTATE_FARM,
             town::ESTATE_HOUSE,
-        ] {
+            town::HOMES,
+            town::BANK,
+            town::FORESTRY,
+        ]
+        .into_iter()
+        .chain(has_plants.then_some(town::POWER))
+        {
             money
                 .enterprises
                 .push(Enterprise::new(name, money.owners.clone()));
@@ -5322,13 +5335,17 @@ impl IslandLife {
                         .flatten()
                 })
                 .ok_or_else(|| missing(format!("no wage for {enterprise}")))?;
-            money
+            let business = money
                 .enterprises
                 .iter_mut()
                 .find(|e| &e.name == enterprise)
-                .ok_or_else(|| missing(format!("no business {enterprise}")))?
-                .hire(&pay, &person.id, rate)
-                .map_err(|e| missing(format!("{e:?}")))?;
+                .ok_or_else(|| missing(format!("no business {enterprise}")))?;
+            if role == town::ACCOUNTANT {
+                business.hire_admin(&pay, &person.id, rate)
+            } else {
+                business.hire(&pay, &person.id, rate)
+            }
+            .map_err(|e| missing(format!("{e:?}")))?;
         }
         self.town_cell = Some(cell);
         self.open_stall(garden, growers)
@@ -5427,6 +5444,7 @@ impl IslandLife {
             // There is only so much to do in a garden.
             if staff.hours_unpaid + staff.leave_hours_unpaid >= super::society::FORTNIGHT_HOURS
                 || self.garden_is_tended(id)
+                || self.has_nothing_to_go_in_for(id)
                 || !self.townsfolk.contains(id)
                 || self.is_on_an_errand(id)
                 || !self.humans.registry.get_human(id).is_some_and(|h| {
@@ -5504,6 +5522,7 @@ impl IslandLife {
             .collect();
         self.learn_beside_them(&at_work, dt_s)?;
         let mut in_the_house = Vec::new();
+        let mut in_the_woods = Vec::new();
         let Some(money) = self.money.as_mut() else {
             return Ok(());
         };
@@ -5523,6 +5542,10 @@ impl IslandLife {
                 }
                 let staff = enterprise.staff.iter().find(|s| s.person == id);
                 if let Some(staff) = staff.filter(|s| !super::society::is_away(s)) {
+                    if enterprise.name == town::FORESTRY {
+                        in_the_woods.push(id.clone());
+                        continue;
+                    }
                     let teaches = !staff.admin;
                     if enterprise.name == town::ESTATE_HOUSE && !staff.admin {
                         in_the_house.extend(enterprise.place_of(&id).map(|at| (id.clone(), at)));
@@ -5542,6 +5565,12 @@ impl IslandLife {
                         hours = hours.min(stall.garden.hours_due(&models.garden));
                         stall.garden.record_work(hours);
                     }
+                    if let (true, Some(housing)) = (
+                        super::town_works::has_a_list(&enterprise.name),
+                        self.housing.as_mut(),
+                    ) {
+                        hours = housing.work_off(&enterprise.name, hours);
+                    }
                     let trade = Trade::of_business(&enterprise.name, staff.admin);
                     self.work_done.push((id.clone(), trade, hours * 3_600.0));
                     enterprise.record_hours(&pay, &id, hours).map_err(|e| {
@@ -5552,6 +5581,21 @@ impl IslandLife {
         }
         for (id, place) in in_the_house {
             self.keep_house(&id, place, dt_s)?;
+        }
+        for id in in_the_woods {
+            let hours = self.forestry_work(&id, dt_s / 3_600.0)?;
+            self.work_done
+                .push((id.clone(), Trade::Forestry, hours * 3_600.0));
+            if let Some(forestry) = self
+                .money
+                .iter_mut()
+                .flat_map(|m| &mut m.enterprises)
+                .find(|e| e.name == town::FORESTRY)
+            {
+                forestry.record_hours(&pay, &id, hours).map_err(|e| {
+                    IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
+                })?;
+            }
         }
         Ok(())
     }
@@ -5602,14 +5646,22 @@ impl IslandLife {
                     && h.development.age_years >= super::embodiment::MINIMUM_ADULT_CONSENT_AGE_YEARS
             })
         };
-        let admins: Vec<String> = enterprise
-            .staff
-            .iter()
-            .filter(|s| s.admin && able(&s.person))
-            .map(|s| s.person.clone())
-            .collect();
-        if !admins.is_empty() {
-            return admins;
+        // Its own administration team, or else the bank's accountant.
+        let bank = self
+            .money
+            .as_ref()
+            .and_then(|m| m.enterprise(town::BANK))
+            .filter(|bank| bank.shareholders == enterprise.shareholders);
+        for office in [Some(enterprise), bank].into_iter().flatten() {
+            let admins: Vec<String> = office
+                .staff
+                .iter()
+                .filter(|s| s.admin && able(&s.person))
+                .map(|s| s.person.clone())
+                .collect();
+            if !admins.is_empty() {
+                return admins;
+            }
         }
         let owners: Vec<String> = enterprise
             .shareholders
@@ -5716,10 +5768,15 @@ impl IslandLife {
         let Some(money) = self.money.as_mut() else {
             return Ok(0);
         };
+        let on_the_staff = |e: &Enterprise| e.staff.iter().any(|s| s.person == processor);
+        // The bank's accountant is paid by the bank.
+        let whose = [name, town::BANK]
+            .into_iter()
+            .find(|n| money.enterprise(n).is_some_and(on_the_staff));
         if let Some(enterprise) = money
             .enterprises
             .iter_mut()
-            .find(|e| e.name == name && e.staff.iter().any(|s| s.person == processor))
+            .find(|e| Some(e.name.as_str()) == whose)
         {
             enterprise
                 .record_hours(&pay, processor, worked_s / 3_600.0)
@@ -5999,6 +6056,8 @@ impl IslandLife {
                 (Some(money), Some(tariffs)) => money.diesel_budget().map(|b| (b, *tariffs)),
                 _ => None,
             };
+            // Nobody has been round it for a week: it has shut itself down.
+            let shut_down = self.is_neglected(town::POWER);
             let mut sold: Vec<(&str, super::economy::money::Cents)> = Vec::new();
             self.audited(|life, ledger| {
                 let (Some(chain), Some(models)) =
@@ -6006,7 +6065,9 @@ impl IslandLife {
                 else {
                     return;
                 };
-                chain.step(dt_s, models, ledger);
+                if !shut_down {
+                    chain.step(dt_s, models, ledger);
+                }
                 let config = &life.scenario.estate_energy;
                 let mut left = budget.as_ref().map(|(cents, _)| *cents);
                 for (fuel, name, full_l) in [
@@ -7235,6 +7296,7 @@ impl IslandLife {
             self.accidents_step()?;
             self.garden_step(human_s)?;
             self.house_gets_dirty(human_s)?;
+            self.work_falls_due(human_s as f64);
             self.economy_step()?;
             self.everyone_looks_around();
             self.flee_the_fires()?;

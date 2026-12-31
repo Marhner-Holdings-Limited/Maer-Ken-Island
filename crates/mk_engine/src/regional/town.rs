@@ -263,10 +263,21 @@ pub const SCHOOL: &str = "Gem School";
 pub const HOMES: &str = "Gem Homes";
 /// The businesses whose owners make up whatever their takings leave short on
 /// payday, while they have the money (owner, 2026-12-28; the farm 2026-12-31).
-pub const OWNERS_COVER_PAY: [&str; 4] = [HEALTH, SCHOOL, ESTATE_FARM, ESTATE_HOUSE];
+pub const OWNERS_COVER_PAY: [&str; 8] = [
+    HEALTH,
+    SCHOOL,
+    ESTATE_FARM,
+    ESTATE_HOUSE,
+    POWER,
+    HOMES,
+    BANK,
+    FORESTRY,
+];
 pub const POWER: &str = "Gem Power";
 pub const GAS: &str = "Gem Gas";
 pub const BANK: &str = "Gem Bank";
+/// Keeps every business's books and pays its staff, from the bank.
+pub const ACCOUNTANT: &str = "accountant";
 pub const STORE: &str = "Gem Store";
 pub const ESTATE_FARM: &str = "Gem Estate Farm";
 /// The staff of the founders' own house.
@@ -318,44 +329,6 @@ pub struct TownHouse {
     pub household: u32,
     pub label: String,
     pub bedrooms: u8,
-}
-
-/// Minimal initial staff openings for the town's core utilities and services
-/// (owner, 2026-11-28: start tiny, just enough for the town to survive, and
-/// expand later at the founders' expense as the town grows).
-pub fn minimal_town_openings(has_oil: bool, has_hydro: bool) -> Vec<Opening> {
-    let mut openings = vec![
-        Opening {
-            enterprise: BANK.into(),
-            role: "bank officer".into(),
-            staff: 1,
-        },
-        Opening {
-            enterprise: STORE.into(),
-            role: "storekeeper".into(),
-            staff: 1,
-        },
-    ];
-    if has_hydro {
-        openings.push(Opening {
-            enterprise: POWER.into(),
-            role: "hydro operator".into(),
-            staff: 1,
-        });
-    }
-    if has_oil {
-        openings.push(Opening {
-            enterprise: super::economy::island::PETROLEUM.into(),
-            role: "field and refinery operator".into(),
-            staff: 1,
-        });
-        openings.push(Opening {
-            enterprise: GAS.into(),
-            role: "gas plant operator".into(),
-            staff: 1,
-        });
-    }
-    openings
 }
 
 pub fn found(openings: &[Opening], demography: &Demography, seed: &[u8; 32]) -> Town {

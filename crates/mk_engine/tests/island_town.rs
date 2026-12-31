@@ -56,16 +56,11 @@ fn all_founder_enterprises_staff_house_pay_and_audit_cleanly() {
     let pay = PayReference::from_reference(&lib).unwrap();
     let demography = town::Demography::from_reference(&lib).unwrap();
 
-    let mut openings = town::minimal_town_openings(true, true);
+    let mut openings = mk_engine::regional::town_works::openings(true);
     openings.extend([
         Opening {
             enterprise: town::ESTATE_FARM.into(),
             role: "farm hand".into(),
-            staff: 1,
-        },
-        Opening {
-            enterprise: town::FORESTRY.into(),
-            role: "forestry worker".into(),
             staff: 1,
         },
         Opening {

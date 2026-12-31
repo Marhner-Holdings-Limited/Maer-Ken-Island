@@ -294,6 +294,16 @@ impl Enterprise {
         Ok(())
     }
 
+    /// Open one more post, for whoever wants it.
+    pub fn open_post(&mut self, hourly_cents: Cents) {
+        self.vacancies.push(Vacancy {
+            hourly_cents,
+            admin: false,
+            left_by: String::new(),
+            place: self.staff.len() + self.vacancies.len(),
+        });
+    }
+
     /// `person` takes the post at `index` among the vacancies. Somebody who
     /// comes back finds what they were owed still owed.
     pub fn take_post(

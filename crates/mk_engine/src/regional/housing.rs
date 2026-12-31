@@ -224,6 +224,8 @@ pub struct TownPower {
     pub line_loss_kwh: f64,
     pub ballast_kwh: f64,
     pub unmet_kwh: f64,
+    /// How worn the turbine is.
+    pub wear: super::industry::hydro::HydroPlantState,
 }
 
 /// Every home in the town.
@@ -244,6 +246,12 @@ pub struct TownHousing {
     /// Cleaning and washing waiting to be done at the founders' house (s).
     #[serde(default, skip_serializing_if = "nothing_waiting")]
     pub(super) founders_housework_s: f64,
+    /// Work waiting for the town's own staff (s), by the business it is at.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) work_waiting_s: BTreeMap<String, f64>,
+    /// Hours put into the home the forester is building.
+    #[serde(default, skip_serializing_if = "nothing_waiting")]
+    pub home_built_h: f64,
 }
 
 fn nothing_waiting(s: &f64) -> bool {
@@ -268,7 +276,7 @@ impl TownHousing {
 }
 
 impl TownPower {
-    fn new(supply: HydroSupply) -> Self {
+    fn new(supply: HydroSupply, wear: super::industry::hydro::HydroPlantState) -> Self {
         Self {
             supply,
             taken_m3_s: 0.0,
@@ -277,6 +285,7 @@ impl TownPower {
             line_loss_kwh: 0.0,
             ballast_kwh: 0.0,
             unmet_kwh: 0.0,
+            wear,
         }
     }
 
@@ -304,6 +313,9 @@ impl TownPower {
             .sent_for_kw(demand_kw)
             .map_or(generated_kw, |kw| kw.min(generated_kw));
         let arrived_kw = self.supply.line.delivered_kw(sent_kw).min(demand_kw);
+        if generated_kw > 0.0 {
+            self.wear.runs_for(hours);
+        }
         self.taken_m3_s = if generated_kw > 0.0 { flow } else { 0.0 };
         self.generated_kwh += generated_kw * hours;
         self.sold_kwh += arrived_kw * hours;
@@ -385,6 +397,7 @@ impl IslandLife {
             })
             .collect();
         let site = self.placed.hydro.as_ref().and_then(|h| h.town.clone());
+        let wear = self.new_plant_wear()?;
         let power = site.map(|site| {
             let medium = DomainLevel::Medium;
             let (r, c) = site.powerhouse_cell;
@@ -392,11 +405,14 @@ impl IslandLife {
             let (tx, ty) = self.domain.cell_center_m(medium, cell.0, cell.1);
             let length_km = (px - tx).hypot(py - ty) / 1_000.0;
             let line = Line::design(0, 1, site.design.rated_kw, length_km);
-            TownPower::new(HydroSupply {
-                site,
-                line,
-                river_m3_s: 0.0,
-            })
+            TownPower::new(
+                HydroSupply {
+                    site,
+                    line,
+                    river_m3_s: 0.0,
+                },
+                wear,
+            )
         });
         if let Some(money) = self.money.as_mut().filter(|_| power.is_some()) {
             money.register_enterprise(town::POWER);
@@ -408,6 +424,8 @@ impl IslandLife {
             guests: BTreeMap::new(),
             moved: BTreeMap::new(),
             founders_housework_s: 0.0,
+            work_waiting_s: BTreeMap::new(),
+            home_built_h: 0.0,
         });
         Ok(())
     }
@@ -745,6 +763,8 @@ impl IslandLife {
             }
         };
         let lived_in = self.town_households();
+        // Nobody has been round it for a week: it has shut itself down.
+        let shut_down = self.is_neglected(town::POWER);
         let cols = self.domain.cols(DomainLevel::Medium);
         let Some(housing) = self.housing.as_mut() else {
             return Ok(());
@@ -753,7 +773,9 @@ impl IslandLife {
             return Ok(());
         };
         let (r, c) = power.supply.site.intake_cell;
-        let river = if r * cols + c < self.physical.hydrology.runoff.data().len() {
+        let river = if shut_down {
+            0.0
+        } else if r * cols + c < self.physical.hydrology.runoff.data().len() {
             discharge_m3_s(&self.physical.hydrology, &self.domain, r, c)
         } else {
             0.0
@@ -836,7 +858,12 @@ impl IslandLife {
                 .count();
             let tuition = services.tuition_cents(pupils, month_s, taught);
             let earned = self.paid_since(members, at_s.saturating_sub(month_s));
-            let rent = models.rent_cents_per_month(month_s, earned);
+            // Nobody has been round for it.
+            let rent = if self.is_neglected(town::HOMES) {
+                0
+            } else {
+                models.rent_cents_per_month(month_s, earned)
+            };
             bills.push((household.clone(), payers, food, tuition, rent, earned));
         }
         let (Some(housing), Some(money), Some(tariffs)) = (

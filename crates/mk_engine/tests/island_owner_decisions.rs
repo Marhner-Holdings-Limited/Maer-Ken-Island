@@ -12,7 +12,9 @@ use mk_engine::regional::energy::FuelKind;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::materials::{composition, Material};
 use mk_engine::regional::property::estate_block;
-use mk_engine::regional::town::{household_of, is_on_the_estate, ESTATE_FARM, ESTATE_HOUSE};
+use mk_engine::regional::town::{
+    household_of, is_on_the_estate, BANK, ESTATE_FARM, ESTATE_HOUSE, FORESTRY, HOMES, POWER,
+};
 use mk_island::{DomainLevel, IslandProfile, IslandScenario};
 
 fn repo(path: &str) -> PathBuf {
@@ -234,4 +236,33 @@ fn the_farm_has_cattle_pigs_and_sheep_and_sells_their_milk_and_meat() {
     assert!(stall.garden.meat_store.pork_kg > 0.0, "a pig was killed");
     assert!(ate_milk, "somebody bought milk");
     assert!(stall.feed_kg > 0.8 * feed_kg, "the barley keeps up");
+}
+
+/// Somebody runs the power and oil plants, lets the homes, keeps the books
+/// and works the woods, and each does it from the first days.
+#[test]
+fn the_towns_utilities_and_homes_have_people_who_run_them() {
+    let mut life = started();
+    let business = |life: &IslandLife, name: &str| {
+        let money = life.money.as_ref().unwrap();
+        money.enterprise(name).expect("a business").clone()
+    };
+    for name in [POWER, HOMES, BANK, FORESTRY] {
+        assert_eq!(business(&life, name).staff.len(), 1, "{name}");
+    }
+    let accountant = business(&life, BANK).staff[0].person.clone();
+    for name in [HOMES, POWER, ESTATE_FARM] {
+        assert_eq!(life.payroll_processors(name), [accountant.clone()]);
+    }
+    let manager = business(&life, HOMES).staff[0].person.clone();
+    assert_eq!(life.housing_managers(), [manager]);
+    for _ in 0..6 * 24 * 60 {
+        life.advance(60).expect("the island runs");
+    }
+    for name in [POWER, HOMES, BANK, FORESTRY] {
+        let hours = business(&life, name).staff[0].hours_unpaid;
+        println!("{name}: {hours:.1} h in six days");
+        assert!(hours > 0.0, "nobody has worked at {name}");
+        assert!(!life.is_neglected(name));
+    }
 }
