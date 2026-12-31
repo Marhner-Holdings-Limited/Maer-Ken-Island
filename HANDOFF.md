@@ -6,10 +6,12 @@
   as they do for the clinic and the school (owner, 2026-12-31;
   `town::OWNERS_COVER_PAY`, D82). The money goes into the farm's account and the
   farm pays its grower from there.
-- Before it the farm lost its grower about every 28 days. Side by side over ten
-  months, it ended five of them with a grower without the cover and all ten
-  with it; the stall held 199 kg of potatoes against 2,208 kg. It had cost the
-  founders about $10,000 between them.
+- Before it the farm lost its grower about every 28 days. Side by side over one
+  year, it ended with no grower and an empty stall without the cover, and with a
+  grower, 2,828 kg of potatoes and 483 kg of lamb with it. It cost the founders
+  about $12,700 between them.
+- Next, before any seasons: the garden is one hectare, sized for about nine, and
+  the farm is to feed everybody on the island (owner, 2026-12-31).
 - `crates/mk_engine/tests/island_long_run.rs` runs several years and reports
   each month. It is run by hand: about an hour a year.
 
