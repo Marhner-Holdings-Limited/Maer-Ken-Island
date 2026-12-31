@@ -336,6 +336,12 @@ impl IslandLife {
             return;
         };
         infection.seen = true;
+        // Whoever was mending anyway takes the capsules all the same, for
+        // nobody can tell, but they do not make them ill for longer.
+        if treated && infection.ends == Ends::Mended {
+            self.illness.capsules_used += course;
+            return;
+        }
         if let Some(ends) = ends {
             infection.level_then = self.illness_model.level(infection, now_s);
             infection.course_from_s = now_s;
@@ -532,6 +538,22 @@ pub(super) mod tests {
         assert!(!alive(&life, "Gem-D"));
         assert!(life.illness.infections.is_empty());
         assert_eq!(life.state_digest(), again.state_digest());
+    }
+
+    #[test]
+    fn the_doctor_never_makes_an_infection_last_longer() {
+        let mut life = island();
+        infect(&mut life, "Gem-D", Ends::Mended);
+        life.sim_time_s += 3 * 86_400;
+        let before = life.illness.infections["Gem-D"].clone();
+        life.doctor_sees("Gem-D");
+        let after = &life.illness.infections["Gem-D"];
+        assert!(after.seen);
+        assert_eq!(life.clinic_capsules(), 20, "they take the capsules");
+        assert_eq!(
+            (after.ends, after.course_from_s),
+            (before.ends, before.course_from_s)
+        );
     }
 
     #[test]
