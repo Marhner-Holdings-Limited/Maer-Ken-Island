@@ -192,11 +192,11 @@ fn townspeople_at_home_have_curtains_and_a_lamp() {
     let here = b.placed.location;
     let at = GridPosition::new(here.0 as i32, here.1 as i32);
     let topology = GridTopology::regional(&b.domain, mk_island::DomainLevel::Medium);
-    let town = std::collections::BTreeSet::from(["town-0-0".to_string()]);
+    let town = std::collections::BTreeMap::from([("town-0-0".to_string(), here)]);
     let see = |settled: &std::collections::BTreeSet<String>,
                powered: &std::collections::BTreeSet<String>| {
         let ctx = RegionalHumanContext {
-            town_homes: Some((here, &town)),
+            town_homes: Some(&town),
             settled,
             heating: mk_engine::regional::humans::Heating {
                 town: Some((18.0, powered)),

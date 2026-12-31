@@ -351,13 +351,17 @@ fn slice_10_hydro_states_staff_cottages_and_soil_nutrient_npp_preserve_disabled_
 
     life.enable_soil_nutrients(0.1).unwrap();
     life.enable_hydro_plant_states(10_000.0, 50.0, 0.25);
-    life.place_staff_cottages(&[StaffCottageSpec {
-        label: "Cottage 1".into(),
-        bedrooms: 2,
-        occupant_ids: vec!["worker-1".into()],
-    }])
+    let cottages = life.staff_cottages.len();
+    life.place_staff_cottages(
+        &[StaffCottageSpec {
+            label: "Cottage 1".into(),
+            bedrooms: 2,
+            occupant_ids: vec!["worker-1".into()],
+        }],
+        None,
+    )
     .unwrap();
-    assert_eq!(life.staff_cottages.len(), 1);
+    assert_eq!(life.staff_cottages.len(), cottages + 1);
     assert_eq!(life.hydro_plant_states.len(), life.energy.hydro.len());
     assert_ne!(life.state_digest(), baseline_digest);
 

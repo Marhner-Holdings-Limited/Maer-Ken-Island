@@ -106,8 +106,9 @@ pub struct RegionalHumanContext<'a> {
     pub computer_bridge: Option<&'a dyn crate::humans::computer_bridge::ComputerBridge>,
     /// Those with a job they could go and work at now, by agent id.
     pub jobs: &'a BTreeMap<String, OpenJob>,
-    /// The town's cell, and those with a home there.
-    pub town_homes: Option<((usize, usize), &'a std::collections::BTreeSet<String>)>,
+    /// The cell each of those with a home in the town, or a cottage on the
+    /// estate, lives on.
+    pub town_homes: Option<&'a BTreeMap<String, (usize, usize)>>,
     /// Those at rest, asleep or at the table, who are indoors if they have a
     /// home where they are.
     pub settled: &'a std::collections::BTreeSet<String>,
@@ -147,10 +148,9 @@ pub struct CountedFood<'a> {
     pub pantry: Option<(usize, usize)>,
     /// Those whose pantry it is not.
     pub townsfolk: &'a std::collections::BTreeSet<String>,
-    /// The town's cell, and those with food in their household's larder
-    /// there or the money for what its stall has.
-    pub town: Option<(usize, usize)>,
-    pub provided: &'a std::collections::BTreeSet<String>,
+    /// Those with food in their household's larder or the money for what the
+    /// farm's stall has, and the cell each lives on.
+    pub provided: &'a BTreeMap<String, (usize, usize)>,
     /// Those in the middle of a meal.
     pub at_a_meal: &'a std::collections::BTreeSet<String>,
     /// How hungry the friend is whom each of these could feed.
@@ -173,8 +173,7 @@ impl CountedFood<'_> {
             (row..=row + 1).contains(&cell.0) && (col..=col + 1).contains(&cell.1)
         });
         let townsperson = self.townsfolk.contains(agent_id);
-        if (in_house && !townsperson)
-            || (townsperson && self.town == Some(cell) && self.provided.contains(agent_id))
+        if (in_house && !townsperson) || (townsperson && self.provided.get(agent_id) == Some(&cell))
         {
             1.0
         } else if ecology.edible_kgc_m2(cell) > 0.0 {
@@ -504,10 +503,10 @@ fn observe_under(
     let coarse_c =
         ((domain.cell_center_m(medium, r, c).0) / domain.cell_size_m(DomainLevel::Coarse)) as usize;
     let job = ctx.jobs.get(agent_id);
-    // A townsperson on the town's cell can go indoors at home.
+    // A townsperson on their home's cell can go indoors.
     let town_shelter = if ctx
         .town_homes
-        .is_some_and(|(cell, housed)| cell == (r, c) && housed.contains(agent_id))
+        .is_some_and(|homes| homes.get(agent_id) == Some(&(r, c)))
     {
         PropertyBuildingKind::House.shelter_quality()
     } else {
@@ -585,7 +584,9 @@ fn observe_under(
         // Any tree will do, or the side of a building.
         shade_near: canopy > 0.0
             || here.is_some()
-            || ctx.town_homes.is_some_and(|(cell, _)| cell == (r, c)),
+            || ctx
+                .town_homes
+                .is_some_and(|homes| homes.values().any(|cell| *cell == (r, c))),
     };
     let mut observation = build_observation(&ObservationFacts {
         tick,
@@ -758,8 +759,10 @@ pub fn step_regional_humans_with_decisions(
         let to_bed = bedtime || human.economy_action.kind == crate::humans::ActionKind::SeekShelter;
         let bedroom = to_bed
             .then(|| {
-                // The cold go to the fire, not to bed.
-                let label = if human.needs.cold > 0.0 && !bedtime {
+                // The cold go to the fire, not to bed; but only the household
+                // whose fire it is.
+                let theirs = human.house_ground.is_some();
+                let label = if theirs && human.needs.cold > 0.0 && !bedtime {
                     FIRE_ROOM.to_string()
                 } else {
                     format!("{id}'s Bedroom")

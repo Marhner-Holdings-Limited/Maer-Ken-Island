@@ -280,6 +280,21 @@ pub fn household_of(id: &str) -> Option<&str> {
         .flatten()
 }
 
+/// The job of whoever runs the estate's farm and its staff. He comes with
+/// his wife (owner, 2026-10-13).
+pub const SUPERVISOR: &str = "supervisor";
+
+/// Bedrooms in the estate cottage of a household of `members`: two or three
+/// (owner, 2026-10-13).
+pub fn cottage_bedrooms_for(members: usize) -> u8 {
+    bedrooms_for(members).clamp(2, 3)
+}
+
+/// What the cottage of household `n` is called.
+pub fn cottage_label(n: u32) -> String {
+    format!("Estate Cottage {n}")
+}
+
 /// Bedrooms in the home of a household of `members`.
 pub fn bedrooms_for(members: usize) -> u8 {
     match members {
@@ -441,8 +456,10 @@ impl Town {
         };
 
         // The worker: a working-age band by sex, then an age within it.
+        let with_wife = role == SUPERVISOR;
         let working: Vec<(bool, Band)> = [true, false]
             .into_iter()
+            .filter(|male| *male || !with_wife)
             .flat_map(|male| {
                 demography.population[usize::from(!male)]
                     .iter()
@@ -463,7 +480,7 @@ impl Town {
         let sizes: Vec<f64> = demography.household_sizes.iter().map(|s| s.1).collect();
         let size =
             demography.household_sizes[d.pick(&sizes).expect("household sizes are tabled")].0;
-        if size >= 2 {
+        if size >= 2 || with_wife {
             let partner_age = b.from + d.uniform() * (b.to - b.from);
             people.push(person(1, !male, partner_age, None));
             // Children are drawn over the exact intervals where both the

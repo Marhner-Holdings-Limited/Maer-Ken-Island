@@ -1,0 +1,145 @@
+//! What the owner decided, looked for on a freshly started island. A part
+//! that is written and tested but never put on the island fails here.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+
+use mk_core::canon::CanonLocked;
+use mk_core::human::BiologicalSex;
+use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
+use mk_engine::regional::materials::{composition, Material};
+use mk_engine::regional::property::estate_block;
+use mk_engine::regional::town::{household_of, ESTATE_FARM};
+use mk_island::{DomainLevel, IslandProfile, IslandScenario};
+
+fn repo(path: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(path)
+}
+
+fn canon() -> Arc<CanonLocked> {
+    Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).expect("canon"))
+}
+
+/// The island everybody is given, but for the years its weather is spun up.
+fn started() -> IslandLife {
+    static STARTED: OnceLock<IslandLifeSnapshot> = OnceLock::new();
+    let snapshot = STARTED.get_or_init(|| {
+        let mut scenario =
+            IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
+        scenario.profile = IslandProfile::test_small();
+        scenario.seed = [0; 32];
+        scenario.seed[0] = 16;
+        scenario.canon_path = repo("fixtures/island/canon.json");
+        scenario.spin_up_years = 0;
+        scenario.estate_patch.tree_cap = 50;
+        IslandLife::bootstrap(scenario, canon())
+            .expect("the island starts")
+            .snapshot()
+    });
+    IslandLife::restore(canon(), snapshot.clone()).expect("the island restores")
+}
+
+fn stands(life: &IslandLife, id: &str) -> (usize, usize) {
+    let at = life.humans.registry.get_human(id).expect("alive").position;
+    (at.row as usize, at.col as usize)
+}
+
+/// The households of the farm's staff.
+fn staff_households(life: &IslandLife) -> BTreeSet<String> {
+    let farm = life.money.as_ref().unwrap().enterprise(ESTATE_FARM);
+    farm.expect("the farm")
+        .staff
+        .iter()
+        .map(|s| household_of(&s.person).expect("a household").to_string())
+        .collect()
+}
+
+#[test]
+fn the_estate_is_as_big_as_pukekohe_and_the_town_starts_at_its_edge() {
+    let life = started();
+    let land: BTreeSet<_> = life.placed.land.iter().copied().collect();
+    assert_eq!(land.len(), life.placed.land.len(), "no cell twice");
+    for cell in estate_block(life.placed.location) {
+        assert!(land.contains(&cell), "the house stands on it");
+    }
+    let km2 = land.len() as f64 * life.domain.cell_area_m2(DomainLevel::Medium) / 1.0e6;
+    let cell_km2 = life.domain.cell_area_m2(DomainLevel::Medium) / 1.0e6;
+    assert!((km2 - 31.028).abs() <= 0.5 * cell_km2, "{km2} km2");
+    let town = life.town_cell.expect("a town");
+    assert!(!land.contains(&town));
+    assert!(
+        land.iter()
+            .any(|c| c.0.abs_diff(town.0) + c.1.abs_diff(town.1) == 1),
+        "the town borders the estate"
+    );
+}
+
+#[test]
+fn the_farms_staff_live_in_their_own_cottages_on_the_estate_rent_free() {
+    let life = started();
+    let farm = life.farm_cell().expect("a farm");
+    assert!(estate_block(life.placed.location).contains(&farm));
+    let staff = staff_households(&life);
+    assert_eq!(life.staff_cottages.len(), staff.len(), "one each");
+    let house = life.placed.layout.buildings.iter().map(|b| b.rect_m);
+    let house: Vec<_> = house.collect();
+    for (i, cottage) in life.staff_cottages.iter().enumerate() {
+        assert!((2..=3).contains(&cottage.bedrooms));
+        let apart = |r: &mk_engine::regional::estate_layout::Rect| !r.intersects(&cottage.rect_m);
+        assert!(house.iter().all(apart), "clear of the founders' buildings");
+        assert!(life.staff_cottages[i + 1..]
+            .iter()
+            .all(|c| apart(&c.rect_m)));
+    }
+    let housing = life.housing.as_ref().expect("homes");
+    for (household, members) in life.town_households() {
+        let home = housing.homes.iter().find(|h| h.household == household);
+        let home = home.expect("a home");
+        assert_eq!(home.on_estate, staff.contains(&household), "{household}");
+        assert_eq!(home.tenancy.rent_cents_per_month, 0);
+        let lives = if home.on_estate {
+            farm
+        } else {
+            life.town_cell.unwrap()
+        };
+        for id in members {
+            assert_eq!(stands(&life, &id), lives, "{id}");
+        }
+    }
+}
+
+#[test]
+fn a_supervisor_and_his_wife_run_the_farm() {
+    let life = started();
+    let farm = life.money.as_ref().unwrap().enterprise(ESTATE_FARM);
+    let best_paid = farm.unwrap().staff.iter().max_by_key(|s| s.hourly_cents);
+    let supervisor = &best_paid.expect("staff").person;
+    let person = |id: &str| life.humans.registry.get_human(id).expect("alive");
+    assert_eq!(*person(supervisor).biological_sex(), BiologicalSex::Male);
+    let wife = format!("{}-1", household_of(supervisor).unwrap());
+    assert_eq!(*person(&wife).biological_sex(), BiologicalSex::Female);
+}
+
+/// The farm's yield, if its staff do the work, against what everybody burns.
+#[test]
+fn the_farm_is_laid_out_to_feed_everybody_on_the_island() {
+    let life = started();
+    let farm = life.stall.as_ref().expect("a farm");
+    let hectares: f64 = farm.garden.farm.crops_ha.iter().map(|(_, ha)| ha).sum();
+    let growers = life.money.as_ref().unwrap().enterprise(ESTATE_FARM);
+    let growers = growers.unwrap().staff.len() - 1;
+    assert_eq!(hectares, growers as f64, "one each, by hand");
+    let grown_kgc =
+        hectares * (10_730.0 - 1_592.1) * composition(Material::PlantFood).carbon_per_kg;
+    // 2,000 kcal a day each, children included, at the ledger's 0.0957 kg C
+    // for 1,000 kcal of what a body burns.
+    let people = life.humans.registry.iter().count() as f64;
+    let eaten_kgc = people * 365.25 * 2.0 * 0.0957;
+    eprintln!(
+        "{people} people, {growers} growers: {grown_kgc:.0} kg C grown, {eaten_kgc:.0} eaten"
+    );
+    assert!(grown_kgc > eaten_kgc, "{grown_kgc} against {eaten_kgc}");
+}

@@ -166,6 +166,10 @@ pub struct TownHome {
     /// Who bought it from the founders, if anybody has: it pays no rent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// A cottage on the founders' estate, which goes with the job: no rent,
+    /// and not for sale (owner, 2026-10-13 and 2026-12-31).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_estate: bool,
 }
 
 impl TownHome {
@@ -329,6 +333,7 @@ impl IslandLife {
         let Some(cell) = self.town_cell.filter(|_| self.housing.is_none()) else {
             return Ok(());
         };
+        let staff = self.estate_households();
         let Some(money) = self.money.as_mut() else {
             return Ok(());
         };
@@ -346,10 +351,23 @@ impl IslandLife {
             .into_iter()
             .map(|(n, members)| TownHome {
                 household: format!("town-{n}"),
-                bedrooms: town::bedrooms_for(members.len()),
+                on_estate: staff.contains(&n),
+                bedrooms: if staff.contains(&n) {
+                    town::cottage_bedrooms_for(members.len())
+                } else {
+                    town::bedrooms_for(members.len())
+                },
                 // The household's worker was settled first.
                 // Nobody has been paid yet; the first month's end sets the rent.
-                tenancy: Tenancy::new(format!("Town House {n}"), format!("town-{n}-0"), 0),
+                tenancy: Tenancy::new(
+                    if staff.contains(&n) {
+                        town::cottage_label(n)
+                    } else {
+                        format!("Town House {n}")
+                    },
+                    format!("town-{n}-0"),
+                    0,
+                ),
                 meters: Meters::default(),
                 power_bill: BillingAccount::new(),
                 school_bill: BillingAccount::new(),
@@ -488,10 +506,11 @@ impl IslandLife {
         households
     }
 
-    /// Everyone living who has a home in the town.
-    pub(super) fn housed_in_town(&self) -> BTreeSet<String> {
+    /// Everyone living who has a home in the town or a cottage on the estate,
+    /// and the cell it stands on.
+    pub(super) fn housed_in_town(&self) -> BTreeMap<String, (usize, usize)> {
         let Some(housing) = self.housing.as_ref() else {
-            return BTreeSet::new();
+            return BTreeMap::new();
         };
         let let_to: BTreeSet<&str> = housing
             .homes
@@ -502,8 +521,70 @@ impl IslandLife {
         self.town_households()
             .into_iter()
             .filter(|(household, _)| let_to.contains(housing.under_whose_roof(household)))
-            .flat_map(|(_, members)| members)
+            .filter_map(|(household, members)| Some((self.household_cell(&household)?, members)))
+            .flat_map(|(cell, members)| members.into_iter().map(move |id| (id, cell)))
             .collect()
+    }
+
+    /// The cell `household` lives on: the farm's for those in the estate's
+    /// cottages, the town's for everybody else.
+    pub(super) fn household_cell(&self, household: &str) -> Option<(usize, usize)> {
+        let in_a_cottage = self.housing.as_ref().is_some_and(|housing| {
+            let roof = housing.under_whose_roof(household);
+            housing
+                .homes
+                .iter()
+                .any(|h| h.household == roof && h.on_estate)
+        });
+        if in_a_cottage {
+            self.farm_cell()
+        } else {
+            self.town_cell
+        }
+    }
+
+    /// The cell `id` lives on; none for the founders' household, whose house
+    /// stands on four ([`IslandLife::at_home`]).
+    pub(super) fn home_cell(&self, id: &str) -> Option<(usize, usize)> {
+        if !self.townsfolk.contains(id) {
+            return None;
+        }
+        match self.town_household(id) {
+            Some(household) => self.household_cell(&household),
+            None => self.town_cell,
+        }
+    }
+
+    /// Where the estate's farm is: the cell its staff's cottages stand on.
+    pub fn farm_cell(&self) -> Option<(usize, usize)> {
+        let at = self.staff_cottages.first()?.rect_m;
+        let size = self.domain.cell_size_m(DomainLevel::Medium);
+        let index = |low: f64, high: f64| (0.5 * (low + high) / size) as usize;
+        Some((index(at.y0, at.y1), index(at.x0, at.x1)))
+    }
+
+    /// The founding households whose worker has a job on the estate's farm.
+    fn estate_households(&self) -> BTreeSet<u32> {
+        self.money
+            .iter()
+            .filter_map(|m| m.enterprise(town::ESTATE_FARM))
+            .flat_map(|farm| &farm.staff)
+            .filter_map(|s| {
+                town::household_of(&s.person)?
+                    .strip_prefix("town-")?
+                    .parse()
+                    .ok()
+            })
+            .collect()
+    }
+
+    /// Where `enterprise`'s staff do their work.
+    pub(super) fn workplace_of(&self, enterprise: &str) -> Option<(usize, usize)> {
+        if enterprise == town::ESTATE_FARM {
+            self.farm_cell()
+        } else {
+            self.town_cell
+        }
     }
 
     /// How warm electric heating keeps a home (°C). Its power is in the
@@ -622,7 +703,7 @@ impl IslandLife {
         let mut members = household
             .and_then(|h| self.town_households().remove(&h))
             .unwrap_or_default();
-        members.retain(|m| Some(self.standing_cell(m, rows, cols)) == self.town_cell);
+        members.retain(|m| Some(self.standing_cell(m, rows, cols)) == self.home_cell(m));
         let (mut owed_kgc, mut days, mut day_kgc) = (0.0, 0.0, 0.0);
         for member in &members {
             let owed = self.respired_since_meal.get(member).copied().unwrap_or(0.0);
@@ -791,7 +872,7 @@ impl IslandLife {
             if !payers.contains(&home.tenancy.tenant) {
                 home.tenancy.tenant = first.clone();
             }
-            if home.owner.is_none() {
+            if home.owner.is_none() && !home.on_estate {
                 home.tenancy.rent_cents_per_month = rent;
                 home.tenancy
                     .rent_billing
@@ -893,6 +974,7 @@ impl IslandLife {
         let for_sale = housing.homes.iter().any(|h| {
             h.household == household
                 && h.owner.is_none()
+                && !h.on_estate
                 && !h.tenancy.evicted
                 && h.tenancy.rent_billing.owed == 0
         });

@@ -437,10 +437,12 @@ fn staff_cottages_are_buildable_clear_of_house_and_buildings_routable_and_determ
     ];
 
     let mut layout_a = b.layout.clone();
-    let cottages_a = place_staff_cottages(&mut layout_a, &b.physical, &b.domain, &specs).unwrap();
+    let cottages_a =
+        place_staff_cottages(&mut layout_a, &b.physical, &b.domain, &specs, None).unwrap();
 
     let mut layout_b = b.layout.clone();
-    let cottages_b = place_staff_cottages(&mut layout_b, &b.physical, &b.domain, &specs).unwrap();
+    let cottages_b =
+        place_staff_cottages(&mut layout_b, &b.physical, &b.domain, &specs, None).unwrap();
 
     // Deterministic placement and layout mutation.
     assert_eq!(cottages_a, cottages_b);
@@ -551,6 +553,7 @@ fn staff_cottages_avoid_rivers_and_reject_invalid_bedroom_counts() {
                 occupant_ids: vec!["a".into()],
                 bedrooms: 1,
             }],
+            None,
         ),
         Err(EstateLayoutError::InvalidProperty(_))
     ));
@@ -564,6 +567,7 @@ fn staff_cottages_avoid_rivers_and_reject_invalid_bedroom_counts() {
                 occupant_ids: vec!["a".into()],
                 bedrooms: 4,
             }],
+            None,
         ),
         Err(EstateLayoutError::InvalidProperty(_))
     ));
@@ -601,6 +605,7 @@ fn staff_cottages_avoid_rivers_and_reject_invalid_bedroom_counts() {
                 occupant_ids: vec!["kitchen_1".into()],
                 bedrooms: 2,
             }],
+            None,
         ) else {
             continue;
         };

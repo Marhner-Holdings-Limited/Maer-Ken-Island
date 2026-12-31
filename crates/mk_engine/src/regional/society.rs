@@ -982,7 +982,7 @@ impl IslandLife {
                 if !*self.physical.geophysics.land_mask.get(row, col) {
                     return Err(SocietyError::SeaNotClaimable { row, col });
                 }
-                if self.at_home((row, col)) || self.town_cell == Some((row, col)) {
+                if self.on_estate_land((row, col)) || self.town_cell == Some((row, col)) {
                     return Err(SocietyError::ProtectedEstateOrTown { row, col });
                 }
                 let stands = self.standing_cell(actor_id, rows, cols);
@@ -1975,7 +1975,7 @@ impl IslandLife {
                     col: p.col,
                 });
             }
-            if self.at_home((p.row, p.col)) || self.town_cell == Some((p.row, p.col)) {
+            if self.on_estate_land((p.row, p.col)) || self.town_cell == Some((p.row, p.col)) {
                 return Err(SocietyError::ProtectedEstateOrTown {
                     row: p.row,
                     col: p.col,

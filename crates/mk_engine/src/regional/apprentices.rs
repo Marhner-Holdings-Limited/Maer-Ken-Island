@@ -172,7 +172,8 @@ impl IslandLife {
             let Some(business) = money.enterprise(profession.business()) else {
                 continue;
             };
-            let teaching = practising(business, *profession).find(|id| self.is_at_work_now(id));
+            let teaching = practising(business, *profession)
+                .find(|id| self.is_at_work_now(id, &business.name));
             let wage = business
                 .staff
                 .iter()
@@ -184,17 +185,18 @@ impl IslandLife {
         lessons
     }
 
-    /// Whether `id` is up, in the town and has chosen to work.
-    fn is_at_work_now(&self, id: &str) -> bool {
-        let in_town = |h: &HumanBeing| {
-            self.town_cell
+    /// Whether `id` is up, where `business` has its staff work and has chosen
+    /// to work.
+    fn is_at_work_now(&self, id: &str, business: &str) -> bool {
+        let there = |h: &HumanBeing| {
+            self.workplace_of(business)
                 .is_some_and(|(r, c)| (h.position.row, h.position.col) == (r as i32, c as i32))
         };
         !self.is_on_an_errand(id)
             && self.humans.registry.get_human(id).is_some_and(|h| {
                 matches!(h.profile.status, HumanStatus::Alive)
                     && !h.circadian.asleep
-                    && in_town(h)
+                    && there(h)
                     && is_working(h.economy_action.kind)
             })
     }

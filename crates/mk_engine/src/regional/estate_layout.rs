@@ -959,11 +959,14 @@ fn cottage_plan(spec: &StaffCottageSpec, building_id: u64) -> Result<Plan, Estat
 /// Cottage spaces and doors are appended to `layout` so `is_house_space`,
 /// `spaces_outside_house`, `space_at`, and `route` work uniformly, while
 /// `layout_estate` itself remains unchanged.
+///
+/// With `within`, they stand wholly on that ground.
 pub fn place_staff_cottages(
     layout: &mut EstateLayout,
     physical: &RegionalPhysicalState,
     domain: &IslandDomain,
     specs: &[StaffCottageSpec],
+    within: Option<Rect>,
 ) -> Result<Vec<StaffCottage>, EstateLayoutError> {
     if specs.is_empty() {
         return Ok(Vec::new());
@@ -1016,6 +1019,9 @@ pub fn place_staff_cottages(
                     continue;
                 }
                 let candidate = Rect::new(ox, oy, plan.width, plan.depth);
+                if within.is_some_and(|ground| !ground.contains_rect(&candidate)) {
+                    continue;
+                }
                 if !unbuildable.rect_is_clear(&layout.patch, &candidate.expanded(SITE_MARGIN_M)) {
                     continue;
                 }

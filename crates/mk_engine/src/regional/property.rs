@@ -217,13 +217,64 @@ pub fn estate_hydro_site(
     Some(EstateHydro { estate, town })
 }
 
-/// Every qualifying block, best first: `(score, row, col)` of the block's
-/// south-west cell. Ties break on the lowest `(row, col)`.
-/// Where the town stands (Task 8): the medium cell nearest the town
-/// hydro plant's powerhouse that the estate could stand on too, outside
-/// the founders' 2 x 2 block at `estate`; ties go to the lower row, then
-/// column. `None` when the river has no town-sized plant or no such cell.
-/// The town is put by its power, not chosen by anyone (D67).
+/// The four medium cells of the founders' 2 x 2 block at `estate`.
+pub fn estate_block((row, col): (usize, usize)) -> [(usize, usize); 4] {
+    [
+        (row, col),
+        (row, col + 1),
+        (row + 1, col),
+        (row + 1, col + 1),
+    ]
+}
+
+/// The founders' land: their block and the nearest dry ground joined to it,
+/// until it covers `area_m2` to the nearest cell. The town's cell is not
+/// theirs to farm. Nearest is to the block's centre; ties go to the lower
+/// row, then column.
+pub fn estate_land(
+    physical: &RegionalPhysicalState,
+    ecology: &RegionalEcologyState,
+    domain: &IslandDomain,
+    estate: (usize, usize),
+    town: Option<(usize, usize)>,
+    area_m2: f64,
+) -> Vec<(usize, usize)> {
+    let medium = DomainLevel::Medium;
+    let (rows, cols) = (domain.rows(medium), domain.cols(medium));
+    let cells = (area_m2 / domain.cell_area_m2(medium)).round() as usize;
+    let mut land = estate_block(estate).to_vec();
+    // Twice the distance from the block's centre, so that it stays whole.
+    let away = |(r, c): (usize, usize)| {
+        (2 * r).abs_diff(2 * estate.0 + 1).pow(2) + (2 * c).abs_diff(2 * estate.1 + 1).pow(2)
+    };
+    while land.len() < cells {
+        let next = land
+            .iter()
+            .flat_map(|&(r, c)| {
+                [
+                    (r.wrapping_sub(1), c),
+                    (r + 1, c),
+                    (r, c.wrapping_sub(1)),
+                    (r, c + 1),
+                ]
+            })
+            .filter(|&(r, c)| r < rows && c < cols)
+            .filter(|cell| Some(*cell) != town && !land.contains(cell))
+            .filter(|&(r, c)| standable(physical, ecology, r, c))
+            .min_by_key(|cell| (away(*cell), *cell));
+        let Some(next) = next else {
+            break;
+        };
+        land.push(next);
+    }
+    land
+}
+
+/// Where the town stands (Task 8; owner, 2026-12-31): at the edge of the
+/// founders' land, on the dry medium cell nearest the 2 x 2 block at
+/// `estate`. Where several border it, the one nearest the town hydro
+/// plant's powerhouse, then the lower row and column. `None` when the river
+/// has no town-sized plant or the island no such cell.
 pub fn town_site(
     physical: &RegionalPhysicalState,
     ecology: &RegionalEcologyState,
@@ -233,15 +284,30 @@ pub fn town_site(
 ) -> Option<(usize, usize)> {
     let medium = DomainLevel::Medium;
     let (pr, pc) = hydro.town.as_ref()?.powerhouse_cell;
-    let in_estate = |r: usize, c: usize| {
-        (estate.0..=estate.0 + 1).contains(&r) && (estate.1..=estate.1 + 1).contains(&c)
+    let block = estate_block(estate);
+    // Cells between it and the block, by the ground walked.
+    let from_estate = |r: usize, c: usize| {
+        block
+            .iter()
+            .map(|&(er, ec)| r.abs_diff(er) + c.abs_diff(ec))
+            .min()
+            .unwrap_or(usize::MAX)
     };
     (0..domain.rows(medium))
         .flat_map(|r| (0..domain.cols(medium)).map(move |c| (r, c)))
-        .filter(|&(r, c)| !in_estate(r, c) && standable(physical, ecology, r, c))
-        .min_by_key(|&(r, c)| (r.abs_diff(pr).pow(2) + c.abs_diff(pc).pow(2), r, c))
+        .filter(|cell| !block.contains(cell) && standable(physical, ecology, cell.0, cell.1))
+        .min_by_key(|&(r, c)| {
+            (
+                from_estate(r, c),
+                r.abs_diff(pr).pow(2) + c.abs_diff(pc).pow(2),
+                r,
+                c,
+            )
+        })
 }
 
+/// Every qualifying block, best first: `(score, row, col)` of the block's
+/// south-west cell. Ties break on the lowest `(row, col)`.
 pub fn ranked_estate_sites(
     canon: &CanonLocked,
     physical: &RegionalPhysicalState,
@@ -331,6 +397,9 @@ pub struct PlacedEstate {
     /// before Phase 4b chose one.
     #[serde(default)]
     pub hydro: Option<EstateHydro>,
+    /// All the founders' land, the block first ([`estate_land`]).
+    #[serde(default)]
+    pub land: Vec<(usize, usize)>,
 }
 
 /// Choose the best site where the buildings also fit on the patch's
@@ -373,6 +442,7 @@ pub fn place_regional_estate(
                     property,
                     layout,
                     hydro: Some(hydro),
+                    land: Vec::new(),
                 })
             }
             Err(e) => last = PlaceEstateError::Layout(e),

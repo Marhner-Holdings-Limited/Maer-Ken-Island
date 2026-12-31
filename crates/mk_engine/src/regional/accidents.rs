@@ -328,7 +328,7 @@ impl IslandLife {
                     return None;
                 }
                 let home = if self.townsfolk.contains(id) {
-                    self.town_cell == Some((row, col))
+                    self.home_cell(id) == Some((row, col))
                 } else {
                     self.is_at_home(id, (row, col))
                 };

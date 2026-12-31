@@ -318,7 +318,7 @@ impl IslandLife {
         let cell = self.stands_at(child);
         let home = self.town_household(child);
         let at_home = if home.is_some() {
-            self.town_cell == Some(cell)
+            self.home_cell(child) == Some(cell)
         } else {
             self.is_at_home(child, cell)
         };
@@ -444,7 +444,7 @@ impl IslandLife {
                 return Ok(Some(giver));
             }
             self.eat_from_store(child, None, Material::PlantFood, ready_kg, dt_s)?;
-        } else if self.town_cell == Some(stands) {
+        } else if self.home_cell(child) == Some(stands) {
             let larder = std::iter::once(child)
                 .chain(carers.iter().map(String::as_str))
                 .find_map(|id| self.larder_for(id));

@@ -28,7 +28,7 @@
 //! stall, in larders and in the pantry (`potatoes_lost_in_store`); lamb does
 //! not.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mk_core::flux::{FluxEntry, FluxKind, Ledger, Reservoir};
 use mk_core::human::HumanStatus;
@@ -51,9 +51,13 @@ use super::town::{self, Opening};
 use crate::conservation::O2_PER_CARBON;
 use crate::validation::{ReferenceDomain, ReferenceLibrary};
 
-/// The garden's size: about what one person can work by hand and nine can
-/// live on. A choice; the owner starts small and expands later.
-const GARDEN_HA: f64 = 1.0;
+/// What one grower digs, plants and lifts by hand (ha). A choice: the hours
+/// it takes fill most of a working year.
+const HA_PER_GROWER: f64 = 1.0;
+
+/// How much more the farm is laid out to grow than everybody would eat on
+/// quiet days, for hard work, what goes bad and a poor spell. A choice.
+const TO_SPARE: f64 = 1.25;
 
 /// Hours of garden work that must be waiting before the grower goes in for
 /// it. Once at it they finish what there is. A choice.
@@ -159,13 +163,30 @@ impl StallModels {
     }
 }
 
-/// The farm's one job.
-pub fn openings() -> Vec<Opening> {
-    vec![Opening {
+impl StallModels {
+    /// How many growers it takes to feed `mouths`, each needing `day_kgc` of
+    /// food a day (kg C; owner, 2026-12-31: the farm feeds the island).
+    pub fn growers_for(&self, mouths: usize, day_kgc: f64) -> u32 {
+        let potatoes = CROPS
+            .iter()
+            .position(|c| *c == Crop::Potatoes)
+            .expect("potatoes are a crop");
+        let grown_kgc = HA_PER_GROWER
+            * self.garden.farm.crop_kg_per_ha[potatoes]
+            * composition(Material::PlantFood).carbon_per_kg;
+        let eaten_kgc = mouths as f64 * day_kgc * 365.25;
+        (TO_SPARE * eaten_kgc / grown_kgc).ceil().max(1.0) as u32
+    }
+}
+
+/// The farm's jobs: a supervisor, and its growers.
+pub fn openings(growers: u32) -> Vec<Opening> {
+    let farm = |role: &str, staff| Opening {
         enterprise: town::ESTATE_FARM.to_string(),
-        role: "grower".to_string(),
-        staff: 1,
-    }]
+        role: role.to_string(),
+        staff,
+    };
+    vec![farm(town::SUPERVISOR, 1), farm("grower", growers)]
 }
 
 /// `eaten_kgc` of a cell's plants go through a flock: out as dung, and into
@@ -214,14 +235,17 @@ fn missing(what: String) -> IslandLifeError {
 }
 
 impl IslandLife {
-    /// Break in the garden of a newly founded town.
-    pub(super) fn open_stall(&mut self) -> Result<(), IslandLifeError> {
-        let models = StallModels::from_reference(self.labour.library()).map_err(missing)?;
+    /// Break in the estate's garden, as much as `growers` can work.
+    pub(super) fn open_stall(
+        &mut self,
+        models: StallModels,
+        growers: u32,
+    ) -> Result<(), IslandLifeError> {
         let mut garden = FoodTimberEstate::minimal_start(
             &models.garden,
             MinimalStartConfig {
                 dairy_ha: 0.0,
-                crops_ha: vec![(Crop::Potatoes, GARDEN_HA)],
+                crops_ha: vec![(Crop::Potatoes, f64::from(growers) * HA_PER_GROWER)],
                 ewes: models.ewes,
                 cows: 0.0,
                 sows: 0.0,
@@ -247,7 +271,7 @@ impl IslandLife {
         Ok(())
     }
 
-    /// Whether `id` is the garden's grower and there is nothing in it worth
+    /// Whether `id` works in the garden and there is nothing in it worth
     /// their while now.
     pub(super) fn garden_is_tended(&self, id: &str) -> bool {
         let (Some(stall), Some(models), Some(farm)) = (
@@ -295,7 +319,7 @@ impl IslandLife {
         let hours =
             self.sim_time_s / GARDEN_STEP_S - self.sim_time_s.saturating_sub(dt_s) / GARDEN_STEP_S;
         let Some(cell) = self
-            .town_cell
+            .farm_cell()
             .filter(|_| hours > 0 && self.stall.is_some() && self.stall_models.is_some())
         else {
             return Ok(());
@@ -500,7 +524,7 @@ impl IslandLife {
     }
 
     /// The townspeople who can count on a meal in the town.
-    pub(super) fn provided_for(&self) -> BTreeSet<String> {
+    pub(super) fn provided_for(&self) -> BTreeMap<String, (usize, usize)> {
         let stocked: BTreeSet<String> = self
             .living()
             .filter(|id| self.has_food_at_home(id))
@@ -516,7 +540,7 @@ impl IslandLife {
                             .town_household(id)
                             .is_some_and(|household| stocked.contains(&household)))
             })
-            .cloned()
+            .filter_map(|id| Some((id.clone(), self.home_cell(id)?)))
             .collect()
     }
 
@@ -528,14 +552,14 @@ impl IslandLife {
         id: &str,
         stands: (usize, usize),
     ) -> Result<Option<ForageTrip>, IslandLifeError> {
-        let (Some(town), Some(models), Some(human)) = (
-            self.town_cell,
+        let (Some(stall), Some(models), Some(human)) = (
+            self.farm_cell(),
             self.stall_models.as_ref(),
             self.humans.registry.get_human(id),
         ) else {
             return Ok(None);
         };
-        if !self.can_buy_food(id) || !self.within_a_days_walk(stands, town) {
+        if !self.can_buy_food(id) || !self.within_a_days_walk(stands, stall) {
             return Ok(None);
         }
         let household = self.town_household(id);
@@ -556,13 +580,13 @@ impl IslandLife {
             .clamp(SMALLEST_SALE_KG * carbon_per_kg, most_kg * carbon_per_kg);
         let (potatoes, lamb) = self.basket_kg(id, wanted_kgc)?;
         let load_kg = potatoes + lamb;
-        // Within the town the walk is part of the shopping.
+        // For those who live beside it the walk is part of the shopping.
         let (mut out_s, mut back_s) = (0.0, 0.0);
-        if stands != town {
+        if stands != stall {
             let here = self.place_m(stands);
             let there = self
                 .domain
-                .cell_center_m(DomainLevel::Medium, town.0, town.1);
+                .cell_center_m(DomainLevel::Medium, stall.0, stall.1);
             let distance_m = (there.0 - here.0).hypot(there.1 - here.1);
             let walk = |ascent_m: f64, load_kg: f64| {
                 self.labour
@@ -574,7 +598,7 @@ impl IslandLife {
         }
         let strength = human.strength();
         Ok(Some(ForageTrip {
-            cell: town,
+            cell: stall,
             kgc: wanted_kgc,
             out_s: out_s / strength,
             forage_s: models.shopping_s / strength,
