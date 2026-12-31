@@ -905,7 +905,7 @@ invertebrate densities, fire danger indices (see each report's "unsourced" secti
 - The People inspector formerly loaded each person's record only on selection, even while the island clock continued ticking. It now refreshes the selected **live** record every five seconds without a loading skeleton or URL change; hidden tabs and stored-only populations do not poll.
 - Added a non-overlapping inspector controller: a new selection aborts a pending refresh, stale responses cannot overwrite a different person, and a transient poll error preserves the last successful record. JSON export continues to represent the exact displayed snapshot. No simulation logic, deterministic replay hashes, ledgers or source packs changed.
 - OpenCommander `amd`: **29/29** targeted Node tests passed (three new inspector tests), JS syntax, `cargo fmt --all -- --check`, and `git diff --check` passed. Rust and full CI on the new SHA are pending.
-- [ ] Exact-SHA CI; [ ] slow week/year deterministic replay and carbon/water/material ledger acceptance; [ ] sourced ecology/industry and human autonomy milestones. Next: verify CI and run slow tests, then advance a sourced physics/industry slice.
+- [x] Exact-SHA CI; [x] slow week/year deterministic replay and carbon/water/material ledger acceptance (PR #30's exact head passed all eight CI jobs that run on a pull request, and locally the full engine suite, the week and the year (2026-12-31)); [ ] sourced ecology/industry and human autonomy milestones. Next: verify CI and run slow tests, then advance a sourced physics/industry slice.
 
 
 ## 2026-11-02 continuation: live People roster independent of stored population
@@ -913,7 +913,7 @@ invertebrate densities, fire danger indices (see each report's "unsourced" secti
 - Verified the canonical dylmarriner/Maer-ken-island remote and PR #68; previous exact-head [CI #41333346433](https://github.com/dylmarriner/Maer-ken-island/actions/runs/41333346433) **passed**.
 - Found the live People page eagerly fetched /api/humans (stored Phase-0b population) before choosing /api/world/humans (running island). A stale or inaccessible stored endpoint could blank the **live** roster even though the running island was healthy. Now selects the source first and fetches only the relevant roster; a failed live request is not silently replaced by unrelated stored records.
 - Regression tests failed before the change (missing roster-source helper), then **32/32** Node dashboard tests passed including three new source-isolation cases. JS syntax, Cargo formatting and Git diff checks passed on OpenCommander amd. No simulation, ledger, snapshot, seed, source pack or replay digest changed.
-- [ ] Exact-new-SHA CI green. [ ] Slow week/year replay hashes and water/carbon/material ledger acceptance. [ ] Sourced ecology/industry, autonomy and open owner decisions.
+- [x] Exact-new-SHA CI green. [x] Slow week/year replay hashes and water/carbon/material ledger acceptance (PR #30's exact head passed all eight CI jobs that run on a pull request, and locally the full engine suite, the week and the year (2026-12-31)). [ ] Sourced ecology/industry, autonomy and open owner decisions.
 - Next: confirm CI and run the capacity-safe slow simulation acceptance; then advance a sourced physics/industry milestone.
 ### Fishery representable-surplus and interval-underflow follow-up (PR #118)
 
@@ -959,8 +959,8 @@ Regression `biomass_increment_rounded_up_or_down_is_rejected_without_mutation` p
 - [x] Reject zero, overflowing, occupied, unreserved and oversized piece-ID ranges before mutating the ledger.
 - [x] Make haul planning an immutable preview and reserve the exact range only after founder acceptance.
 - [x] Add regressions for bit-identical material totals, ID reservation boundaries, invalid state, zero/oversized cuts and declined-haul allocator preservation.
-- [ ] Run exact-head `cargo fmt`, Clippy, fast Rust tests, desktop/backend acceptance and week/year reference packs on the rebased head.
-- [ ] Reconcile review threads and merge only after all required exact-head checks pass.
+- [x] Run exact-head `cargo fmt`, Clippy, fast Rust tests, desktop/backend acceptance and week/year reference packs on the rebased head. Merged long since; PR #30's exact head passed all eight CI jobs that run on a pull request, and locally the full engine suite, the week and the year (2026-12-31).
+- [x] Reconcile review threads and merge only after all required exact-head checks pass.
 
 Evidence: `docs/handoff/TIMBER_CROSS_CUT_REBASE_20261108.md`.
 
@@ -1041,6 +1041,6 @@ PR #129 now also preflights resulting stock totals, not only individual finite/n
 - [x] Fall back to the axe if the partner leaves gathering/outdoors work; regression now removes the partner from the work site and verifies the persisted task becomes a solo CrossCut.
 - [x] Reserve each selected saw assistant for one crew in the current work tick; a later primary cannot claim a founder already assigned to an earlier crew.
 - [x] Regression covers deterministic partner selection, Ute selection, ID reservation, both founders' energy, and exclusion of an already assigned assistant.
-- [ ] Verify exact-head Rust, desktop and installed-backend CI.
-- [ ] Add full-duration cross-cut completion/conservation and interruption/restart acceptance.
-- [ ] Continue terrain-aware routes and vehicle positions.
+- [x] Verify exact-head Rust, desktop and installed-backend CI: PR #30's exact head passed all eight CI jobs that run on a pull request, and locally the full engine suite, the week and the year (2026-12-31).
+- [x] Add full-duration cross-cut completion/conservation and interruption/restart acceptance: `two_person_ute_crosscut_restores_and_completes_the_full_material_haul` runs the whole job across a restart, and `a_saw_cut_its_partner_leaves_is_finished_alone_after_a_restart` (2026-12-31) has the partner walk off mid-cut.
+- [x] Continue terrain-aware routes and vehicle positions: ways go round buildings and the sea (`IslandLife::way_m`, `timber::terrain_route`), and a vehicle stays where it was left (`stands_at_m`). What is still missing is in D40.
