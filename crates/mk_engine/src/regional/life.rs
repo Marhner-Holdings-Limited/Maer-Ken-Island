@@ -6843,6 +6843,21 @@ impl IslandLife {
         }
     }
 
+    /// Who is asleep, resting, sheltering or at the table.
+    fn settled(&self) -> BTreeSet<String> {
+        use crate::humans::ActionKind::{Rest, SeekShelter};
+        self.humans
+            .registry
+            .iter()
+            .filter(|h| {
+                h.circadian.asleep
+                    || matches!(h.economy_action.kind, Rest | SeekShelter)
+                    || self.at_table.contains(h.agent_id())
+            })
+            .map(|h| h.agent_id().to_string())
+            .collect()
+    }
+
     /// Advance by `seconds` of simulated time in human substeps; a
     /// remainder shorter than a substep is carried to the next call.
     pub fn advance(&mut self, seconds: u64) -> Result<(), IslandLifeError> {
@@ -6868,6 +6883,7 @@ impl IslandLife {
                     .collect();
                 let provided = self.provided_for();
                 let housed = self.housed_in_town();
+                let settled = self.settled();
                 let hungry_friends = self.hungry_friends();
                 self.tell_the_household_where_home_is();
                 let powered = self.town_homes_with_power();
@@ -6891,6 +6907,7 @@ impl IslandLife {
                     },
                     jobs: &jobs,
                     town_homes: self.town_cell.map(|cell| (cell, &housed)),
+                    settled: &settled,
                     counted_food: Some(super::humans::CountedFood {
                         pantry: (self.pantry_kg() > 0.0).then_some(self.placed.location),
                         town: self.town_cell,

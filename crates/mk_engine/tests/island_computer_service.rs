@@ -213,6 +213,7 @@ fn the_affordance_is_offered_in_the_computer_room_and_nowhere_else() {
         work_pull: &Default::default(),
         roofs: &Default::default(),
         town_homes: None,
+        settled: &Default::default(),
         heating: Default::default(),
         wildfires: &life.wildfires,
         canon: &life.canon,
@@ -239,6 +240,7 @@ fn the_affordance_is_offered_in_the_computer_room_and_nowhere_else() {
         work_pull: &Default::default(),
         roofs: &Default::default(),
         town_homes: None,
+        settled: &Default::default(),
         heating: Default::default(),
         computer_bridge: Some(&bridge),
         ..without

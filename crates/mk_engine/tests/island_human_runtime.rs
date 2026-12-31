@@ -33,6 +33,7 @@ struct Base {
     energy: EstateEnergy,
 }
 
+static NOBODY: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
 static NO_LOADS: std::collections::BTreeMap<String, f64> = std::collections::BTreeMap::new();
 fn no_roofs() -> &'static mk_engine::regional::own_roof::Roofs {
     static NONE: std::sync::OnceLock<mk_engine::regional::own_roof::Roofs> =
@@ -101,6 +102,7 @@ fn ctx<'a>(b: &'a Base, energy: &'a EstateEnergy) -> RegionalHumanContext<'a> {
         work_pull: &NO_CALLINGS,
         roofs: no_roofs(),
         town_homes: None,
+        settled: &NOBODY,
         heating: Default::default(),
         wildfires: &NO_FIRES,
         canon: &b.canon,
@@ -181,6 +183,44 @@ fn the_sun_warms_people_outdoors_and_not_under_a_roof() {
     assert_eq!(sun(0.0, &outdoors), 0.0);
     // In bed at home.
     assert_eq!(sun(1_000.0, &positions), 0.0);
+}
+
+/// The town once slept in broad daylight, five hours in twenty-four.
+#[test]
+fn townspeople_at_home_have_curtains_and_a_lamp() {
+    let b = base();
+    let here = b.placed.location;
+    let at = GridPosition::new(here.0 as i32, here.1 as i32);
+    let topology = GridTopology::regional(&b.domain, mk_island::DomainLevel::Medium);
+    let town = std::collections::BTreeSet::from(["town-0-0".to_string()]);
+    let see = |settled: &std::collections::BTreeSet<String>,
+               powered: &std::collections::BTreeSet<String>| {
+        let ctx = RegionalHumanContext {
+            town_homes: Some((here, &town)),
+            settled,
+            heating: mk_engine::regional::humans::Heating {
+                town: Some((18.0, powered)),
+                ..Default::default()
+            },
+            ..ctx(b, &b.energy)
+        };
+        let seen = observe(
+            &ctx,
+            &HumanEstatePositions::default(),
+            &Occupancy::new_on(&topology, [at]),
+            0,
+            &at,
+            "town-0-0",
+        );
+        (seen.indoors, seen.daylight_factor, seen.lamp_lux)
+    };
+    let (indoors, daylight, lamp) = see(&town, &town);
+    assert!(indoors && daylight < 0.1 && lamp > 0.0);
+    // Cut off, they still have walls and curtains.
+    let (indoors, daylight, lamp) = see(&town, &NOBODY);
+    assert!(indoors && daylight < 0.1 && lamp == 0.0);
+    // Up and about, they are out in the day.
+    assert_eq!(see(&NOBODY, &town), (false, 1.0, 0.0));
 }
 
 fn space_named(b: &Base, label: &str) -> Space {

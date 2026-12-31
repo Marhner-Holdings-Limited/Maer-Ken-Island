@@ -108,6 +108,9 @@ pub struct RegionalHumanContext<'a> {
     pub jobs: &'a BTreeMap<String, OpenJob>,
     /// The town's cell, and those with a home there.
     pub town_homes: Option<((usize, usize), &'a std::collections::BTreeSet<String>)>,
+    /// Those at rest, asleep or at the table, who are indoors if they have a
+    /// home where they are.
+    pub settled: &'a std::collections::BTreeSet<String>,
     /// Set where the island feeds bodies what people have really eaten: what
     /// there is to eat, which is then what they see.
     pub counted_food: Option<CountedFood<'a>>,
@@ -496,12 +499,6 @@ fn observe_under(
         }
         _ => None,
     });
-    let lamp_lux = if house_room.is_some() && powered {
-        ROOM_LIGHT_LUX
-    } else {
-        0.0
-    };
-    let daylight_factor = house_room.map_or(1.0, |room| room_daylight_factor(&room.label));
     let coarse_r =
         ((domain.cell_center_m(medium, r, c).1) / domain.cell_size_m(DomainLevel::Coarse)) as usize;
     let coarse_c =
@@ -517,6 +514,26 @@ fn observe_under(
         0.0
     };
     let own_roof = ctx.roofs.over(agent_id, (r, c));
+    // At home elsewhere than the founders' house: walls, curtains, and a lamp
+    // where the power is on.
+    let settled_at_home = ctx.settled.contains(agent_id)
+        && (town_shelter > 0.0 || own_roof >= crate::humans::autonomy::SEEK_SATISFIED_ACCESS);
+    let lit = if house_room.is_some() {
+        powered
+    } else {
+        settled_at_home
+            && town_shelter > 0.0
+            && ctx
+                .heating
+                .town
+                .is_some_and(|(_, homes)| homes.contains(agent_id))
+    };
+    let lamp_lux = if lit { ROOM_LIGHT_LUX } else { 0.0 };
+    let daylight_factor = match house_room {
+        Some(room) => room_daylight_factor(&room.label),
+        None if settled_at_home => LIVING_ROOM_DAYLIGHT_FACTOR,
+        None => 1.0,
+    };
     // The air on them: the weather's, with trees breaking the wind as far as
     // they cover the ground; still under a roof; and warm in a heated room.
     let outdoors_c = temperature_k - KELVIN_TO_CELSIUS_OFFSET;
@@ -601,7 +618,7 @@ fn observe_under(
         },
         lamp_lux,
         daylight_factor,
-        indoors: house_room.is_some(),
+        indoors: house_room.is_some() || settled_at_home,
     });
     // Where the ground is on fire a stroll never goes well.
     if ctx.wildfires.burns_at((r, c)) {
