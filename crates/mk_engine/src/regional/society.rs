@@ -607,6 +607,22 @@ impl SocietyState {
         Ok(())
     }
 
+    /// Everybody who holds `material` loses `fraction` of it. Returns how much
+    /// went in all (kg).
+    pub fn lose_share_of_holdings(&mut self, material: Material, fraction: f64) -> f64 {
+        let mut gone_kg = 0.0;
+        for kg in self
+            .holdings
+            .values_mut()
+            .filter_map(|m| m.get_mut(&material))
+        {
+            let gone = *kg * fraction.clamp(0.0, 1.0);
+            *kg -= gone;
+            gone_kg += gone;
+        }
+        gone_kg
+    }
+
     /// Freeze a deceased inhabitant's balance, parcels, and attributed materials
     /// in place so no assets are silently transferred to another body.
     pub fn freeze_estate_on_death(

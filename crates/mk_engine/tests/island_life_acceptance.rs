@@ -381,7 +381,11 @@ const DAY: u64 = 86_400;
 /// food or water, and both founders slept at home, 51 of 51 and 52 of 52
 /// hours. The founders now work with their hands for hours a day and drink
 /// more for it, so that band allows for what miners drink.
-const WEEK_DIGEST: &str = "37494f872330400da202f817a634e9d00a74aa6f92cc135deb12039c90f24939";
+///
+/// Re-pinned again on 2026-12-31, from 37494f87..., when stored food began to
+/// go bad (D69). The rest of the test passed first: 54,845 audits closed and
+/// nobody went short of food or water.
+const WEEK_DIGEST: &str = "3e6eaaf921e25381fcd4ef0403b4f187b898c341977d8352a6ea0eff6cc0d5f8";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

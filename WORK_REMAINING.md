@@ -10,6 +10,7 @@
 - **Release, Slow, Render, Benchmark & Audit Verification (2026-12-03, `48c1798` + `WEEK_DIGEST` re-pin):**
   - `--release` `slow_a_year_of_island_weather_matches_the_reference_packs`: **1/1 passed** (`62.78s`).
   - `--release` `slow_a_week_on_the_island_matches_the_reference_packs`: **1/1 passed** (`92.70s`), owner-approved re-pin to `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5` (`28,563` audits, `0` shortfalls, `108` economy events, `200,000` trees, `471 g C/m²/yr`).
+  - Re-pinned 2026-12-31 to `3e6eaaf921e25381fcd4ef0403b4f187b898c341977d8352a6ea0eff6cc0d5f8`: stored food goes bad (D69).
   - Re-pinned 2026-12-31 to `37494f872330400da202f817a634e9d00a74aa6f92cc135deb12039c90f24939`: curiosity is satisfied for a while (D94), and being turned down puts people off (D95).
   - Re-pinned 2026-12-31 to `c5baad848f2cf554853541b379997f6cdfb06804ba5ace4cf3142f01d6764056`: the town's homes have curtains and lamps, so people there sleep (D86).
   - Re-pinned 2026-12-31 to `cf4f1d80f224e328fbd2be82dff9ec8a546be13eac936841f8475dd2cd4f16d8`: a new island starts with the light and warmth of its own time of day (D86).

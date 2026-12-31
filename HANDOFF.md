@@ -1,5 +1,20 @@
 # Handoff
 
+## Stored food goes bad, and why the stall runs out — 2026-12-31
+
+- Potatoes lose a tenth of themselves in four months on the stall, in larders
+  and in the pantry, and their carbon goes to detritus
+  (`regional/stall.rs`, `potatoes_gone_bad`). The figure is one sentence from
+  FAO. Lamb still keeps for ever. D69.
+- A 210-day trace shows why the stall runs down: not the size of the garden,
+  but nobody in it 41% of the time. The farm cannot pay a full-time grower, so
+  growers leave about every 28 days, and it takes 10 to 21 days to replace
+  them. Stock rises about 20 kg a day with a grower through the first four and
+  falls about 28 without. Whether the founders cover the farm's pay each
+  payday, as they do the clinic's, is the owner's to say.
+- The week's digest is
+  `3e6eaaf921e25381fcd4ef0403b4f187b898c341977d8352a6ea0eff6cc0d5f8`.
+
 ## Curiosity and courtship wear off — 2026-12-31
 
 - An adult's pull to explore is satisfied by 0.72 hours out and comes back
@@ -12,8 +27,6 @@
 - Founders quarry for hours a day now and drink up to 4.8 litres. The week's
   test allows what miners drink for each hour of hard labour.
 - Figures: `fixtures/reference/humans/hard_work_and_outings.json`.
-- The week's digest is
-  `37494f872330400da202f817a634e9d00a74aa6f92cc135deb12039c90f24939`.
 
 ## The town sleeps — 2026-12-31
 
@@ -1171,7 +1184,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`37494f872330400da202f817a634e9d00a74aa6f92cc135deb12039c90f24939`) pins one simulated week. Any change to what the founders or their world do
+  (`3e6eaaf921e25381fcd4ef0403b4f187b898c341977d8352a6ea0eff6cc0d5f8`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move
