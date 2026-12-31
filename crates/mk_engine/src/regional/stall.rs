@@ -24,7 +24,9 @@
 //!   run out. A household eats from whatever any of its living
 //!   members has bought.
 //!
-//! The harvest is spread evenly over the year, and unsold potatoes keep.
+//! The harvest is spread evenly over the year. Potatoes go bad slowly on the
+//! stall, in larders and in the pantry (`potatoes_lost_in_store`); lamb does
+//! not.
 
 use std::collections::BTreeSet;
 
@@ -75,6 +77,8 @@ const FOODS: [Material; 2] = [Material::Meat, Material::PlantFood];
 
 const HOURS_PER_MAN_DAY: f64 = 8.0;
 
+const HOURS_PER_MONTH: f64 = 365.25 / 12.0 * 24.0;
+
 /// The stages of a ewe's year, taken to be equally long.
 const EWES_YEAR: [&str; 5] = [
     "ewe_mating",
@@ -101,6 +105,8 @@ pub struct StallModels {
     /// Dry matter one of the flock eats in a day (kg).
     pub sheep_kg_dm_per_day: f64,
     pub shopping_s: f64,
+    /// The part of the potatoes in store that goes bad in an hour.
+    pub going_bad_per_h: f64,
 }
 
 impl StallModels {
@@ -138,6 +144,8 @@ impl StallModels {
         // Next year's seed goes back in the ground.
         garden.farm.crop_kg_per_ha[potatoes] = by_hand("yield_kg")? - by_hand("seed_kg")?;
         garden.labour.potatoes_ha = by_hand("labour_man_days")? * HOURS_PER_MAN_DAY;
+        let lost = cell("potatoes_lost_in_store", "lost", "value")?;
+        let months = cell("potatoes_lost_in_store", "months", "value")?;
         Ok(Self {
             garden,
             cents_per_kg: central("potatoes_retail_nz_2026_06")? * CENTS_PER_DOLLAR as f64,
@@ -146,6 +154,7 @@ impl StallModels {
             rams: cell("minimum_breeding_flock", "males", "head")?,
             sheep_kg_dm_per_day,
             shopping_s: central("grocery_shopping_minutes_per_trip")? * 60.0,
+            going_bad_per_h: -(1.0 - lost).ln() / (months * HOURS_PER_MONTH),
         })
     }
 }
@@ -329,7 +338,33 @@ impl IslandLife {
             .credit_holding(town::ESTATE_FARM, Material::PlantFood, potatoes_kg);
         self.society
             .credit_holding(town::ESTATE_FARM, Material::Meat, lamb_kg);
-        Ok(())
+        self.potatoes_gone_bad(hours).map(|_| ())
+    }
+
+    /// `hours` of the potatoes going bad, wherever they are kept. The
+    /// pantry's gathered food goes at the same rate. Returns how much was
+    /// thrown out (kg).
+    pub fn potatoes_gone_bad(&mut self, hours: u64) -> Result<f64, IslandLifeError> {
+        let Some(models) = self.stall_models.as_ref() else {
+            return Ok(0.0);
+        };
+        let fraction = 1.0 - (-models.going_bad_per_h * hours as f64).exp();
+        let pantry_kg = self.pantry_kg() * fraction;
+        let gone_kg = pantry_kg
+            + self
+                .society
+                .lose_share_of_holdings(Material::PlantFood, fraction);
+        if gone_kg <= 0.0 {
+            return Ok(0.0);
+        }
+        let mut thrown_out = Ok(());
+        self.audited(|life, ledger| {
+            thrown_out = life
+                .materials
+                .throw_out(Material::PlantFood, gone_kg, ledger);
+        })?;
+        thrown_out.map_err(|e| IslandLifeError::Audit(e.to_string()))?;
+        Ok(gone_kg)
     }
 
     /// The founders' pantry: the plant food nobody else holds (kg).

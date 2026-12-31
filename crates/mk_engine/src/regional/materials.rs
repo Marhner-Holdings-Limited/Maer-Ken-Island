@@ -1916,6 +1916,24 @@ impl MaterialLedger {
         Ok(())
     }
 
+    /// Food that has gone bad is thrown out: its carbon goes to detritus.
+    pub fn throw_out(
+        &mut self,
+        material: Material,
+        kg: f64,
+        ledger: &mut Ledger,
+    ) -> Result<(), MaterialError> {
+        self.take(material, kg)?;
+        flow(
+            ledger,
+            FluxKind::Carbon,
+            Reservoir::MaterialCarbon,
+            Reservoir::DetritusCarbon,
+            kg * composition(material).carbon_per_kg,
+        );
+        Ok(())
+    }
+
     /// Milk: up to `kgc` of carbon goes from one body into another. Returns
     /// how much did. Both are people's carbon, so the ledger has no entry.
     pub fn nurse(&mut self, mother: &str, child: &str, kgc: f64) -> f64 {

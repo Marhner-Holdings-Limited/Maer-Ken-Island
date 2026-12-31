@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use mk_core::canon::CanonLocked;
+use mk_core::flux::Reservoir;
 use mk_core::human::BiologicalSex;
 use mk_engine::regional::commands::{Applied, IslandCommand};
 use mk_engine::regional::create_human::{CreateLocation, IslandCreateHuman};
@@ -151,6 +152,35 @@ fn the_garden_yields_only_what_it_was_worked_for() {
     let year_h = 154.19 * 8.0 + 54.0 * 4.0;
     assert!(hours <= 3.0 * year_h / 365.25 + 1e-6, "{hours} h");
     worked.audit_society().unwrap();
+}
+
+#[test]
+fn potatoes_go_bad_wherever_they_are_kept() {
+    let mut life = island();
+    stock_the_stall(&mut life);
+    let id = life.townsfolk.iter().next().unwrap().clone();
+    // Half of the stall's goes to somebody's larder.
+    let half = life.stall_kg() / 2.0;
+    life.society
+        .debit_holding(ESTATE_FARM, Material::PlantFood, half)
+        .unwrap();
+    life.society.credit_holding(&id, Material::PlantFood, half);
+    let before = life.materials.stock_kg(Material::PlantFood);
+    let carbon = life.materials.stock_of(Reservoir::MaterialCarbon);
+
+    // 10% in four months (FAO): an hour's part of that, from all of it.
+    let hours = 4.0 * 365.25 / 12.0 * 24.0;
+    let left = 0.9_f64.powf(1.0 / hours);
+    let gone = life.potatoes_gone_bad(1).unwrap();
+    assert!((gone - before * (1.0 - left)).abs() < 1e-9, "{gone}");
+    assert!((life.stall_kg() - half * left).abs() < 1e-9);
+    let larder = life.society.holding(&id, Material::PlantFood);
+    assert!((larder - half * left).abs() < 1e-9);
+    let stock = life.materials.stock_kg(Material::PlantFood);
+    assert!((stock - (before - gone)).abs() < 1e-9);
+    // What went bad took its carbon with it.
+    let lost = carbon - life.materials.stock_of(Reservoir::MaterialCarbon);
+    assert!((lost - gone * composition(Material::PlantFood).carbon_per_kg).abs() < 1e-6);
 }
 
 #[test]

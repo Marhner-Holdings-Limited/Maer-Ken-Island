@@ -94,6 +94,11 @@
       "key": "obare_2010_nyandarua",
       "citation": "Obare GA, Nyagaka DO, Nguyo W, Mwakubo SM. Assessing allocative efficiency among Kenyan smallholder farmers: a case study of Irish potato producers in Nyandarua North District. African Journal of Agricultural Economics and Rural Development 12(3), 001-008, internationalscholarsjournals.org/articles/pdf/855506052024, retrieved 2026-12-25.",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "fao_x5415e_ch4",
+      "citation": "FAO. Storage and processing of roots and tubers in the tropics, chapter 4, 'Handling and storage methods for fresh roots and tubers', section 4.3.3.2, 'Naturally ventilated ware potato stores' (fao.org/4/x5415e/x5415e04.htm, retrieved 2026-12-31).",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -1483,6 +1488,36 @@
         }
       },
       "note": "Table 1 means: \"Potato yield, tones/ha, 10.73\", \"Seed, Kilograms/ha, 1592.10\", \"Labour, Man-days/ha, 154.19\". The text gives 150.5 man-days; the table is used. A man-day is taken as 8 hours. Kenyan highland land, fertilised (238 kg/ha), not New Zealand; used because New Zealand figures assume machinery the town has not got."
+    },
+    {
+      "key": "potatoes_lost_in_store",
+      "description": "Potatoes lost in a simple store cooled by night air, and the months it took",
+      "unit": "fraction; months",
+      "source": "fao_x5415e_ch4",
+      "confidence": "low",
+      "value": {
+        "table": {
+          "row_label": "quantity",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "lost",
+              "values": [
+                0.1
+              ]
+            },
+            {
+              "label": "months",
+              "values": [
+                4
+              ]
+            }
+          ]
+        }
+      },
+      "note": "\"Good quality potatoes could be stored for four months with losses of about 10%.\" A mud-block store in Cameroon, aired at night when it is 13-18 C outside. The page does not say how much of the loss is water, breathing or rot, and gives no measurements behind it."
     }
   ]
 }
