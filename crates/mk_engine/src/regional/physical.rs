@@ -139,6 +139,33 @@ fn finite(grid: &Grid2<f64>, what: &'static str) -> Result<(), RegionalPhysicalE
     }
 }
 
+/// The sunlight above each coarse cell with the sun where it now is.
+fn sunlight(
+    canon: &CanonLocked,
+    domain: &IslandDomain,
+    orbit: &crate::orbit::OrbitState,
+    rotation: &crate::rotation::RotationState,
+    dt: f64,
+) -> InsolationField {
+    let coarse = DomainLevel::Coarse;
+    let spec = domain.storage_spec(coarse);
+    let latitudes = coarse_latitudes(domain);
+    let longitudes: Vec<f64> = (0..spec.nlon)
+        .map(|c| domain.longitude_rad_for_col(coarse, c))
+        .collect();
+    step_insolation_on(
+        canon,
+        orbit,
+        rotation,
+        &spec,
+        &latitudes,
+        &longitudes,
+        &|_| domain.cell_area_m2(coarse),
+        dt,
+        &mut Ledger::new(),
+    )
+}
+
 impl RegionalPhysicalState {
     /// Mean elevation per coarse cell (m), derived from the terrain when
     /// the state is built. Readable because the coarse grids — climate,
@@ -268,7 +295,31 @@ impl RegionalPhysicalState {
             &state.zonal_background,
             0.0,
         );
+        // The season is the same but the time of day is not: a year is not a
+        // whole number of days.
+        let orbit = crate::orbit::step_orbit(canon, 0.0);
+        let rotation = crate::rotation::step_rotation(0.0, orbit.mean_anomaly, canon);
+        state.insolation = sunlight(canon, domain, &orbit, &rotation, 0.0);
+        state.set_time_of_day_warmth(canon, domain, &orbit, &rotation);
         Ok(state)
+    }
+
+    /// How far each cell is from its daily mean temperature at this time of
+    /// day.
+    fn set_time_of_day_warmth(
+        &mut self,
+        canon: &CanonLocked,
+        domain: &IslandDomain,
+        orbit: &crate::orbit::OrbitState,
+        rotation: &crate::rotation::RotationState,
+    ) {
+        let range = self.day_range_k(
+            domain,
+            canon,
+            canon.solar_constant_w_m2 / (orbit.r_over_a * orbit.r_over_a),
+            rotation.subsolar_latitude,
+        );
+        self.diurnal_offset_k = diurnal_offset_k(&range, domain, rotation.subsolar_longitude);
     }
 
     /// The climate at equilibrium under t = 0 forcing, before spin-up.
@@ -328,22 +379,7 @@ impl RegionalPhysicalState {
         // 3. Insolation at the domain's latitudes and longitudes.
         let orbit = crate::orbit::step_orbit(canon, t);
         let rotation = crate::rotation::step_rotation(t, orbit.mean_anomaly, canon);
-        let latitudes = coarse_latitudes(domain);
-        let longitudes: Vec<f64> = (0..spec.nlon)
-            .map(|c| domain.longitude_rad_for_col(coarse, c))
-            .collect();
-        let mut scratch = Ledger::new();
-        self.insolation = step_insolation_on(
-            canon,
-            &orbit,
-            &rotation,
-            &spec,
-            &latitudes,
-            &longitudes,
-            &|_| domain.cell_area_m2(coarse),
-            dt,
-            &mut scratch,
-        );
+        self.insolation = sunlight(canon, domain, &orbit, &rotation, dt);
 
         // 4. Tides.
         self.ledger = Ledger::new();
@@ -419,13 +455,7 @@ impl RegionalPhysicalState {
 
         // Diurnal departure from the daily mean: the day's range from the
         // sunshine, the soil's water and the weather's cloud.
-        let range = self.day_range_k(
-            domain,
-            canon,
-            canon.solar_constant_w_m2 / (orbit.r_over_a * orbit.r_over_a),
-            rotation.subsolar_latitude,
-        );
-        self.diurnal_offset_k = diurnal_offset_k(&range, domain, rotation.subsolar_longitude);
+        self.set_time_of_day_warmth(canon, domain, &orbit, &rotation);
         self.climatology.update(
             &self.climate.surface_temperature,
             &self.weather.precipitation,

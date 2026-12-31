@@ -104,6 +104,24 @@ mod tests {
         );
     }
 
+    /// It once had an hour of sunshine, and an afternoon's warmth, in the
+    /// middle of its first night.
+    #[test]
+    fn a_new_island_starts_with_the_light_of_its_own_hour() {
+        let mut scenario =
+            IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
+        scenario.estate_patch.tree_cap = 200;
+        let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
+        let life = IslandLife::bootstrap(scenario, canon).unwrap();
+        let at = life.placed.location;
+        assert!(life.sun_height_deg(at) < 0.0, "it starts at night");
+        let coarse = life.domain.cell_size_m(DomainLevel::Coarse);
+        let (x, y) = life.domain.cell_center_m(DomainLevel::Medium, at.0, at.1);
+        let (row, col) = ((y / coarse) as usize, (x / coarse) as usize);
+        assert_eq!(*life.physical.insolation.toa_w_m2.get(row, col), 0.0);
+        assert!(*life.physical.diurnal_offset_k.get(row, col) < 0.0);
+    }
+
     #[test]
     fn at_night_people_learn_only_the_ground_they_stand_on() {
         let mut scenario =
