@@ -72,16 +72,25 @@ impl IslandLife {
         Ok(tree.duration_s / 3_600.0 / REFERENCE_30CM_TREE_WOOD_KG)
     }
 
+    /// Firewood the founders' woodstore holds when it is full (kg).
+    fn full_woodstore_kg(&self) -> f64 {
+        let household = self.founders_household().len() as f64;
+        self.wood_burner
+            .as_ref()
+            .map_or(0.0, |b| b.spec.cooking_kg(household * WOODSTORE_DAYS))
+    }
+
+    /// Whether the founders' woodstore is under half full.
+    pub(super) fn woodstore_is_low(&self) -> bool {
+        self.woodstore_short_kg() > 0.5 * self.full_woodstore_kg()
+    }
+
     /// Firewood the founders' woodstore is short of (kg). Nobody else's wood
     /// is in it.
     fn woodstore_short_kg(&self) -> f64 {
-        let Some(burner) = self.wood_burner.as_ref() else {
-            return 0.0;
-        };
-        let household = self.founders_household().len() as f64;
         let has_kg = self.materials.stock_kg(Material::Wood)
             - self.society.total_attributed_kg(Material::Wood);
-        (burner.spec.cooking_kg(household * WOODSTORE_DAYS) - has_kg.max(0.0)).max(0.0)
+        (self.full_woodstore_kg() - has_kg.max(0.0)).max(0.0)
     }
 
     /// Whether the town is short of a home: none stands empty, and a home is
@@ -251,6 +260,7 @@ fn new_home(homes: &[TownHome]) -> TownHome {
         tenancy: Tenancy::new(format!("New House {n}"), String::new(), 0),
         meters: Meters::default(),
         power_bill: BillingAccount::new(),
+        water_bill: BillingAccount::new(),
         school_bill: BillingAccount::new(),
         care_due: 0.0,
         gas: HomeGas::default(),

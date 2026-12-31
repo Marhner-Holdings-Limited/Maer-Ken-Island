@@ -3351,17 +3351,25 @@ impl IslandLife {
                 let still_owed_kg = all_owed_kg - from_tank;
                 // At home the estate's own cell is not the tap: its water is
                 // still a walk from the house.
+                let tap = if picking.is_none() {
+                    life.tap_of(id, stands)
+                } else {
+                    None
+                };
                 let mut drawn = if at_home {
                     Err(MaterialError::DryCell)
                 } else {
                     life.materials.gather_water(
                         *owed_kg,
                         &mut life.physical.hydrology,
-                        stands,
+                        tap.unwrap_or(stands),
                         area,
                         ledger,
                     )
                 };
+                if let (Ok(kg), Some(_)) = (&drawn, tap) {
+                    life.meter_water(id, *kg);
+                }
                 if drawn.is_ok() {
                     life.water_trips.remove(id);
                 } else if life.water_trips.contains_key(id) || at_a_meal {
@@ -7288,6 +7296,7 @@ impl IslandLife {
             self.sea_step(human_s as f64)?;
             self.step_timed_actions(human_s as f64)?;
             self.household_water_step(human_s as f64)?;
+            self.town_water_step(human_s as f64)?;
             self.wood_burner_step(human_s as f64)?;
             self.close_physique_days();
             self.industry_step(human_s as f64)?;
@@ -9684,9 +9693,12 @@ mod tests {
                 life.domain.cell_area_m2(DomainLevel::Medium),
             );
             life.audited(|life, ledger| {
-                life.materials
-                    .gather_biotic(Material::Wood, 50.0, &mut life.ecology, cell, area, ledger)
-                    .unwrap();
+                // The house's staff would split any there was.
+                if wood {
+                    life.materials
+                        .gather_biotic(Material::Wood, 50.0, &mut life.ecology, cell, area, ledger)
+                        .unwrap();
+                }
             })
             .unwrap();
             life.split_wood_kg = if wood { 50.0 } else { 0.0 };

@@ -1367,6 +1367,7 @@ pub struct TownHomeView {
     pub rent_cents_per_month: i64,
     pub rent_owed_cents: i64,
     pub power_owed_cents: i64,
+    pub water_owed_cents: i64,
     pub power_connected: bool,
     pub school_owed_cents: i64,
     /// Whether overdue rent has been written up.
@@ -1479,6 +1480,7 @@ fn town(life: &IslandLife) -> TownView {
                 rent_cents_per_month: h.tenancy.rent_cents_per_month,
                 rent_owed_cents: h.tenancy.rent_billing.owed,
                 power_owed_cents: h.power_bill.owed,
+                water_owed_cents: h.water_bill.owed,
                 power_connected: h.power_bill.connected,
                 school_owed_cents: h.school_bill.owed,
                 arrears_written_up: h.tenancy.arrears_notice.is_some(),

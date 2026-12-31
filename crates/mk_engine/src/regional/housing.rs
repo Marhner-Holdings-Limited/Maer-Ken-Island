@@ -22,7 +22,7 @@
 //!   write-up to do it from. The home stays empty and the debt stays theirs:
 //!   once they have paid it off, and are being paid again, they rent it back.
 //!
-//! Drinking water is still fetched, so there is no water bill.
+//! Water is piped to them from the river ([`super::town_water`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -154,6 +154,8 @@ pub struct TownHome {
     pub tenancy: Tenancy,
     pub meters: Meters,
     pub power_bill: BillingAccount,
+    /// Water and wastewater.
+    pub water_bill: BillingAccount,
     pub school_bill: BillingAccount,
     /// Consultations with the doctor its people have come to need.
     pub care_due: f64,
@@ -183,6 +185,7 @@ impl TownHome {
     pub(super) fn let_afresh(&mut self, tenant: &str) {
         self.tenancy = Tenancy::new(self.tenancy.house_label.clone(), tenant, 0);
         self.power_bill = BillingAccount::new();
+        self.water_bill = BillingAccount::new();
         self.school_bill = BillingAccount::new();
         self.care_due = 0.0;
     }
@@ -389,6 +392,7 @@ impl IslandLife {
                 ),
                 meters: Meters::default(),
                 power_bill: BillingAccount::new(),
+                water_bill: BillingAccount::new(),
                 school_bill: BillingAccount::new(),
                 care_due: 0.0,
                 gas: HomeGas::default(),
@@ -874,7 +878,7 @@ impl IslandLife {
             return Ok(());
         };
         housing.taught_h = 0.0;
-        let mut power_changed: Vec<(String, bool)> = Vec::new();
+        let mut cut_off: Vec<(String, bool)> = Vec::new();
         let mut back_home: Vec<String> = Vec::new();
         for (household, payers, food, tuition, rent, earned) in bills {
             let Some(home) = housing.homes.iter_mut().find(|h| h.household == household) else {
@@ -915,8 +919,10 @@ impl IslandLife {
                     .bill(at_s, home.tenancy.rent_cents_per_month);
             }
             let had_power = home.power_bill.connected;
-            home.power_bill
-                .bill(at_s, home.meters.read(tariffs).electricity);
+            let had_water = home.water_bill.connected;
+            let used = home.meters.read(tariffs);
+            home.power_bill.bill(at_s, used.electricity);
+            home.water_bill.bill(at_s, used.water);
             // The school stops teaching those who have paid nothing for a month.
             if home.school_bill.connected {
                 home.school_bill.bill(at_s, tuition);
@@ -925,6 +931,7 @@ impl IslandLife {
                 for (account, supplier) in [
                     (&mut home.tenancy.rent_billing, town::HOMES),
                     (&mut home.power_bill, town::POWER),
+                    (&mut home.water_bill, town::HOMES),
                     (&mut home.school_bill, town::SCHOOL),
                 ] {
                     budget -= money
@@ -935,7 +942,11 @@ impl IslandLife {
             home.tenancy.rent_billing.review(at_s, month_s);
             let on = home.power_bill.review(at_s, month_s);
             if on != had_power {
-                power_changed.push((household.clone(), on));
+                cut_off.push((household.clone(), on));
+            }
+            let on = home.water_bill.review(at_s, month_s);
+            if on != had_water {
+                cut_off.push((household.clone(), on));
             }
             home.school_bill.review(at_s, month_s);
             if home.tenancy.rent_billing.owed == 0 {
@@ -947,7 +958,7 @@ impl IslandLife {
                 self.moves(id, feelings::HOME_AGAIN);
             }
         }
-        for (household, on) in power_changed {
+        for (household, on) in cut_off {
             let felt = if on {
                 feelings::POWER_RESTORED
             } else {
@@ -1128,7 +1139,7 @@ impl IslandLife {
                         "",
                         &h.tenancy,
                         &h.power_bill,
-                        &BillingAccount::new(),
+                        &h.water_bill,
                     )
                     .is_some()
             })
@@ -1155,7 +1166,7 @@ impl IslandLife {
                 accountant,
                 &home.tenancy,
                 &home.power_bill,
-                &BillingAccount::new(),
+                &home.water_bill,
             );
             written += usize::from(home.tenancy.arrears_notice.is_some());
         }

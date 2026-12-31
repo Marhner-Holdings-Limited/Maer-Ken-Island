@@ -196,6 +196,10 @@ impl IslandLife {
         } else {
             housing.hours_waiting(&business.name)
         };
+        if business.name == town::FORESTRY && self.woodstore_is_low() {
+            // Not many hours' work, but the founders cook on it.
+            return false;
+        }
         if at_it {
             waiting <= 0.0
         } else {
@@ -295,11 +299,12 @@ mod tests {
             .clone();
         let homes = life.housing.as_ref().unwrap().homes.len();
         let mut hours = 0;
-        while life.forestry_hours_waiting().unwrap() > 1.0 && hours < 500 {
+        assert!(life.woodstore_is_low() && !life.has_nothing_to_go_in_for(&forester));
+        while life.woodstore_is_low() && hours < 500 {
             life.forestry_work(&forester, 1.0).unwrap();
             hours += 1;
         }
-        assert!(life.materials.stock_kg(Material::Wood) > 0.0);
+        assert!(!life.woodstore_is_low(), "after {hours} h");
         if !life.a_home_is_wanted() {
             // A household outgrows its home.
             let housing = life.housing.as_mut().unwrap();
