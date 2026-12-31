@@ -6,13 +6,14 @@
 //! body for work says which trade it was ([`IslandLife::at_work`]), and once
 //! a step one draw decides whether that work hurt them. Being up and about
 //! at home carries a smaller chance of its own
-//! (`fixtures/reference/humans/home_accidents.json`).
+//! (`fixtures/reference/humans/home_accidents.json`), and so does walking,
+//! by the distance (`fixtures/reference/humans/walking_falls.json`).
 //!
 //! The injury goes into the body the way a blow's does, so pain, fear, rest,
 //! weakness and healing follow from the systems already there, and somebody
 //! from the town then needs the doctor.
 
-use mk_core::human::HumanStatus;
+use mk_core::human::{BiologicalSex, HumanStatus};
 use serde::{Deserialize, Serialize};
 
 use super::actions::ActiveTimedActionKind;
@@ -23,6 +24,7 @@ use super::town;
 use crate::humans::dying::FELT_FROM;
 use crate::humans::feelings;
 use crate::humans::milestones::Moving;
+use crate::humans::ActionKind;
 use crate::validation::{ReferenceDomain, ReferenceLibrary};
 
 /// Hours a full-time worker works in a year: a 40-hour week, every week. A
@@ -48,7 +50,12 @@ pub enum Trade {
     Office,
     /// No trade: up and about at home.
     Home,
+    /// No trade: walking out of doors.
+    OnFoot,
 }
+
+/// Days from April to September.
+const SUMMER_HALF_DAYS: f64 = 183.0;
 
 /// Hours in a year.
 const YEAR_HOURS: f64 = 365.25 * 24.0;
@@ -83,7 +90,7 @@ impl Trade {
         }
     }
 
-    /// The trade of a timed action, if it is work.
+    /// The trade of a timed action, if it is work or walking.
     pub fn of_action(kind: &ActiveTimedActionKind) -> Option<Self> {
         Some(match kind {
             ActiveTimedActionKind::BuildVessel { .. }
@@ -98,6 +105,12 @@ impl Trade {
             }
             ActiveTimedActionKind::ProcessPayroll { .. }
             | ActiveTimedActionKind::DocumentArrears => Self::Office,
+            // Whoever is still in the boat is not on foot.
+            ActiveTimedActionKind::TravelLand {
+                disembark_vessel_id: None,
+                ..
+            }
+            | ActiveTimedActionKind::TravelLand { ashore: true, .. } => Self::OnFoot,
             _ => return None,
         })
     }
@@ -115,7 +128,7 @@ pub enum Harm {
     Fatal,
 }
 
-/// An accident at work or at home.
+/// An accident at work, at home or on foot.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Accident {
     pub at_s: u64,
@@ -124,7 +137,7 @@ pub struct Accident {
     pub harm: Harm,
 }
 
-/// Chances per hour of work, or of being up at home.
+/// Chances per hour of work, of being up at home or of walking.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Danger {
     hurt: f64,
@@ -139,6 +152,8 @@ struct Danger {
 pub struct AccidentModel {
     dangers: [Danger; TRADES.len()],
     at_home: Danger,
+    /// Of a woman, and of a man.
+    on_foot: [Danger; 2],
     /// Chance that an injury breaks the skin and what gets in takes hold.
     goes_bad: f64,
 }
@@ -182,6 +197,37 @@ impl AccidentModel {
                 over_a_week,
             };
         }
+        // Falls on bare ground over how far people walk. Being struck by a
+        // vehicle is left out: the island has no traffic.
+        let walkers = |key: &str, row: &str, column: &str| {
+            item(key)?
+                .table()
+                .and_then(|t| t.get(row, column))
+                .ok_or_else(|| format!("humans/{key} has no {row}"))
+        };
+        let oslo = |row: &str| walkers("walking_injuries_oslo", row, "value");
+        let all_hurt = oslo("hurt_in_summer_half")?;
+        let fell =
+            all_hurt - oslo("struck_by_vehicle_in_year")? * oslo("share_of_struck_in_summer_half")?;
+        let kept_off = (oslo("of_them_moderate")? + oslo("of_them_serious")?) / all_hurt;
+        let km_h = 3.6
+            * item("comfortable_walking_speed")?
+                .central()
+                .ok_or("humans/comfortable_walking_speed is not a speed")?;
+        let women = oslo("women_among_not_struck")?;
+        let falls = |sex: &str, share: f64| -> Result<Danger, String> {
+            let people = 0.5
+                * (walkers("population_oslo", sex, "2016")?
+                    + walkers("population_oslo", sex, "2017")?);
+            let km = people * walkers("walking_distance_oslo", sex, "value")? * SUMMER_HALF_DAYS;
+            Ok(Danger {
+                hurt: fell * share / km * km_h,
+                serious: 0.0,
+                fatal: 0.0,
+                over_a_week: kept_off,
+            })
+        };
+        let on_foot = [falls("women", women)?, falls("men", 1.0 - women)?];
         let claims = item("work_injury_types")?
             .table()
             .ok_or("humans/work_injury_types is not a table")?;
@@ -193,20 +239,28 @@ impl AccidentModel {
         Ok(Self {
             dangers,
             at_home,
+            on_foot,
             goes_bad: cuts / all * infected,
         })
     }
 
-    /// What `hours` of `trade` do to somebody for whom the draw is `u`
+    /// What `hours` of `trade` do to somebody of `sex` for whom the draw is `u`
     /// (0 to 1): nothing, or how badly they are hurt and the injury it adds.
     ///
     /// Injury is on the body's scale, on which a third is where somebody
     /// feels in danger and stops to rest, and one is death. The figures do
     /// not say where on it an injury falls, so each kind is spread evenly
     /// over a third: a choice.
-    pub fn outcome(&self, trade: Trade, hours: f64, u: f64) -> Option<(Harm, f64)> {
+    pub fn outcome(
+        &self,
+        trade: Trade,
+        sex: BiologicalSex,
+        hours: f64,
+        u: f64,
+    ) -> Option<(Harm, f64)> {
         let danger = match TRADES.iter().position(|(t, _)| *t == trade) {
             Some(at) => self.dangers[at],
+            None if trade == Trade::OnFoot => self.on_foot[usize::from(sex == BiologicalSex::Male)],
             None => self.at_home,
         };
         let chance = 1.0 - (-danger.hurt * hours.max(0.0)).exp();
@@ -248,41 +302,57 @@ impl IslandLife {
         }
     }
 
-    /// Everybody who is up and about at home, and not at work, for `dt_s`:
-    /// in the house, or in the town. Babies who cannot crawl yet are where
-    /// they were put.
-    pub(super) fn up_at_home(&mut self, dt_s: f64) {
-        let up: Vec<String> = self
+    /// Everybody who is up and about and not at work for `dt_s`: walking
+    /// somewhere, or else at home, in the house or in the town. Babies who
+    /// cannot crawl yet are where they were put. Whoever is on an errand or
+    /// a timed journey is counted where that is stepped.
+    pub(super) fn up_and_about(&mut self, dt_s: f64) {
+        let up: Vec<(String, Trade)> = self
             .humans
             .registry
             .iter()
             .filter(|h| matches!(h.profile.status, HumanStatus::Alive) && !h.circadian.asleep)
             .filter(|h| Moving::of(h) >= Moving::Crawls && !is_working(h.economy_action.kind))
-            .filter(|h| {
+            .filter_map(|h| {
                 let id = h.agent_id();
                 let (Ok(row), Ok(col)) = (
                     usize::try_from(h.position.row),
                     usize::try_from(h.position.col),
                 ) else {
-                    return false;
+                    return None;
                 };
+                if self.actions.has_active(id)
+                    || self.foraging.contains_key(id)
+                    || self.water_trips.contains_key(id)
+                {
+                    return None;
+                }
                 let home = if self.townsfolk.contains(id) {
                     self.town_cell == Some((row, col))
                 } else {
                     self.is_at_home(id, (row, col))
                 };
-                home && !self.actions.has_active(id)
-                    && !self.foraging.contains_key(id)
-                    && !self.water_trips.contains_key(id)
+                let going_somewhere = match h.economy_action.kind {
+                    ActionKind::Move | ActionKind::Explore => true,
+                    ActionKind::SeekShelter => !home,
+                    _ => false,
+                };
+                let trade = if going_somewhere && Moving::of(h) >= Moving::Walks {
+                    Trade::OnFoot
+                } else if home {
+                    Trade::Home
+                } else {
+                    return None;
+                };
+                Some((id.to_string(), trade))
             })
-            .map(|h| h.agent_id().to_string())
             .collect();
-        for id in up {
-            self.at_work(&id, Trade::Home, dt_s);
+        for (id, trade) in up {
+            self.at_work(&id, trade, dt_s);
         }
     }
 
-    /// Whoever this step's work, or being up at home, hurt.
+    /// Whoever this step's work, walking or being up at home hurt.
     pub(super) fn accidents_step(&mut self) -> Result<(), IslandLifeError> {
         for (n, (id, trade, worked_s)) in
             std::mem::take(&mut self.work_done).into_iter().enumerate()
@@ -293,6 +363,7 @@ impl IslandLife {
             if !matches!(human.profile.status, HumanStatus::Alive) {
                 continue;
             }
+            let sex = *human.biological_sex();
             let draw = self.rng.gen_f64_01(mk_core::rng::RngKey::new(
                 mk_core::rng::SubsystemId::Humans,
                 human.profile.human_id.0 as u32,
@@ -300,7 +371,8 @@ impl IslandLife {
                 self.sim_time_s,
             ));
             if let Some((harm, injury)) =
-                self.accident_model.outcome(trade, worked_s / 3_600.0, draw)
+                self.accident_model
+                    .outcome(trade, sex, worked_s / 3_600.0, draw)
             {
                 self.hurt(&id, trade, harm, injury);
             }
@@ -338,6 +410,7 @@ impl IslandLife {
             h.profile.status = HumanStatus::Dead;
             let how = match trade {
                 Trade::Home => "accident at home",
+                Trade::OnFoot => "fall while walking",
                 _ => "accident at work",
             };
             h.death_reason = Some(how.to_string());
@@ -394,7 +467,7 @@ mod tests {
             let chance = 1.0 - (-claims / 1.0e3 / FULL_TIME_HOURS).exp();
             for i in 0..n {
                 let u = (i as f64 + 0.5) / n as f64 * chance;
-                let (harm, injury) = model.outcome(trade, 1.0, u).unwrap();
+                let (harm, injury) = model.outcome(trade, BiologicalSex::Male, 1.0, u).unwrap();
                 count[harm as usize] += chance * FULL_TIME_HOURS / n as f64;
                 let third = match harm {
                     Harm::Minor => 0.0..=FELT_FROM,
@@ -410,8 +483,14 @@ mod tests {
             assert!((count[3] * 1.0e5 - fatal).abs() < 0.2, "{count:?}");
             assert!(((count[1] + count[2] + count[3]) / all - 0.1747).abs() < 1e-4);
         }
-        assert_eq!(model.outcome(Trade::Office, 0.0, 0.0), None);
-        assert_eq!(model.outcome(Trade::Forestry, 1.0, 0.5), None);
+        assert_eq!(
+            model.outcome(Trade::Office, BiologicalSex::Male, 0.0, 0.0),
+            None
+        );
+        assert_eq!(
+            model.outcome(Trade::Forestry, BiologicalSex::Male, 1.0, 0.5),
+            None
+        );
     }
 
     fn island() -> IslandLife {
@@ -452,6 +531,9 @@ mod tests {
             };
         }
         life.accident_model.at_home.hurt = 0.0;
+        for danger in &mut life.accident_model.on_foot {
+            danger.hurt = 0.0;
+        }
         for _ in 0..36 {
             life.advance(3_600).unwrap();
         }
@@ -483,7 +565,11 @@ mod tests {
         let off_work = (0..n)
             .filter(|i| {
                 let u = (f64::from(*i) + 0.5) / f64::from(n) * chance;
-                match model.outcome(Trade::Home, 1.0, u).unwrap().0 {
+                match model
+                    .outcome(Trade::Home, BiologicalSex::Male, 1.0, u)
+                    .unwrap()
+                    .0
+                {
                     Harm::Minor => false,
                     Harm::OffWork => true,
                     worse => panic!("{worse:?} at home"),
@@ -497,6 +583,9 @@ mod tests {
     fn people_are_hurt_at_home_only_when_up_there_and_not_as_babies() {
         let mut life = island();
         for danger in &mut life.accident_model.dangers {
+            danger.hurt = 0.0;
+        }
+        for danger in &mut life.accident_model.on_foot {
             danger.hurt = 0.0;
         }
         life.accident_model.at_home = Danger {
@@ -530,6 +619,79 @@ mod tests {
             let h = life.humans.registry.get_human(id).unwrap();
             assert!(Moving::of(h) >= Moving::Crawls, "{id}");
         }
+    }
+
+    #[test]
+    fn walking_hurts_by_the_kilometre_and_women_more() {
+        let model = model();
+        let per_million_km = |of: Danger| of.hurt / (1.4 * 3.6) * 1.0e6;
+        let [women, men] = model.on_foot.map(per_million_km);
+        // 1,758 falls in 183 days, 57% of them women's.
+        assert!(
+            (women - 1_002.06e6 / (332_073.5 * 1.65 * 183.0)).abs() < 1e-9,
+            "{women}"
+        );
+        assert!(
+            (men - 755.94e6 / (330_501.0 * 1.55 * 183.0)).abs() < 1e-9,
+            "{men}"
+        );
+        // An hour of walking is riskier than one at home, and safer than
+        // one on a farm.
+        for danger in model.on_foot {
+            assert!(danger.hurt > model.at_home.hurt && danger.hurt < model.dangers[0].hurt);
+        }
+    }
+
+    #[test]
+    fn people_fall_only_when_they_are_walking() {
+        let mut life = island();
+        for danger in &mut life.accident_model.dangers {
+            danger.hurt = 0.0;
+        }
+        life.accident_model.at_home.hurt = 0.0;
+        life.accident_model.on_foot = [Danger {
+            hurt: 5.0,
+            serious: 0.0,
+            fatal: 0.0,
+            over_a_week: 0.0,
+        }; 2];
+        life.accident_model.goes_bad = 0.0;
+        let mut on_errands = 0;
+        for _ in 0..36 * 60 {
+            let before = life.accidents.len();
+            let out: Vec<String> = (life.foraging.keys())
+                .chain(life.water_trips.keys())
+                .cloned()
+                .collect();
+            life.advance(60).unwrap();
+            for h in life.humans.registry.get_all_humans_mut() {
+                h.body.injury = 0.0;
+            }
+            for a in &life.accidents[before..] {
+                assert_eq!((a.trade, a.harm), (Trade::OnFoot, Harm::Minor), "{a:?}");
+                let h = life.humans.registry.get_human(&a.person).unwrap();
+                assert!(!h.circadian.asleep, "{a:?} was asleep");
+                assert!(Moving::of(h) >= Moving::Walks, "{a:?} cannot walk");
+                on_errands += usize::from(out.contains(&a.person));
+            }
+        }
+        assert!(on_errands > 0, "nobody fell on the way to food or water");
+    }
+
+    #[test]
+    fn a_boat_trip_is_not_walking_until_they_are_ashore() {
+        let travel = |vessel, ashore| {
+            Trade::of_action(&ActiveTimedActionKind::TravelLand {
+                dest_row: 0,
+                dest_col: 0,
+                disembark_vessel_id: vessel,
+                walk_s: 0.0,
+                ashore,
+            })
+        };
+        assert_eq!(travel(None, false), Some(Trade::OnFoot));
+        assert_eq!(travel(Some(1), false), None);
+        assert_eq!(travel(Some(1), true), Some(Trade::OnFoot));
     }
 
     #[test]

@@ -1,0 +1,137 @@
+{
+  "id": "walking_falls",
+  "domain": "humans",
+  "title": "How often people hurt themselves walking out of doors",
+  "retrieved": "2026-12-31",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "toi2017",
+      "citation": "Institute of Transport Economics (TOI), Oslo (2017). Fotgjengerskader i Oslo i 2016: en analyse av skadedata fra Oslo legevakt; https://kudos.dfo.no/documents/1954/files/1922.pdf. Every pedestrian treated at the Oslo emergency clinic in 2016.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "ssb07459",
+      "citation": "Statistics Norway, table 07459, Population by region, sex and year, 1 January; https://www.ssb.no/en/statbank/table/07459",
+      "licence": "CC BY 4.0"
+    }
+  ],
+  "items": [
+    {
+      "key": "walking_injuries_oslo",
+      "description": "People treated for injuries got on foot in Oslo, April to September 2016, when the ground is mostly bare",
+      "unit": "people; shares",
+      "source": "toi2017",
+      "confidence": "medium",
+      "note": "Figure 3.2 and tables 3.1 and 3.6. The share struck by vehicles in the half year is 53% of the 200 struck in the whole year. The share of women is of those hurt with no vehicle in it, over the whole year. The clinic sees neither those who go to their own doctor nor the worst hurt, who go straight to hospital, so this counts too few.",
+      "value": {
+        "table": {
+          "row_label": "quantity",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "hurt_in_summer_half",
+              "values": [
+                1864
+              ]
+            },
+            {
+              "label": "of_them_moderate",
+              "values": [
+                259
+              ]
+            },
+            {
+              "label": "of_them_serious",
+              "values": [
+                70
+              ]
+            },
+            {
+              "label": "struck_by_vehicle_in_year",
+              "values": [
+                200
+              ]
+            },
+            {
+              "label": "share_of_struck_in_summer_half",
+              "values": [
+                0.53
+              ]
+            },
+            {
+              "label": "women_among_not_struck",
+              "values": [
+                0.57
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "walking_distance_oslo",
+      "description": "How far people in Oslo walk in a day",
+      "unit": "km per day",
+      "source": "toi2017",
+      "confidence": "medium",
+      "note": "Section 3.3.3, from the national travel survey of 2013/14 by way of Bjornskau (2018). A mean over the year.",
+      "value": {
+        "table": {
+          "row_label": "quantity",
+          "columns": [
+            "value"
+          ],
+          "rows": [
+            {
+              "label": "women",
+              "values": [
+                1.65
+              ]
+            },
+            {
+              "label": "men",
+              "values": [
+                1.55
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "population_oslo",
+      "description": "People living in Oslo on 1 January",
+      "unit": "people",
+      "source": "ssb07459",
+      "confidence": "high",
+      "value": {
+        "table": {
+          "row_label": "sex",
+          "columns": [
+            "2016",
+            "2017"
+          ],
+          "rows": [
+            {
+              "label": "women",
+              "values": [
+                329966,
+                334181
+              ]
+            },
+            {
+              "label": "men",
+              "values": [
+                328424,
+                332578
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

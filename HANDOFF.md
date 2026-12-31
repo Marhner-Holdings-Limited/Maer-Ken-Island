@@ -1,5 +1,15 @@
 # Handoff
 
+## People fall when they are out walking — 2026-12-31
+
+- An hour on foot now carries a chance of a fall (`Trade::OnFoot` in
+  `regional/accidents.rs`, D51): on the way to food, water or the shop, on a
+  timed walk, exploring, or going home. From one summer half year at Oslo's
+  emergency clinic and how far people there walk
+  (`fixtures/reference/humans/walking_falls.json`).
+- Rough ground, ice, darkness and age do not change it: no figures were read.
+- Nobody falls in the simulated week, so its digest does not move.
+
 ## People step in when somebody is attacked — 2026-12-31
 
 - Grown people who see somebody hit may step in, by the odds filmed in 81

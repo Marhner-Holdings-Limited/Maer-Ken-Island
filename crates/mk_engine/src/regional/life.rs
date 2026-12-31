@@ -4132,6 +4132,9 @@ impl IslandLife {
             *self.labour_kcal.entry(id.clone()).or_insert(0.0) += extra.max(0.0);
             self.physiques
                 .record(&self.physique_models, &id, met, dt_s, carried_kg);
+            if !picking {
+                self.at_work(&id, Trade::OnFoot, dt_s);
+            }
             if let Some(h) = self.humans.registry.get_human_mut(&id) {
                 h.labour_met = Some(met);
                 if let Some(cell) = arrived {
@@ -4571,6 +4574,7 @@ impl IslandLife {
             }
         })?;
         for (id, s, load_kg) in walked {
+            self.at_work(&id, Trade::OnFoot, s);
             let Some(human) = self.humans.registry.get_human(&id) else {
                 continue;
             };
@@ -7045,7 +7049,7 @@ impl IslandLife {
             self.close_physique_days();
             self.industry_step(human_s as f64)?;
             self.town_work(human_s as f64)?;
-            self.up_at_home(human_s as f64);
+            self.up_and_about(human_s as f64);
             self.accidents_step()?;
             self.garden_step(human_s)?;
             self.economy_step()?;
