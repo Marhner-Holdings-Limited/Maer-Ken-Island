@@ -589,6 +589,9 @@ pub fn step_lifecycle(
     human.emotion.fear_for_their_life(nearness, dt_years);
     human.emotion.let_feelings_fade(dt_years);
     human.forgive_with_time(dt_years);
+    human
+        .autonomous_mind
+        .calm_down(super::emotion::hours(dt_years));
     human.advanced_memory = human.advanced_memory.step(
         &human.memory,
         &human.attention,

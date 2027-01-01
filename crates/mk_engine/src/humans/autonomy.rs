@@ -158,6 +158,21 @@ pub struct AutonomousExperience {
     pub resource_abundance: f64,
 }
 
+/// Share of episodes of anger that come to blows (Averill 1983,
+/// `anger_comes_to_blows` in the humans pack).
+const COMES_TO_BLOWS: f64 = 0.10;
+/// Keyed-RNG epoch for whether one does.
+const TEMPER_EPOCH: u32 = 0x5445_4D50;
+
+/// An episode of wanting to hit somebody more than anything else.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Temper {
+    /// Whether they are going to, and have not yet.
+    strikes: bool,
+    /// Hours since they last wanted to.
+    calm_h: f64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AutonomousMind {
     pub preferences: Vec<ActionPreference>,
@@ -180,6 +195,10 @@ pub struct AutonomousMind {
     /// What they have found out since birth, and what they make of it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub found_out: Vec<super::discovery::FoundOut>,
+    /// The episode of anger they are in, if it has them wanting to hit
+    /// somebody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temper: Option<Temper>,
 }
 
 impl Default for AutonomousMind {
@@ -202,11 +221,39 @@ impl Default for AutonomousMind {
             exploration_rate: 0.15,
             not_yet_known: Vec::new(),
             found_out: Vec::new(),
+            temper: None,
         }
     }
 }
 
 impl AutonomousMind {
+    /// They want to hit somebody more than anything else. Most who do keep
+    /// their hands to themselves: it is settled once for each episode of
+    /// anger, not again every minute it lasts, and a blow struck is the end
+    /// of it.
+    fn strikes_out(&mut self, human_id: u64, tick: u64, rng_registry: &RngRegistry) -> bool {
+        let temper = self.temper.get_or_insert_with(|| {
+            let key = RngKey::new(SubsystemId::Humans, human_id as u32, TEMPER_EPOCH, tick);
+            Temper {
+                strikes: rng_registry.gen_f64_01(key) < COMES_TO_BLOWS,
+                calm_h: 0.0,
+            }
+        });
+        temper.calm_h = 0.0;
+        std::mem::take(&mut temper.strikes)
+    }
+
+    /// Time passes. An episode is over once they have not wanted to hit
+    /// anybody for as long as anger lasts.
+    pub(super) fn calm_down(&mut self, hours: f64) {
+        if let Some(temper) = &mut self.temper {
+            temper.calm_h += hours;
+            if temper.calm_h >= super::emotion::Feeling::Anger.lasts_h() {
+                self.temper = None;
+            }
+        }
+    }
+
     /// Choose in their usual mood ([`Self::choose_in_mood`]).
     #[allow(clippy::too_many_arguments)]
     pub fn choose_action(
@@ -301,6 +348,8 @@ impl AutonomousMind {
         };
         let mut selected = ActionKind::Idle;
         let mut best_score = f64::NEG_INFINITY;
+        // What they do if they want to hit somebody and do not.
+        let mut instead = (ActionKind::Idle, f64::NEG_INFINITY);
         let in_context = self.context_preferences(observation);
         for (action, in_context) in ACTIONS.into_iter().zip(in_context) {
             // Hard gate, not just a zeroed drive score: without it, a large
@@ -355,6 +404,12 @@ impl AutonomousMind {
                 best_score = score;
                 selected = action;
             }
+            if action != ActionKind::Harm && score > instead.1 {
+                instead = (action, score);
+            }
+        }
+        if selected == ActionKind::Harm && !self.strikes_out(human_id, tick, rng_registry) {
+            selected = instead.0;
         }
         let action = AgentAction {
             kind: selected,
@@ -1220,7 +1275,7 @@ mod tests {
     }
 
     /// Nothing bars violence: someone full of hate, with no remorse and
-    /// somebody in reach, attacks. An ordinary person in a crowd does not.
+    /// somebody in reach, attacks as often as anger comes to blows. An ordinary person in a crowd does not.
     #[test]
     fn hate_without_remorse_turns_violent_and_ordinary_feeling_does_not() {
         let profile = HumanProfile::from_canonical_schema(
@@ -1238,7 +1293,7 @@ mod tests {
         (violent.active_malice, violent.vengeance_drive) = (1.0, 1.0);
         violent.offender_in_reach = true;
         let attacks = |dark_triad: &DarkTriadSnapshot| {
-            (0..200u64)
+            (0..2_000u64)
                 .filter(|tick| {
                     AutonomousMind::default()
                         .choose_action(
@@ -1261,8 +1316,45 @@ mod tests {
                 })
                 .count()
         };
-        assert!(attacks(&violent) > 100, "{}", attacks(&violent));
+        let share = attacks(&violent) as f64 / 2_000.0;
+        assert!((share - COMES_TO_BLOWS).abs() < 0.03, "{share}");
         assert_eq!(attacks(&ordinary), 0);
+    }
+
+    /// Settled afresh every minute, one feud came to 6,700 blows in six days.
+    #[test]
+    fn an_episode_of_anger_comes_to_blows_once_at_most() {
+        let rng = RngRegistry::new([7; 32]);
+        let blows_in_an_hour = |human: u64, mind: &mut AutonomousMind| {
+            (0..60u64)
+                .filter(|tick| {
+                    mind.calm_down(1.0 / 60.0);
+                    mind.strikes_out(human, *tick, &rng)
+                })
+                .count()
+        };
+        let blows: Vec<usize> = (0..1_000)
+            .map(|human| blows_in_an_hour(human, &mut AutonomousMind::default()))
+            .collect();
+        assert_eq!(blows.iter().max(), Some(&1));
+        let share = blows.iter().sum::<usize>() as f64 / 1_000.0;
+        assert!((share - COMES_TO_BLOWS).abs() < 0.03, "{share}");
+
+        // Calm for long enough, and the next time is another episode.
+        let mut mind = AutonomousMind::default();
+        blows_in_an_hour(1, &mut mind);
+        mind.calm_down(1.0);
+        assert!(mind.temper.is_some());
+        mind.calm_down(1.1);
+        assert!(mind.temper.is_none());
+    }
+
+    #[test]
+    fn anger_comes_to_blows_as_often_as_was_counted() {
+        use crate::validation::{default_reference_dir, ReferenceDomain, ReferenceLibrary};
+        let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
+        let item = library.item(ReferenceDomain::Humans, "anger_comes_to_blows");
+        assert_eq!(item.and_then(|i| i.point()), Some(COMES_TO_BLOWS));
     }
 
     #[test]

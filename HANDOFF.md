@@ -22,7 +22,10 @@
   does not reach is given other food (D85).
 - The second stopped on day 72: one fight of 18 blows killed somebody. An attack
   now injures as often as unarmed attacks were counted to, and a fight is one
-  attack however many blows it has (D77). Nobody is kept from hitting anybody.
+  attack however many blows it has (D77). With nobody dying of it, one feud then
+  came to 6,700 blows in six days and nine dead by day 72: whoever wanted to hit
+  somebody settled it afresh every minute. It is now settled once an episode of
+  anger, and comes to blows in one of ten. Nobody is kept from hitting anybody.
 - The founders' wages bill took them from $529,000 each to $193,000 in a year,
   because nobody could buy a home at the national price. Homes now sell for three
   years of the middle household's pay (D76).

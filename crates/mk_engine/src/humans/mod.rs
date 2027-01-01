@@ -1844,6 +1844,10 @@ fn strike(
     u: f64,
 ) -> Option<(String, u32)> {
     let same_fight = feel_the_violence(humans, attacker, victim, severity);
+    if !same_fight {
+        // Being hit is something new to be angry about.
+        humans[victim].autonomous_mind.temper = None;
+    }
     apply_harm(
         &mut humans[victim],
         severity,
@@ -1858,8 +1862,8 @@ fn strike(
 /// caller before a target is ever selected — this function assumes the
 /// target is already a legitimate one.
 ///
-/// Returns `Some((agent_id, age))` if this harm was lethal, so the caller can log the death and add it
-/// to the tick's death-event batch; `None` otherwise.
+/// Returns `Some((agent_id, age))` if this harm was lethal, so the caller can
+/// log the death and add it to the tick's death-event batch; `None` otherwise.
 fn apply_harm(target: &mut HumanBeing, severity: f64, u: f64) -> Option<(String, u32)> {
     // Tissue damage persists in `body.injury` and heals over days (see
     // `BodySnapshot::step`).
