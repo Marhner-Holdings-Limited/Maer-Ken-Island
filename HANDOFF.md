@@ -639,8 +639,8 @@ shortfalls, the founders asleep at home 103 of 104 sleeping hours.
   unless a person chooses it.
 - **Buying a home** (D76): a grown tenant can buy at the national median price if the bank
   would lend to them. On town wages almost nobody will.
-- **Clinic and school** (`regional/services.rs`, D71): with no government, the school charges
-  tuition and the clinic charges for consultations.
+- **Clinic and school** (`regional/services.rs`, D71): with no government, the clinic
+  charges for consultations. The school charged tuition until 2027-01-01; now it is free and Gem-D pays its staff.
 - **Bottled gas and petrol** (`regional/bottled_gas.rs`, D73, D74): homes buy gas only by
   choosing to. The refinery makes petrol, refills the estate's, and stops when a tank is full.
 - **Sheep** (D75): the estate farm keeps the smallest flock safe from inbreeding and sells lamb.

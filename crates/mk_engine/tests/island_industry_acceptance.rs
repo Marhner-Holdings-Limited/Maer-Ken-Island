@@ -206,14 +206,13 @@ fn slow_a_year_of_industry_and_money_closes_every_ledger_and_resumes_exactly() {
     }
     for home in &housing.homes {
         eprintln!(
-            "  {}: {} living, rent owed ${:.0}, power owed ${:.0} (connected {}), school owed \
-             ${:.0}, evicted {}, owner {:?}, {:.0} kWh, {:.1} kg gas",
+            "  {}: {} living, rent owed ${:.0}, power owed ${:.0} (connected {}), \
+             evicted {}, owner {:?}, {:.0} kWh, {:.1} kg gas",
             home.tenancy.house_label,
             households.get(&home.household).map_or(0, Vec::len),
             home.tenancy.rent_billing.owed as f64 / 100.0,
             home.power_bill.owed as f64 / 100.0,
             home.power_bill.connected,
-            home.school_bill.owed as f64 / 100.0,
             home.tenancy.evicted,
             home.owner,
             home.meters.kwh_total,

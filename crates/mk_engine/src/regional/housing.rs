@@ -201,7 +201,6 @@ pub struct TownHome {
     pub power_bill: BillingAccount,
     /// Water and wastewater.
     pub water_bill: BillingAccount,
-    pub school_bill: BillingAccount,
     /// Consultations with the doctor its people have come to need.
     pub care_due: f64,
     /// What is left in the bottle of gas its people bought to cook on.
@@ -228,7 +227,6 @@ impl TownHome {
         self.tenancy = Tenancy::new(self.tenancy.house_label.clone(), tenant, 0);
         self.power_bill = BillingAccount::new();
         self.water_bill = BillingAccount::new();
-        self.school_bill = BillingAccount::new();
         self.care_due = 0.0;
     }
 }
@@ -278,8 +276,6 @@ pub struct TownPower {
 pub struct TownHousing {
     pub homes: Vec<TownHome>,
     pub power: Option<TownPower>,
-    /// Hours taught at the school since the last bills.
-    pub taught_h: f64,
     /// Households put out of their home that friends have taken in, by whose
     /// home they are staying in.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -485,7 +481,6 @@ impl IslandLife {
                 meters: Meters::default(),
                 power_bill: BillingAccount::new(),
                 water_bill: BillingAccount::new(),
-                school_bill: BillingAccount::new(),
                 care_due: 0.0,
                 gas: HomeGas::default(),
                 fire: HomeFire::default(),
@@ -508,7 +503,6 @@ impl IslandLife {
         self.housing = Some(TownHousing {
             homes,
             power,
-            taught_h: 0.0,
             guests: BTreeMap::new(),
             moved: BTreeMap::new(),
             founders_housework_s: 0.0,
@@ -900,9 +894,6 @@ impl IslandLife {
             return Ok(());
         }
         let households = self.town_households();
-        let services = self.service_models()?;
-        let taught_h = self.housing.as_ref().map_or(0.0, |h| h.taught_h);
-        let taught = self.share_taught(taught_h, month_s);
         let models = self.housing_models()?;
         let mut bills = Vec::new();
         for (household, members) in &households {
@@ -918,14 +909,6 @@ impl IslandLife {
                 .cloned()
                 .collect();
             let food = self.month_of_food_cents(members, month_s)?;
-            let pupils = members
-                .iter()
-                .filter_map(|id| self.humans.registry.get_human(id))
-                .filter(|h| {
-                    (town::SCHOOL_FROM..town::CHILD_UNDER).contains(&h.development.age_years)
-                })
-                .count();
-            let tuition = services.tuition_cents(pupils, month_s, taught);
             let earned = self.paid_since(members, at_s.saturating_sub(month_s));
             // Nobody has been round for it.
             let rent = if self.is_neglected(town::HOMES) {
@@ -933,7 +916,7 @@ impl IslandLife {
             } else {
                 models.rent_cents_per_month(month_s, earned)
             };
-            bills.push((household.clone(), payers, food, tuition, rent, earned));
+            bills.push((household.clone(), payers, food, rent, earned));
         }
         let (Some(housing), Some(money), Some(tariffs)) = (
             self.housing.as_mut(),
@@ -942,10 +925,9 @@ impl IslandLife {
         ) else {
             return Ok(());
         };
-        housing.taught_h = 0.0;
         let mut cut_off: Vec<(String, bool)> = Vec::new();
         let mut back_home: Vec<String> = Vec::new();
-        for (household, payers, food, tuition, rent, earned) in bills {
+        for (household, payers, food, rent, earned) in bills {
             let Some(home) = housing.homes.iter_mut().find(|h| h.household == household) else {
                 continue;
             };
@@ -988,16 +970,11 @@ impl IslandLife {
             let used = home.meters.read(tariffs);
             home.power_bill.bill(at_s, used.electricity);
             home.water_bill.bill(at_s, used.water);
-            // The school stops teaching those who have paid nothing for a month.
-            if home.school_bill.connected {
-                home.school_bill.bill(at_s, tuition);
-            }
             for payer in &payers {
                 for (account, supplier) in [
                     (&mut home.tenancy.rent_billing, town::HOMES),
                     (&mut home.power_bill, town::POWER),
                     (&mut home.water_bill, town::HOMES),
-                    (&mut home.school_bill, town::SCHOOL),
                 ] {
                     budget -= money
                         .pay_bill(at_s, payer, account, supplier, budget)
@@ -1013,7 +990,6 @@ impl IslandLife {
             if on != had_water {
                 cut_off.push((household.clone(), on));
             }
-            home.school_bill.review(at_s, month_s);
             if home.tenancy.rent_billing.owed == 0 {
                 home.tenancy.arrears_notice = None;
             }

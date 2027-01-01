@@ -319,7 +319,6 @@ fn new_home(homes: &[TownHome], on_estate: bool) -> TownHome {
         meters: Meters::default(),
         power_bill: BillingAccount::new(),
         water_bill: BillingAccount::new(),
-        school_bill: BillingAccount::new(),
         care_due: 0.0,
         gas: HomeGas::default(),
         fire: HomeFire::default(),

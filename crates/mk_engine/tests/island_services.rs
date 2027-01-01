@@ -1,5 +1,5 @@
-//! What the school and clinic are paid: tuition for teaching that was done,
-//! and a fee for each visit to a doctor who is at work.
+//! The school is free and Gem-D pays its staff; the clinic is paid a fee for
+//! each visit to a doctor who is at work.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -7,7 +7,8 @@ use std::sync::Arc;
 use mk_core::canon::CanonLocked;
 use mk_engine::humans::ActionKind;
 use mk_engine::regional::actions::{NativeTimedActionCommand, TimedActionRequest};
-use mk_engine::regional::economy::money::Holder;
+use mk_engine::regional::commands::IslandCommand;
+use mk_engine::regional::economy::money::{Holder, Movement};
 use mk_engine::regional::life::IslandLife;
 use mk_engine::regional::services::ServiceModels;
 use mk_engine::regional::town::{household_of, HEALTH, SCHOOL};
@@ -40,19 +41,6 @@ fn models() -> ServiceModels {
 
 fn balance(life: &IslandLife, holder: Holder) -> i64 {
     life.money.as_ref().unwrap().ledger.balance(&holder)
-}
-
-#[test]
-fn tuition_is_only_for_teaching_that_was_done() {
-    let m = models();
-    let month = 30 * 86_400;
-    let whole = m.tuition_cents(1, month, 1.0);
-    assert_eq!(m.tuition_cents(1, month, 0.0), 0);
-    assert_eq!(m.tuition_cents(0, month, 1.0), 0);
-    assert!((m.tuition_cents(1, month, 0.5) * 2 - whole).abs() <= 1);
-    // Twelve-odd months make a year's $14,200.
-    let year = whole as f64 * 365.25 / 30.0;
-    assert!((year - 1_420_000.0).abs() < 100.0, "{year}");
 }
 
 /// The doctor at work in the town, and a neighbour whose household needs
@@ -146,25 +134,34 @@ fn nobody_sees_a_doctor_who_is_not_at_work() {
 }
 
 #[test]
-fn a_family_is_billed_for_a_taught_month_and_not_for_an_untaught_one() {
-    for (taught_h, billed) in [(0.0, false), (10_000.0, true)] {
-        let mut life = island();
-        if !billed {
-            // Nor does anybody teach in the month's last minute.
-            let school = life.money.as_mut().unwrap().enterprises.iter_mut();
-            school
-                .filter(|e| e.name == SCHOOL)
-                .for_each(|e| e.staff.clear());
-        }
-        let now = life.sim_time_s;
-        life.housing.as_mut().unwrap().taught_h = taught_h;
-        life.money.as_mut().unwrap().next_month_s = now + 1;
+fn school_is_free_and_gem_d_pays_its_staff() {
+    let mut life = island();
+    let school = Holder::Enterprise(SCHOOL.into());
+    let now = life.sim_time_s;
+    // A month's bills and a payday, for work that was done.
+    let money = life.money.as_mut().unwrap();
+    money.next_month_s = now + 1;
+    let at_school = money.enterprises.iter_mut().find(|e| e.name == SCHOOL);
+    let teacher = &mut at_school.unwrap().staff[0];
+    teacher.hours_unpaid = 10.0;
+    let teacher = Holder::Person(teacher.person.clone());
+    life.apply_command(IslandCommand::RunEnterprisePayroll)
+        .expect("payday is called");
+    let paid = |life: &IslandLife| balance(life, teacher.clone());
+    let before = paid(&life);
+    for _ in 0..3 * 1_440 {
         life.advance(60).unwrap();
-        let homes = &life.housing.as_ref().unwrap().homes;
-        // Nobody has money at the start, so what was billed is still owed.
-        assert_eq!(homes.iter().any(|h| h.school_bill.owed > 0), billed);
-        assert!(life.money.as_ref().unwrap().enterprise(SCHOOL).is_some());
+        if paid(&life) > before {
+            break;
+        }
     }
+    assert!(paid(&life) > before, "the teacher was paid");
+    let from = |who: Holder| Movement::Paid { from: who };
+    let gem_d = from(Holder::Person("Gem-D".into()));
+    let log = life.money.as_ref().unwrap().ledger.log();
+    let mut taken = log.iter().filter(|t| t.to == school).map(|t| &t.movement);
+    assert!(taken.clone().any(|m| *m == gem_d));
+    assert!(taken.all(|m| *m == gem_d), "nobody else pays it");
 }
 
 fn school_hours(life: &IslandLife) -> f64 {
@@ -173,7 +170,7 @@ fn school_hours(life: &IslandLife) -> f64 {
 }
 
 #[test]
-fn a_teacher_at_the_doctors_is_neither_teaching_nor_paid() {
+fn a_teacher_at_the_doctors_is_not_paid_for_it() {
     let mut life = island();
     a_patient_and_the_doctor(&mut life);
     let school = life.money.as_ref().unwrap().enterprise(SCHOOL).unwrap();
@@ -206,11 +203,10 @@ fn a_teacher_at_the_doctors_is_neither_teaching_nor_paid() {
     life.advance(60).unwrap();
     assert!(life.actions.has_active(&teacher), "still at the doctor's");
     assert_eq!(school_hours(&life), 0.0);
-    assert_eq!(life.housing.as_ref().unwrap().taught_h, 0.0);
 }
 
 #[test]
-fn an_administrators_hours_are_paid_but_are_not_teaching() {
+fn an_administrators_hours_are_paid() {
     let mut life = island();
     let staff = life.money.as_mut().unwrap().enterprises.iter_mut();
     staff
@@ -224,5 +220,4 @@ fn an_administrators_hours_are_paid_but_are_not_teaching() {
         }
     }
     assert!(school_hours(&life) > 0.0, "somebody worked");
-    assert_eq!(life.housing.as_ref().unwrap().taught_h, 0.0);
 }

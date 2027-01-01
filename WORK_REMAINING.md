@@ -714,8 +714,8 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
   Staff hours: a member of staff who is awake in the town and whose own choice is a working
   action (gather, mine, build, craft, transfer, code; not rest, food, water, shelter or company)
   works that time at their job, on the books for the next pay run; nobody is rostered (R14).
-  Done 2026-12-28: each household has a home on the town cell (D70), the school charges tuition
-  and the practice charges for consultations (D71; there is no government to fund either, D62).
+  Done 2026-12-28: each household has a home on the town cell (D70), the school is free
+  (it charged tuition until 2027-01-01) and the practice charges for consultations (D71; there is no government to fund either, D62).
   Left: the town's other enterprises' openings; fees do not cover the practice's wages.
 - **Files:** create `regional/town.rs`, `fixtures/island/workforce.json` (generated from the seed);
   generalise `regional/estate_layout.rs` to any high-detail site.
