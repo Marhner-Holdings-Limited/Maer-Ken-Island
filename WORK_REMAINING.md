@@ -10,6 +10,9 @@
 - **Release, Slow, Render, Benchmark & Audit Verification (2026-12-03, `48c1798` + `WEEK_DIGEST` re-pin):**
   - `--release` `slow_a_year_of_island_weather_matches_the_reference_packs`: **1/1 passed** (`62.78s`).
   - `--release` `slow_a_week_on_the_island_matches_the_reference_packs`: **1/1 passed** (`92.70s`), owner-approved re-pin to `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5` (`28,563` audits, `0` shortfalls, `108` economy events, `200,000` trees, `471 g C/m²/yr`).
+  - Re-pinned 2027-01-01 to `94f7936440695670b8482d72bc094fbf2c3c3057cff54a09c516b9c14b0f601a`:
+    everything is Gem-D's, and every home has a log burner and firewood (D61, D106). 199,046 audits
+    closed, no food or water shortfalls.
   - Re-pinned 2027-01-01 to `21f5411589753cf338f5dbe268a4992ea22b257f1ab86a497ab81f6e2f576bc1`:
     the town's families are founded with brothers and sisters at least a pregnancy and its
     infertile months apart, and mothers make milk for each of their babies. 195,565 audits

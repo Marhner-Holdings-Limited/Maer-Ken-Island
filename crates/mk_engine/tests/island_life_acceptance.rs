@@ -401,7 +401,14 @@ const DAY: u64 = 86_400;
 /// founded with brothers and sisters a pregnancy apart and mothers to make
 /// milk for each of their babies (D85). The rest of the test passed first:
 /// 195,565 audits closed and nobody went short of food or water.
-const WEEK_DIGEST: &str = "21f5411589753cf338f5dbe268a4992ea22b257f1ab86a497ab81f6e2f576bc1";
+///
+/// Re-pinned again on 2027-01-01, from 21f54115..., when everything came to be
+/// Gem-D's, with $20 million to start, and every home to have a log burner and
+/// its own firewood (D61, D106). The rest of the test passed first: 199,046
+/// audits closed and nobody went short of food or water. Time at the table with
+/// dinner still on the stove is now counted apart from eating: Gem-D ate for 69
+/// minutes a day and Gem-K for 68.
+const WEEK_DIGEST: &str = "94f7936440695670b8482d72bc094fbf2c3c3057cff54a09c516b9c14b0f601a";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
