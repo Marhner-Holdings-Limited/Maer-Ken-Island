@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock};
 use mk_core::canon::CanonLocked;
 use mk_core::flux::Ledger;
 use mk_core::human::BiologicalSex;
+use mk_engine::regional::economy::money::Holder;
 use mk_engine::regional::energy::FuelKind;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::materials::{composition, Material};
@@ -114,6 +115,38 @@ fn the_estates_staff_live_in_their_own_cottages_on_the_estate_rent_free() {
             assert_eq!(stands(&life, &id), lives, "{id}");
         }
     }
+}
+
+/// Gem-D and Gem-K own every business between them, half each, and nobody
+/// has bought a home from them yet.
+#[test]
+fn the_founders_own_every_business_and_every_home() {
+    let life = started();
+    let money = life.money.as_ref().unwrap();
+    assert!(!money.enterprises.is_empty());
+    let halves = ["Gem-D", "Gem-K"].map(|id| (Holder::Person(id.into()), 0.5));
+    for business in &money.enterprises {
+        assert_eq!(business.shareholders, halves, "{}", business.name);
+    }
+    let homes = &life.housing.as_ref().expect("homes").homes;
+    assert!(homes.iter().all(|h| h.owner.is_none()));
+}
+
+/// Only the founders and their children live in the founders' house: everybody
+/// else has a home in the town or a cottage of their own.
+#[test]
+fn nobody_but_the_founders_lives_in_their_house() {
+    let life = started();
+    let households = life.town_households();
+    let housed: BTreeSet<&String> = households.values().flatten().collect();
+    let in_the_house: BTreeSet<String> = life
+        .humans
+        .registry
+        .iter()
+        .map(|h| h.agent_id().to_string())
+        .filter(|id| !housed.contains(id))
+        .collect();
+    assert_eq!(in_the_house, ["Gem-D", "Gem-K"].map(String::from).into());
 }
 
 #[test]
