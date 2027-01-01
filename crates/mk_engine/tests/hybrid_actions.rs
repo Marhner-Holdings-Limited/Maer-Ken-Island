@@ -642,6 +642,8 @@ fn walk_to(life: &mut IslandLife, id: &str, to: (usize, usize), command: &str) {
 #[test]
 fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
     let mut life = island();
+    // No farm: what it kills for the shop would be counted with the catch.
+    life.stall = None;
     let (coast_land, dock_sea, _) = find_coastal_pair_and_open_sea(&life);
 
     let fisher_id = match life

@@ -287,12 +287,13 @@ impl StallModels {
         let month_s = year_s / 12.0;
         let (planting, digging) = (into(self.planting), into(self.digging));
         let both_end = self.digging.0 + self.digging.1;
-        let in_the_field = (both_end - self.planting.0).rem_euclid(12.0);
+        let winter = (self.planting.0 - both_end).rem_euclid(12.0);
         PotatoYear {
             growing: planting.map_or(0.0, |_| YEAR_S / (self.planting.1 * month_s)),
-            working: YEAR_S / (in_the_field * month_s),
+            working: YEAR_S / year_s,
             digging_left_s: digging.map(|into| (self.digging.1 - into) * month_s),
-            in_the_ground_kg: 0.0,
+            winter_s: winter * month_s,
+            ..PotatoYear::default()
         }
     }
 
@@ -646,11 +647,8 @@ impl IslandLife {
         }
         let (month, year_s) = (self.month_of_the_year(), self.canon.orbital_period_s);
         if let (Some(stall), Some(models)) = (self.stall.as_mut(), self.stall_models.as_ref()) {
-            let was = stall.garden.potato_year.take().unwrap_or_default();
-            stall.garden.potato_year = Some(PotatoYear {
-                in_the_ground_kg: was.in_the_ground_kg,
-                ..models.potato_year(month, year_s)
-            });
+            let season = stall.garden.potato_year.get_or_insert_default();
+            season.becomes(models.potato_year(month, year_s));
         }
         // An animal is killed when the shop has less meat than a few days'.
         let low_kg = self.town_eats_kgc_per_day()? / composition(Material::Meat).carbon_per_kg;
@@ -1099,11 +1097,8 @@ mod tests {
         // From the start of April, when the last crop is in.
         for step in 0..steps {
             let month = (3.0 + 12.0 * f64::from(step) / f64::from(steps)) % 12.0;
-            let was = garden.potato_year.take().unwrap_or_default();
-            garden.potato_year = Some(PotatoYear {
-                in_the_ground_kg: was.in_the_ground_kg,
-                ..models.potato_year(month, year_s)
-            });
+            let season = garden.potato_year.get_or_insert_default();
+            season.becomes(models.potato_year(month, year_s));
             hours += garden.hours_per_year(&models.garden) * dt_s / YEAR_S;
             let before = garden.total_harvested_crop_kg;
             garden.step(&models.garden, dt_s, 0.0).unwrap();
@@ -1118,6 +1113,11 @@ mod tests {
         }
         let labour = 2.0 * 154.19 * 8.0;
         assert!((hours - labour).abs() < 0.01 * labour, "{hours} h");
+
+        // Ground nobody dug over in winter grows nothing.
+        let mut idle = PotatoYear::default();
+        idle.becomes(models.potato_year(8.0, year_s));
+        assert!(idle.growing > 1.0 && idle.dug_over == 0.0);
     }
 
     #[test]

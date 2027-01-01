@@ -274,37 +274,45 @@ pub struct PotatoYear {
     /// How many times faster than over an even year the crop is made now; 0
     /// out of the growing season.
     pub growing: f64,
-    /// The same for the work, while there is any in the field.
+    /// The same for the work, which goes on all year.
     pub working: f64,
     /// Time left to dig the crop in (s), once it is ready.
     pub digging_left_s: Option<f64>,
     /// Grown and not yet dug.
     pub in_the_ground_kg: f64,
+    /// How long the winter is (s), between one crop and the next, when the
+    /// ground is dug over.
+    pub winter_s: f64,
+    /// The part of the ground dug over for the next crop.
+    pub dug_over: f64,
 }
 
 impl PotatoYear {
-    fn work(&self) -> f64 {
-        let to_dig = self.digging_left_s.is_some() && self.in_the_ground_kg > 0.0;
-        if self.growing > 0.0 || to_dig {
-            self.working
-        } else {
-            0.0
-        }
+    /// The season as `now` has it, with what is in the ground carried over.
+    pub fn becomes(&mut self, now: Self) {
+        let winter_begins = self.digging_left_s.is_some() && now.digging_left_s.is_none();
+        *self = Self {
+            in_the_ground_kg: self.in_the_ground_kg,
+            dug_over: if winter_begins { 0.0 } else { self.dug_over },
+            ..now
+        };
     }
 
     /// `kg` more, had it been an even year, in `dt_s` of work. Returns what
-    /// was dug meanwhile.
+    /// was dug up meanwhile.
     fn grow_and_dig(&mut self, kg: f64, dt_s: f64) -> f64 {
-        self.in_the_ground_kg += kg * self.growing;
+        // Nothing grows where nobody dug the ground over.
+        self.in_the_ground_kg += kg * self.growing * self.dug_over;
         match self.digging_left_s {
             Some(left_s) => {
                 let dug = self.in_the_ground_kg * (dt_s / left_s.max(dt_s).max(1.0)).min(1.0);
                 self.in_the_ground_kg -= dug;
                 dug
             }
-            // What nobody dug in time rots where it grew.
             None if self.growing <= 0.0 => {
+                // What nobody dug up in time rots where it grew.
                 self.in_the_ground_kg = 0.0;
+                self.dug_over = (self.dug_over + dt_s / self.winter_s.max(1.0)).min(1.0);
                 0.0
             }
             None => 0.0,
@@ -465,7 +473,7 @@ impl FoodTimberEstate {
                 .map(|&(crop, ha)| {
                     let season = self.potato_year.as_ref();
                     let pace = season.filter(|_| crop == Crop::Potatoes);
-                    ha * l.crop_ha(crop) * pace.map_or(1.0, PotatoYear::work)
+                    ha * l.crop_ha(crop) * pace.map_or(1.0, |p| p.working)
                 })
                 .sum::<f64>()
             + (self.livestock.ewes + self.livestock.rams) * l.ewe

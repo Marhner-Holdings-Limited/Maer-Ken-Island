@@ -1364,6 +1364,8 @@ pub struct TownHomeView {
     /// Who bought it, if anybody has: it pays no rent.
     pub owner: Option<String>,
     pub evicted: bool,
+    /// The ground cell it stands on.
+    pub cell: Option<(usize, usize)>,
     pub rent_cents_per_month: i64,
     pub rent_owed_cents: i64,
     pub power_owed_cents: i64,
@@ -1478,6 +1480,11 @@ fn town(life: &IslandLife) -> TownView {
                 people: households.get(&h.household).map_or(0, Vec::len),
                 owner: h.owner.clone(),
                 evicted: h.tenancy.evicted,
+                cell: if h.on_estate {
+                    life.farm_cell()
+                } else {
+                    life.town_cell
+                },
                 rent_cents_per_month: h.tenancy.rent_cents_per_month,
                 rent_owed_cents: h.tenancy.rent_billing.owed,
                 power_owed_cents: h.power_bill.owed,

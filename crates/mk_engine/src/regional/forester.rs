@@ -94,20 +94,22 @@ impl IslandLife {
     }
 
     /// Whether the town is short of a home: none stands empty, and a home is
-    /// full past its beds or partners have to live apart.
+    /// full past its beds or partners have to live apart; or somebody who
+    /// works on the estate has no cottage there.
     pub fn a_home_is_wanted(&self) -> bool {
-        self.empty_home(1).is_none()
-            && (self.a_home_is_too_full()
-                || self.townsfolk.iter().any(|a| {
-                    self.partner_of(a).is_some_and(|b| {
-                        let (of_a, of_b) = (self.town_household(a), self.town_household(&b));
-                        of_a.is_some()
-                            && of_b.is_some()
-                            && of_a != of_b
-                            && self.would_help(a, &b, Closeness::CloseFriend)
-                            && self.would_help(&b, a, Closeness::CloseFriend)
-                    })
-                }))
+        self.a_cottage_is_wanted()
+            || self.empty_home(1).is_none()
+                && (self.a_home_is_too_full()
+                    || self.townsfolk.iter().any(|a| {
+                        self.partner_of(a).is_some_and(|b| {
+                            let (of_a, of_b) = (self.town_household(a), self.town_household(&b));
+                            of_a.is_some()
+                                && of_b.is_some()
+                                && of_a != of_b
+                                && self.would_help(a, &b, Closeness::CloseFriend)
+                                && self.would_help(&b, a, Closeness::CloseFriend)
+                        })
+                    }))
     }
 
     /// Hours of work waiting for the forester.
@@ -226,13 +228,14 @@ impl IslandLife {
                 .build(Material::Wood, timber.in_the_walls_kg)
                 .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
         }
+        let on_estate = self.a_cottage_is_wanted();
         let Some(housing) = self.housing.as_mut() else {
             return Ok(());
         };
         housing.home_built_h += hours / slower;
         if housing.home_built_h >= HOUSE_H {
             housing.home_built_h = 0.0;
-            housing.homes.push(new_home(&housing.homes));
+            housing.homes.push(new_home(&housing.homes, on_estate));
             self.skills
                 .practise(&self.learning, id, Task::Building, 1.0, now_s);
         }
@@ -249,15 +252,20 @@ impl IslandLife {
     }
 }
 
-/// The town's next home, with nobody in it yet.
-fn new_home(homes: &[TownHome]) -> TownHome {
+/// The next home, with nobody in it yet: in the town, or a cottage for the
+/// estate's staff.
+fn new_home(homes: &[TownHome], on_estate: bool) -> TownHome {
     let taken = |n: u32| homes.iter().any(|h| h.household == format!("{BUILT}{n}"));
     let n = (1..).find(|n| !taken(*n)).expect("a number is free");
     TownHome {
         household: format!("{BUILT}{n}"),
-        on_estate: false,
+        on_estate,
         bedrooms: BEDROOMS,
-        tenancy: Tenancy::new(format!("New House {n}"), String::new(), 0),
+        tenancy: Tenancy::new(
+            format!("New {} {n}", if on_estate { "Cottage" } else { "House" }),
+            String::new(),
+            0,
+        ),
         meters: Meters::default(),
         power_bill: BillingAccount::new(),
         water_bill: BillingAccount::new(),

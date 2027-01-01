@@ -20,8 +20,14 @@
   checks that what the owner decided is there. Add to it with every decision.
 - The week's digest is
   `eee64ff9cd1ba0f83ac8d46d1df6ce8f67c632c49ec9d0cd4ff65b0ea20f90de`.
-- Next: the farm's crops by season. It will have to open with a store that lasts
-  to the first harvest, and something for its growers to do in winter.
+- Potatoes are planted from August to December and dug up from December to
+  March, by where the sun is. The ground is dug over by hand in between. The
+  island starts late in March with a full harvest in store (D69).
+- Whoever takes a job on the estate later moves into a cottage there, which the
+  forester builds (D101). Only the founders' household works the founders' trees
+  and woodpile, besides the staff paid to.
+- Next: vegetables other than potatoes, and a fishery, which needs a cited size
+  for the island's fish stocks.
 
 ## The founders cover the farm's pay — 2026-12-31
 

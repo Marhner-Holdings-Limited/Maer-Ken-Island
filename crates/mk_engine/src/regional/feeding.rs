@@ -892,13 +892,12 @@ mod tests {
     fn a_child_nobody_feeds_starves() {
         let mut life = island();
         let child = with_child(&mut life, 3.0);
-        for id in ["Gem-D", "Gem-K"] {
-            life.humans
-                .registry
-                .get_human_mut(id)
-                .unwrap()
-                .profile
-                .status = HumanStatus::Dead;
+        // Anybody grown who is near would feed them: the house's cooks do,
+        // and so do the people in the cottages.
+        for human in life.humans.registry.get_all_humans_mut() {
+            if human.agent_id() != child {
+                human.profile.status = HumanStatus::Dead;
+            }
         }
         let before = hunger(&life, &child);
         for _ in 0..48 {

@@ -2014,6 +2014,8 @@ impl IslandLife {
             .iter()
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
             .filter(|h| !self.actions.has_active(h.agent_id()))
+            // The estate's trees, tools and woodpile are the household's.
+            .filter(|h| !self.townsfolk.contains(h.agent_id()))
             .map(|h| h.agent_id().to_string())
             .collect();
         ids.sort();
@@ -2733,6 +2735,7 @@ impl IslandLife {
                 .registry
                 .iter()
                 .filter(|human| human.agent_id() > primary_id)
+                .filter(|human| !self.townsfolk.contains(human.agent_id()))
                 .filter(|human| matches!(human.profile.status, mk_core::human::HumanStatus::Alive))
                 .filter(|human| human.economy_action.kind == crate::humans::ActionKind::Gather)
                 .filter(|human| {
@@ -6433,7 +6436,7 @@ impl IslandLife {
                 matches!(
                     self.positions.0.get(h.agent_id()).map(|p| p.space),
                     Some(Space::Outdoors)
-                ) && self.at_home(self.standing_cell(h.agent_id(), rows, cols))
+                ) && self.is_at_home(h.agent_id(), self.standing_cell(h.agent_id(), rows, cols))
             })
             .map(|h| (h.agent_id().to_string(), LabourBody::from_human(h)))
             .collect()

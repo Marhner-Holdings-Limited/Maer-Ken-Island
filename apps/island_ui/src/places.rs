@@ -77,11 +77,14 @@ pub fn symbols(
     };
     let mut out = Vec::new();
     if let Some((town, cell)) = town.and_then(|t| Some((t, t.cell?))) {
-        let (mut ring, mut in_ring) = (1, 0);
+        // How far round its own cell's rings the next home goes.
+        let mut next = std::collections::BTreeMap::new();
         for home in &town.homes {
-            let holds = FIRST_RING * ring;
-            let turn = std::f64::consts::TAU * in_ring as f64 / holds as f64;
-            let reach = 2.0 * SYMBOL_CELLS * ring as f64;
+            let cell = home.cell.unwrap_or(cell);
+            let (ring, in_ring) = next.entry(cell).or_insert((1, 0));
+            let holds = FIRST_RING * *ring;
+            let turn = std::f64::consts::TAU * *in_ring as f64 / holds as f64;
+            let reach = 2.0 * SYMBOL_CELLS * *ring as f64;
             if let Some(base) = stand(terrain, cell, (reach * turn.cos(), reach * turn.sin())) {
                 out.push(Symbol {
                     kind: if home.evicted || home.people == 0 {
@@ -93,9 +96,9 @@ pub fn symbols(
                     width,
                 });
             }
-            in_ring += 1;
-            if in_ring == holds {
-                (ring, in_ring) = (ring + 1, 0);
+            *in_ring += 1;
+            if *in_ring == holds {
+                (*ring, *in_ring) = (*ring + 1, 0);
             }
         }
     }
@@ -148,6 +151,7 @@ mod tests {
                     label: "Town House".into(),
                     people: 2,
                     evicted: false,
+                    cell: None,
                 };
                 homes
             ],
@@ -163,6 +167,19 @@ mod tests {
                 assert!(a.base.distance(&b.base) > a.width, "{a:?} on {b:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_estate_staff_s_cottages_are_drawn_on_the_estate() {
+        let mut t = town(3);
+        t.homes[1].cell = Some((5, 5));
+        let drawn = symbols(&terrain(), Some(&t), &[], &[]);
+        let near = |i: usize, cell| {
+            let at = stand(&terrain(), cell, (0.0, 0.0)).unwrap();
+            drawn[i].base.distance(&at) < 5.0 * drawn[i].width
+        };
+        assert!(near(0, (20, 20)) && near(1, (5, 5)) && near(2, (20, 20)));
+        assert!(!near(1, (20, 20)));
     }
 
     #[test]
