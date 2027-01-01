@@ -62,7 +62,9 @@ patch, 4 km at 5 m (800 x 800). `regional/levels.rs` moves fields between them.
 | `grid.rs` | Overhead lines (BS 215 ACSR, IEC 60038 voltages, AS/NZS 3000 5% drop), I²R losses, and a radial `Grid` that dispatches in merit order and sheds the lowest-priority loads. |
 
 The default island: a 25 kW Francis on 138 m of head beside the estate, an 11 kV line to the
-house, and a 2 MW town site 129 m lower on the same river.
+house, and a town site 129 m lower on the same river, chosen with room for 2 MW. What is built
+there is a quarter more than the homes need, 22.4 kW for the first 21, and it is made bigger as
+the town grows (D70).
 
 ## Persistence, determinism, the outside world
 
