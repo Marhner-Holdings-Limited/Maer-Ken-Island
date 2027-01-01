@@ -3232,14 +3232,15 @@ mod tests {
     #[test]
     fn apply_harm_damages_body_and_emotion() {
         let mut target = HumanBeing::new("harm-target".to_string(), BiologicalSex::Female);
-        let vital_before = target.body.vital_energy;
+        let skin_before = target.skin.integrity;
         let fear_before = target.emotion.current.fear;
         let trust_before = target.social_systems.social_trust;
 
         let result = apply_harm(&mut target, 0.3, 0.1);
 
         assert!(result.is_none(), "a minor injury should not be lethal");
-        assert!(target.body.vital_energy < vital_before);
+        assert!(target.body.injury > 0.0);
+        assert!(target.skin.integrity < skin_before);
         assert!(target.emotion.current.fear > fear_before);
         assert!(target.social_systems.social_trust < trust_before);
         assert!(!target.last_action_success);
@@ -3371,7 +3372,7 @@ mod tests {
             person("next cell", 3),
         ];
         humans[2].time_together.insert("victim".into(), 300.0);
-        assert!(apply_harm(&mut humans[1], 0.2).is_none());
+        assert!(apply_harm(&mut humans[1], 0.2, 0.1).is_none());
         feel_the_violence(&mut humans, 0, 1, 0.2);
         let stirred = |who: usize, feeling| humans[who].emotion.stirred(feeling);
         use emotion::Feeling::*;
