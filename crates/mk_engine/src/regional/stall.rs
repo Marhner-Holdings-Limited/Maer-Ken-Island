@@ -1305,9 +1305,9 @@ mod tests {
                 "{crop:?}: {got} of {full} kg"
             );
         }
-        for month in 0..12 {
-            assert_eq!(dug[0][month] > 0.0, month < 2, "onions in month {month}");
-            assert_eq!(dug[1][month] > 0.0, month < 3, "pumpkins in month {month}");
+        for (month, (onions, pumpkins)) in dug[0].iter().zip(&dug[1]).enumerate() {
+            assert_eq!(*onions > 0.0, month < 2, "onions in month {month}");
+            assert_eq!(*pumpkins > 0.0, month < 3, "pumpkins in month {month}");
         }
         // Eaten at what people want, and going bad meanwhile, the store is
         // empty as the next crop comes in.
