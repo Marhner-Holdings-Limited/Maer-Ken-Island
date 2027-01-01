@@ -393,9 +393,10 @@ const DAY: u64 = 86_400;
 /// Re-pinned again on 2027-01-01, from f4a9975f..., when the estate got its
 /// staff, cottages and herds and a farm that feeds everybody through the
 /// seasons, and the town people to run its utilities and water in its pipes
-/// (D69, D99 to D103). The rest of the test passed first: 199,658 audits
+/// (D69, D99 to D103), and for the fish, vegetables and smaller power plant
+/// (D70, D104, D105). The rest of the test passed first: 203,983 audits
 /// closed and nobody went short of food or water.
-const WEEK_DIGEST: &str = "272458505a65211197f6887e2d15ee2507bf119ad8b0fdc23b91ed3a4f364223";
+const WEEK_DIGEST: &str = "c07209b024f524774f8276c226d90db6c1a7a2b64d045a11230f1e7621fbfda2";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

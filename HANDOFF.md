@@ -19,7 +19,7 @@
 - `crates/mk_engine/tests/island_owner_decisions.rs` starts a fresh island and
   checks that what the owner decided is there. Add to it with every decision.
 - The week's digest is
-  `272458505a65211197f6887e2d15ee2507bf119ad8b0fdc23b91ed3a4f364223`.
+  `c07209b024f524774f8276c226d90db6c1a7a2b64d045a11230f1e7621fbfda2`.
 - Potatoes are planted from August to December and dug up from December to
   March, by where the sun is. The ground is dug over by hand in between. The
   island starts late in March with a full harvest in store (D69).
@@ -1263,7 +1263,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`272458505a65211197f6887e2d15ee2507bf119ad8b0fdc23b91ed3a4f364223`) pins one simulated week. Any change to what the founders or their world do
+  (`c07209b024f524774f8276c226d90db6c1a7a2b64d045a11230f1e7621fbfda2`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move
