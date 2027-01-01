@@ -271,11 +271,3 @@ fn new_home(homes: &[TownHome]) -> TownHome {
 
 /// What the homes the town has built are listed under.
 const BUILT: &str = "town-new";
-
-/// So many homes the town has built itself.
-pub fn homes_built(homes: &[TownHome]) -> usize {
-    homes
-        .iter()
-        .filter(|h| h.household.starts_with(BUILT))
-        .count()
-}

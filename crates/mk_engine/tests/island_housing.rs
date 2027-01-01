@@ -78,6 +78,13 @@ fn first_home(life: &IslandLife) -> (String, String) {
     (tenancy.house_label.clone(), tenancy.tenant.clone())
 }
 
+/// The housing manager, who puts tenants out for the founders.
+fn manager(life: &IslandLife) -> String {
+    let managers = life.housing_managers();
+    assert_eq!(managers.len(), 1, "{managers:?}");
+    managers[0].clone()
+}
+
 /// Bring the end of the month forward to the next step.
 fn end_the_month(life: &mut IslandLife) {
     let now = life.sim_time_s;
@@ -228,7 +235,12 @@ fn overdue_rent_is_written_up_by_a_person_and_the_world_evicts_nobody() {
         .arrears_notice
         .as_ref()
         .expect("somebody wrote it up");
-    assert!(["Gem-D", "Gem-K"].contains(&notice.documented_by.as_str()));
+    // The accountant keeps the books, and writes up what is not paid.
+    assert_eq!(
+        life.payroll_processors(HOMES),
+        [notice.documented_by.clone()]
+    );
+    assert_ne!(notice.documented_by, manager(&life));
     assert!(!home.tenancy.evicted, "nobody chose to put them out");
 }
 
@@ -236,6 +248,7 @@ fn overdue_rent_is_written_up_by_a_person_and_the_world_evicts_nobody() {
 fn an_eviction_needs_a_write_up_and_the_landlords_choice() {
     let mut life = island();
     let (house_label, tenant) = first_home(&life);
+    let manager = manager(&life);
     let evict = |who: &str| NativeTimedActionCommand {
         inhabitant_id: who.to_string(),
         request: TimedActionRequest::EvictTenant {
@@ -243,7 +256,7 @@ fn an_eviction_needs_a_write_up_and_the_landlords_choice() {
         },
     };
     assert!(
-        life.submit_native_timed_action(evict("Gem-K")).is_err(),
+        life.submit_native_timed_action(evict(&manager)).is_err(),
         "nothing is owed"
     );
     fall_behind(&mut life);
@@ -252,8 +265,12 @@ fn an_eviction_needs_a_write_up_and_the_landlords_choice() {
         life.submit_native_timed_action(evict(&tenant)).is_err(),
         "a tenant is not the landlord"
     );
-    life.submit_native_timed_action(evict("Gem-K"))
-        .expect("the landlord may");
+    assert!(
+        life.submit_native_timed_action(evict("Gem-K")).is_err(),
+        "that is their manager's job"
+    );
+    life.submit_native_timed_action(evict(&manager))
+        .expect("the manager may");
     assert!(
         !life.housing.as_ref().unwrap().homes[0].tenancy.evicted,
         "it takes time"
@@ -266,9 +283,12 @@ fn an_eviction_needs_a_write_up_and_the_landlords_choice() {
     }
     let tenancy = &life.housing.as_ref().unwrap().homes[0].tenancy;
     assert!(tenancy.evicted);
-    assert_eq!(tenancy.evicted_by.as_deref(), Some("Gem-K"));
+    assert_eq!(tenancy.evicted_by.as_deref(), Some(manager.as_str()));
     let person = life.humans.registry.get_human(&tenant).unwrap();
-    assert!(person.grudge_against("Gem-K") > 0.2, "they know who did it");
+    assert!(
+        person.grudge_against(&manager) > 0.2,
+        "they know who did it"
+    );
     assert!(person.emotion.stirred(Feeling::Despair) > 0.3);
 }
 
@@ -421,10 +441,10 @@ fn whoever_is_put_out_builds_themselves_a_hut() {
     life.advance(2 * DAY).unwrap();
     assert!(life.economy.structures.is_empty(), "everybody has a home");
     life.submit_native_timed_action(NativeTimedActionCommand {
-        inhabitant_id: "Gem-K".into(),
+        inhabitant_id: manager(&life),
         request: TimedActionRequest::EvictTenant { house_label },
     })
-    .expect("the landlord may");
+    .expect("the manager may");
     let mut hours = 0;
     while life.builders.is_empty() && hours < 21 * 24 {
         life.advance(HOUR).unwrap();

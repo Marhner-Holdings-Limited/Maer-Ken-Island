@@ -343,7 +343,10 @@ fn slice_10_hydro_states_staff_cottages_and_soil_nutrient_npp_preserve_disabled_
     let baseline_digest = baseline.state_digest();
 
     let mut life = small_island();
-    assert!(life.staff_cottages.is_empty());
+    assert!(
+        !life.staff_cottages.is_empty(),
+        "the estate houses its staff"
+    );
     // Every plant's hours are counted, and none has run yet.
     assert_eq!(life.hydro_plant_states.len(), life.energy.hydro.len());
     assert!(life.hydro_plant_states.iter().all(|s| s.wear == 0.0));

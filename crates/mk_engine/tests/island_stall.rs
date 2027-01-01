@@ -16,7 +16,9 @@ use mk_engine::regional::embodiment::{
 };
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::materials::{composition, Material};
+use mk_engine::regional::stall::StallModels;
 use mk_engine::regional::town::{household_of, ESTATE_FARM};
+use mk_engine::validation::{default_reference_dir, ReferenceLibrary};
 use mk_island::{IslandProfile, IslandScenario};
 
 const STEP: u64 = 60;
@@ -58,9 +60,11 @@ fn island() -> IslandLife {
     IslandLife::restore(canon(), snapshot()).expect("test island restores")
 }
 
-fn grower(life: &IslandLife) -> String {
+/// Hours on the books of everyone who works on the farm.
+fn farm_hours(life: &IslandLife) -> f64 {
     let farm = life.money.as_ref().unwrap().enterprise(ESTATE_FARM);
-    farm.expect("the farm").staff[0].person.clone()
+    let staff = &farm.expect("the farm").staff;
+    staff.iter().map(|s| s.hours_unpaid).sum()
 }
 
 fn balance(life: &IslandLife, holder: Holder) -> i64 {
@@ -86,7 +90,21 @@ fn strip_the_island_of_food(life: &mut IslandLife) {
 /// Somebody from a household of several, hungry, awake and in the town.
 fn hungry_townsperson(life: &mut IslandLife) -> String {
     let town = life.town_cell.unwrap();
-    let id = grower(life);
+    let homes = &life.housing.as_ref().unwrap().homes;
+    let id = homes
+        .iter()
+        .filter(|h| !h.on_estate)
+        .map(|h| &h.tenancy.tenant)
+        .find(|id| {
+            let home = household_of(id);
+            life.townsfolk
+                .iter()
+                .filter(|t| household_of(t) == home)
+                .count()
+                > 1
+        })
+        .expect("a household of several in the town")
+        .clone();
     let human = life.humans.registry.get_human_mut(&id).unwrap();
     human.needs.glucose = 0.2;
     human.needs.hunger = 0.9;
@@ -105,7 +123,11 @@ fn give_money(life: &mut IslandLife, id: &str, cents: i64) {
         .expect("the founder can spare it");
 }
 
-fn advance_until(life: &mut IslandLife, limit: u64, done: impl Fn(&IslandLife) -> bool) -> u64 {
+fn advance_until(
+    life: &mut IslandLife,
+    limit: u64,
+    mut done: impl FnMut(&IslandLife) -> bool,
+) -> u64 {
     let mut s = 0;
     while !done(life) {
         assert!(s < limit, "it had not happened after {limit} s");
@@ -119,7 +141,6 @@ fn advance_until(life: &mut IslandLife, limit: u64, done: impl Fn(&IslandLife) -
 fn the_garden_yields_only_what_it_was_worked_for() {
     let mut worked = island();
     assert_eq!(worked.stall_kg(), 0.0, "a new stall has nothing on it");
-    let id = grower(&worked);
     let mut idle = island();
     let farm = idle.money.as_mut().unwrap();
     farm.register_enterprise(ESTATE_FARM).staff.clear();
@@ -128,28 +149,19 @@ fn the_garden_yields_only_what_it_was_worked_for() {
         s.spawn(|| worked.advance(3 * DAY).unwrap());
     });
     assert_eq!(idle.stall_kg(), 0.0, "potatoes nobody grew");
-    let hours: f64 = worked
-        .money
-        .as_ref()
-        .unwrap()
-        .enterprise(ESTATE_FARM)
-        .unwrap()
-        .staff
-        .iter()
-        .filter(|s| s.person == id)
-        .map(|s| s.hours_unpaid)
-        .sum();
+    let hours = farm_hours(&worked);
     let garden = &worked.stall.as_ref().unwrap().garden;
     let used = hours - garden.hours_worked;
-    assert!(used > 0.0, "the grower never worked");
+    assert!(used > 0.0, "nobody worked on the farm");
     let grown = garden.total_harvested_crop_kg;
     assert!(
         grown > 0.0 && grown <= used * KG_PER_HOUR * (1.0 + 1e-9),
         "{grown} kg from {used} h"
     );
-    // Three days of the garden and 54 sheep want eleven hours or so; nobody
-    // is paid for more.
-    let year_h = 154.19 * 8.0 + 54.0 * 4.0;
+    // Nobody is paid for more than three days of the farm want.
+    let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
+    let models = StallModels::from_reference(&library).unwrap();
+    let year_h = garden.hours_per_year(&models.garden);
     assert!(hours <= 3.0 * year_h / 365.25 + 1e-6, "{hours} h");
     worked.audit_society().unwrap();
 }
@@ -402,6 +414,11 @@ fn the_flock_eats_the_farms_pasture_and_its_lambs_come_once_a_year() {
     );
     assert_eq!(life.stall_meat_kg(), 0.0);
 
+    // The cattle and pigs are left out of it.
+    let herd = &mut life.stall.as_mut().unwrap().garden.livestock;
+    herd.calves.clear();
+    herd.piglets.clear();
+
     // The hour the worked year ends, the lambs not kept go on the stall.
     let garden = &mut life.stall.as_mut().unwrap().garden;
     garden.elapsed_s = garden.next_birth_s - 60.0;
@@ -431,12 +448,18 @@ fn a_household_with_money_to_spare_buys_lamb_and_eats_it() {
     strip_the_island_of_food(&mut life);
     let id = hungry_townsperson(&mut life);
     give_money(&mut life, &id, 1_000_000);
-    let on_the_stall = life.stall_meat_kg();
+    let mut on_the_stall = life.stall_meat_kg();
     advance_until(&mut life, 2 * DAY, |l| {
-        l.society.holding(&id, Material::Meat) > 0.0
+        let has_bought = l.society.holding(&id, Material::Meat) > 0.0;
+        if !has_bought {
+            on_the_stall = l.stall_meat_kg();
+        }
+        has_bought
     });
+    // What they have left the shop that minute, but for what goes off.
     let bought = life.society.holding(&id, Material::Meat);
-    assert!((on_the_stall - life.stall_meat_kg() - bought).abs() < 1e-6);
+    let gone = on_the_stall - life.stall_meat_kg() - bought;
+    assert!(gone.abs() < 1e-3 * on_the_stall, "{gone} kg");
     assert!(
         life.society.holding(&id, Material::PlantFood) > 0.0,
         "mostly potatoes"
@@ -492,8 +515,10 @@ fn a_town_household_cooks_before_it_eats() {
     let eaten_kg = larder - life.society.holding(&id, Material::PlantFood);
     let served_kg = (dish.food_kgc - kitchen(&life).cooked_kgc)
         / composition(Material::PlantFood).carbon_per_kg;
+    // An hour's part of 10% in four months goes bad meanwhile (FAO).
+    let gone_bad_kg = larder * 1e-4 * (cooked_s / HOUR + 1) as f64;
     assert!(
-        (eaten_kg - served_kg).abs() < 1e-9,
+        (-1e-9..gone_bad_kg).contains(&(eaten_kg - served_kg)),
         "{eaten_kg} kg gone, {served_kg} kg served"
     );
     twin.advance(cooked_s).unwrap();

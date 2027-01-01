@@ -150,9 +150,12 @@ fn owed(life: &IslandLife, id: &str) -> Option<i64> {
 }
 
 /// An island whose clinic, the founders' own, has taken on a nurse with ten
-/// hours on the books, and has no money at all.
+/// hours on the books, and has no money at all. It has no accountant, so the
+/// founders see to the pay.
 fn clinic_with_a_nurse() -> (IslandLife, String) {
     let mut life = island();
+    let bank = life.money.as_mut().unwrap().register_enterprise(town::BANK);
+    bank.staff.clear();
     let cell = find_buildable_cell(&life);
     let nurse = admit_external(
         &mut life,
@@ -461,6 +464,27 @@ fn an_owner_processes_the_pay_and_it_takes_their_time() {
     assert!(balance(&life, &person(&nurse)) > before);
     let by = processed_by(&life).unwrap();
     assert!(by == "Gem-D" || by == "Gem-K", "{by}");
+}
+
+/// The bank's accountant does it for every business of the founders'.
+#[test]
+fn the_accountant_processes_the_pay_of_every_business() {
+    let mut life = island();
+    let books = life.money.as_ref().unwrap();
+    let accountant = &books.enterprise(town::BANK).unwrap().staff[0].person;
+    for business in &books.enterprises {
+        assert_eq!(
+            life.payroll_processors(&business.name),
+            std::slice::from_ref(accountant),
+            "{}",
+            business.name
+        );
+    }
+    let accountant = accountant.clone();
+    fund(&mut life, 1_000_000).unwrap();
+    call_payday(&mut life);
+    until_paid(&mut life);
+    assert_eq!(processed_by(&life), Some(accountant));
 }
 
 #[test]
@@ -964,20 +988,23 @@ fn a_farm_its_grower_left_unpaid_opens_again() {
     books.resign(&grower).unwrap();
     assert!(farm(&life).is_behind_on_pay() || farm(&life).former[0].is_owed());
 
+    let left = farm(&life).staff.len();
+
     call_payday(&mut life);
     for _ in 0..3 * 86_400 / STEP {
         life.advance(STEP).unwrap();
-        if !farm(&life).staff.is_empty() {
+        if farm(&life).staff.len() > left {
             break;
         }
     }
-    let slip = farm(&life).payslips.last().cloned();
+    let farms = farm(&life);
+    let slip = farms.payslips.iter().find(|s| s.person == grower).cloned();
     let slip = slip.expect("the grower's pay was processed");
     assert!(
         slip.person == grower && slip.paid > 0 && slip.owed == 0,
         "{slip:?}"
     );
-    assert_eq!(farm(&life).staff.len(), 1, "somebody takes it on");
+    assert_eq!(farm(&life).staff.len(), left + 1, "somebody takes it on");
     life.audit_society().unwrap();
 }
 
@@ -1009,7 +1036,8 @@ fn the_founders_make_up_the_farms_pay_and_the_grower_stays() {
         life.advance(STEP).unwrap();
     }
 
-    let slip = farm(&life).payslips.last().cloned();
+    let farms = farm(&life);
+    let slip = farms.payslips.iter().find(|s| s.person == grower).cloned();
     let slip = slip.expect("the grower's pay was processed");
     assert!(
         slip.person == grower && slip.paid > 0 && slip.owed == 0,
