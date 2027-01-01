@@ -228,6 +228,8 @@ pub(super) const A_GIFT_MAKES_UP: f64 = 0.5;
 pub(super) const GETTING_EVEN: f64 = 1.0;
 /// A grudge weaker than this is forgotten.
 const FORGOTTEN: f64 = 0.01;
+/// Blows less than this far apart are one fight (hours). A choice.
+const A_FIGHT_LASTS_HOURS: f64 = 1.0;
 /// People keep away from those they hold this much against. A choice.
 pub(crate) const KEEPS_AWAY: f64 = 0.3;
 
@@ -245,6 +247,9 @@ pub struct Grudge {
     /// Log-odds of forgiveness earned since, beyond what time brings.
     #[serde(default)]
     made_up: f64,
+    /// Hours since they last hit them, if they ever have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    struck: Option<f64>,
 }
 
 impl Grudge {
@@ -301,14 +306,26 @@ impl HumanBeing {
         }
         let held = self.grudge_against(id);
         let wrong = 1.0 - (1.0 - held) * (1.0 - wrong.clamp(0.0, 1.0));
+        let struck = self.grudges.get(id).and_then(|grudge| grudge.struck);
         self.grudges.insert(
             id.to_string(),
             Grudge {
                 wrong: wrong.clamp(FORGOTTEN, 0.95),
                 hours: 0.0,
                 made_up: 0.0,
+                struck,
             },
         );
+    }
+
+    /// `id` has hit them. Returns whether that is one more blow of the same
+    /// fight.
+    pub(super) fn struck_by(&mut self, id: &str, wrong: f64) -> bool {
+        self.wronged_by(id, wrong);
+        self.grudges.get_mut(id).is_some_and(|grudge| {
+            let before = grudge.struck.replace(0.0);
+            before.is_some_and(|hours| hours < A_FIGHT_LASTS_HOURS)
+        })
     }
 
     /// Something has gone this far (log-odds) to settle what they hold
@@ -326,6 +343,7 @@ impl HumanBeing {
         let time_together = &self.time_together;
         self.grudges.retain(|id, grudge| {
             grudge.hours += hours;
+            grudge.struck = grudge.struck.map(|since| since + hours);
             let closeness = Closeness::after(time_together.get(id).copied().unwrap_or(0.0));
             grudge.strength(closeness) >= FORGOTTEN
         });

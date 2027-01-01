@@ -1465,8 +1465,7 @@ impl HumanSystem {
 
             if let Some(target_index) = target_index {
                 let humans = self.registry.get_all_humans_mut();
-                let death = apply_harm(&mut humans[target_index], severity, how_bad);
-                feel_the_violence(humans, source_index, target_index, severity);
+                let death = strike(humans, source_index, target_index, severity, how_bad);
                 if let Some((agent_id, age)) = death {
                     killers.insert(
                         agent_id.clone(),
@@ -1800,13 +1799,18 @@ fn a_blow_matters(severity: f64) -> f64 {
 
 /// `attacker` has just hit `victim`: the victim holds it against them, the
 /// attacker feels what they have done and has got even that far, and whoever
-/// is near enough saw it.
-fn feel_the_violence(humans: &mut [HumanBeing], attacker: usize, victim: usize, severity: f64) {
+/// is near enough saw it. Returns whether they were fighting already.
+fn feel_the_violence(
+    humans: &mut [HumanBeing],
+    attacker: usize,
+    victim: usize,
+    severity: f64,
+) -> bool {
     let matters = a_blow_matters(severity);
     let who = [attacker, victim].map(|index| humans[index].agent_id().to_string());
     let [attacker_id, victim_id] = &who;
     let there = humans[victim].whereabouts();
-    humans[victim].wronged_by(attacker_id, matters);
+    let same_fight = humans[victim].struck_by(attacker_id, matters);
     humans[attacker].moved_by(feelings::HURT_SOMEONE, matters);
     humans[attacker].settles_with(victim_id, feelings::GETTING_EVEN * matters);
     for (index, human) in humans.iter_mut().enumerate() {
@@ -1826,6 +1830,25 @@ fn feel_the_violence(humans: &mut [HumanBeing], attacker: usize, victim: usize, 
             human.wronged_by(attacker_id, feelings::WRONG_OF_HURTING_A_FRIEND * matters);
         }
     }
+    same_fight
+}
+
+/// `attacker` hits `victim`. A fight is counted once, however many blows it
+/// has: its first decides by the draw `u` (0-1) what it does to the victim's
+/// body, and the rest add no injury. Returns who it killed and their age.
+fn strike(
+    humans: &mut [HumanBeing],
+    attacker: usize,
+    victim: usize,
+    severity: f64,
+    u: f64,
+) -> Option<(String, u32)> {
+    let same_fight = feel_the_violence(humans, attacker, victim, severity);
+    apply_harm(
+        &mut humans[victim],
+        severity,
+        if same_fight { 1.0 } else { u },
+    )
 }
 
 /// Apply one deliberate harmful act to `target`: the injury it does, by the
@@ -3259,6 +3282,26 @@ mod tests {
         let (agent_id, _age) = apply_harm(&mut target, 1.0, 0.0).expect("the worst blow kills");
         assert_eq!(agent_id, "harm-target-2");
         assert!(matches!(target.profile.status, HumanStatus::Dead));
+    }
+
+    /// One fight of 18 blows killed somebody within the hour, each counted
+    /// as an attack of its own.
+    #[test]
+    fn a_fight_is_counted_once_however_many_blows_it_has() {
+        let person = |name: &str| HumanBeing::new(name.to_string(), BiologicalSex::Male);
+        let mut humans = vec![person("attacker"), person("victim")];
+        let minute = 1.0 / (365.25 * 24.0 * 60.0);
+        assert!(strike(&mut humans, 0, 1, 0.3, 0.2).is_none());
+        let hurt = humans[1].body.injury;
+        assert!(hurt > 0.0);
+        for _ in 0..17 {
+            humans[1].forgive_with_time(5.0 * minute);
+            assert!(strike(&mut humans, 0, 1, 1.0, 0.0).is_none());
+        }
+        assert_eq!(humans[1].body.injury, hurt);
+        // The next day's is another.
+        humans[1].forgive_with_time(24.0 * 60.0 * minute);
+        assert!(strike(&mut humans, 0, 1, 1.0, 0.0).is_some());
     }
 
     #[test]

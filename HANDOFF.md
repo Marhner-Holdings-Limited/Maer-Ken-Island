@@ -20,6 +20,12 @@
   weeks of each other. Siblings now come at least a pregnancy and its infertile
   months apart, a mother makes milk for each of her babies, and a baby the milk
   does not reach is given other food (D85).
+- The second stopped on day 72: one fight of 18 blows killed somebody. An attack
+  now injures as often as unarmed attacks were counted to, and a fight is one
+  attack however many blows it has (D77). Nobody is kept from hitting anybody.
+- The founders' wages bill took them from $529,000 each to $193,000 in a year,
+  because nobody could buy a home at the national price. Homes now sell for three
+  years of the middle household's pay (D76).
 - `crates/mk_engine/tests/island_owner_decisions.rs` starts a fresh island and
   checks that what the owner decided is there. Add to it with every decision.
 - The week's digest is
