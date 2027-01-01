@@ -529,6 +529,9 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
     // (minutes spent eating, lowest glycogen seen): food reaches them only
     // when they choose to eat, so both are theirs.
     let mut fed: std::collections::BTreeMap<&str, (u32, f64)> = std::collections::BTreeMap::new();
+    // Minutes they were at the table with dinner still on the stove, cooking
+    // it or waiting for it: nobody at home eats until it is done (D59).
+    let mut dinner_on: std::collections::BTreeMap<&str, u32> = std::collections::BTreeMap::new();
     // (coldest and warmest it was outside the house, minutes the fire heated
     // the lounge); and for each founder (minutes felt cold, minutes
     // shivering, lowest core temperature).
@@ -582,7 +585,13 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
                 },
                 |trip| trip.eating,
             );
-            meals.0 += u32::from(eating);
+            let cooking = !w.foraging.contains_key(id)
+                && w.at_table.contains(id)
+                && w.wood_burner
+                    .as_ref()
+                    .is_some_and(|burner| burner.kitchen.on_the_stove.is_some());
+            meals.0 += u32::from(eating && !cooking);
+            *dinner_on.entry(id).or_default() += u32::from(cooking);
             meals.1 = meals.1.min(h.needs.glucose);
             if minute % 60 != 0 {
                 continue;
@@ -667,7 +676,11 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
         // a full stomach) spent fourteen hours a day at it.
         let (eating, lowest) = fed[id];
         let per_day = f64::from(eating) / 7.0;
-        println!("{id}: eating {per_day:.0} minutes a day, lowest glycogen {lowest:.2}");
+        let stove_per_day = f64::from(dinner_on[id]) / 7.0;
+        println!(
+            "{id}: eating {per_day:.0} minutes a day and {stove_per_day:.0} cooking or waiting \
+             for it, lowest glycogen {lowest:.2}"
+        );
         assert!(
             lowest > mk_engine::humans::needs::FASTING_GLUCOSE_FLOOR,
             "{id} went hungry to {lowest:.2} with food at hand"
@@ -676,6 +689,13 @@ fn slow_a_week_on_the_island_matches_the_reference_packs() {
         assert!(
             (0.5 * atus..=2.0 * atus).contains(&per_day),
             "{id} ate {per_day:.0} minutes a day"
+        );
+        // Preparing food is another 39 minutes a person in the same survey
+        // (ATUS 2023, `food_preparation`), and one of the two cooks for both.
+        let preparing = 2.0 * 39.0;
+        assert!(
+            stove_per_day <= 2.0 * preparing,
+            "{id} spent {stove_per_day:.0} minutes a day on dinner before eating it"
         );
         // Alive is the needs model's answer; this is the ledger's. A meal is
         // harvested only when its eater chooses to eat, so a week in which
