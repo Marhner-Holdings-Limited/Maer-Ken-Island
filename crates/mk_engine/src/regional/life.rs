@@ -2014,8 +2014,6 @@ impl IslandLife {
             .iter()
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
             .filter(|h| !self.actions.has_active(h.agent_id()))
-            // The estate's trees, tools and woodpile are the household's.
-            .filter(|h| !self.townsfolk.contains(h.agent_id()))
             .map(|h| h.agent_id().to_string())
             .collect();
         ids.sort();
@@ -2059,7 +2057,9 @@ impl IslandLife {
                 .expect("a listed human exists");
             let gathering = human.economy_action.kind == crate::humans::ActionKind::Gather;
             let body = LabourBody::from_human(human);
-            let Some(at) = outdoors_at.filter(|_| has_axe && gathering) else {
+            // The estate's trees, tools and woodpile are the household's.
+            let theirs = !self.townsfolk.contains(&id);
+            let Some(at) = outdoors_at.filter(|_| has_axe && gathering && theirs) else {
                 if let Some(h) = self.humans.registry.get_human_mut(&id) {
                     h.labour_met = None;
                 }

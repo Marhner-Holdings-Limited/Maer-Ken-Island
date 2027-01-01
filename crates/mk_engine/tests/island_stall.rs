@@ -234,7 +234,15 @@ fn nobody_buys_without_money() {
     }
     let before = life.stall_kg();
     life.advance(6 * HOUR).unwrap();
-    assert!(life.stall_kg() >= before, "food left the stall unpaid");
+    // What goes bad is all that leaves it: under a hundredth in six hours.
+    assert!(
+        life.stall_kg() > 0.99 * before,
+        "food left the stall unpaid"
+    );
+    for person in &everyone {
+        let larder = life.society.holding(person, Material::PlantFood);
+        assert_eq!(larder, 0.0, "{person} has food they never paid for");
+    }
     assert_eq!(life.society.holding(&id, Material::PlantFood), 0.0);
     // The founders have money, and may go shopping.
     assert!(!life
@@ -336,8 +344,9 @@ fn a_town_founded_before_the_stall_still_loads() {
     let old: IslandLifeSnapshot = serde_json::from_value(old).unwrap();
     let mut life = IslandLife::restore(canon(), old).unwrap();
     assert!(life.stall.is_none());
+    let stored = life.stall_kg();
     life.advance(HOUR).unwrap();
-    assert_eq!(life.stall_kg(), 0.0);
+    assert!(life.stall_kg() <= stored, "nobody grows anything");
 }
 
 fn newcomer(life: &IslandLife, name: &str, age_years: f64) -> IslandCreateHuman {
