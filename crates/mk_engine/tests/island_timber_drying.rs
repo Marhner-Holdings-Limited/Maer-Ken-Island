@@ -115,7 +115,11 @@ fn a_seasoned_stored_log_joins_the_wood_stock() {
         area,
         &mut ledger,
     );
-    let wood_before = life.materials.stock_kg(Material::Wood);
+    // The other homes have firewood of their own, and burn it meanwhile.
+    let founders_wood = |life: &IslandLife| {
+        life.materials.stock_kg(Material::Wood) - life.society.total_attributed_kg(Material::Wood)
+    };
+    let wood_before = founders_wood(&life);
     let audits = life.audits_closed;
 
     life.advance(3_600).unwrap();
@@ -129,6 +133,6 @@ fn a_seasoned_stored_log_joins_the_wood_stock() {
         life.materials.log(ground).is_some(),
         "the one outside stayed"
     );
-    let added = life.materials.stock_kg(Material::Wood) - wood_before;
+    let added = founders_wood(&life) - wood_before;
     assert!((added * 0.425 - 10.0).abs() < 1e-9, "{added} kg of wood");
 }
