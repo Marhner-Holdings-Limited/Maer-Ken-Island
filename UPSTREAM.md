@@ -598,3 +598,5 @@ Human biology, in every world.
 14. `mk_engine::humans::reproduction` (2026-12-31) — `put_off`: whoever is turned down, or finds nobody to ask, leaves it for about a day. It has all worn off after a step as long as the mean interval between acts. Consent does not read it.
 15. `mk_engine::humans::stepping_in` (2026-12-31) — new: who steps in when somebody is hit in front of them, and `feelings::STOOD_UP_FOR` and `STEPPED_IN`. In every world. Nobody is kept from hitting anybody.
 16. `mk_engine::humans::body` (2026-12-31) — `BodySnapshot::ache`: pain from what will not kill them. `sensory` feels it, and `dying` does not count it. Only the island sets it.
+17. `mk_engine::humans::feelings` (2026-12-31) — `A_DIRTY_HOUSE`: what living with a week's undone housework stirs. Only the island uses it.
+18. `mk_engine::humans::discovery` (2026-12-31) — new, in place of the unused `embodied_discovery`: what somebody born here does not know can be done (`AutonomousMind::not_yet_known`), and how they find out. `lifecycle::deliver_birth` gives newborns that mind. In every world with births; anybody who was created grown, or loaded from an older save, knows it all.

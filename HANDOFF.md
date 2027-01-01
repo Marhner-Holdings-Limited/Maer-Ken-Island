@@ -1,5 +1,27 @@
 # Handoff
 
+## The estate, its farm and the people who run the town — 2026-12-31
+
+- The estate's staff live on it, each in a cottage of their own: a supervisor
+  and his wife, the growers, the stock hands, a maid and two kitchen staff
+  (owner, 2026-10-13 and 2026-12-31). The town starts at the edge of the
+  founders' land.
+- The farm grows enough for everybody alive and a quarter more, and takes on
+  another grower when there are more mouths (`regional/stall.rs`, D69). It keeps
+  sheep, cattle and pigs, sells milk and meat, and grows the pigs' barley with
+  the estate's tractor and diesel (D99).
+- The town has a plant operator, a housing manager, an accountant and a
+  forester who builds homes (D100, D101). The accountant does every business's
+  pay runs and writes up arrears; only the housing manager can put a tenant out.
+- Homes have metered water from the river (D102).
+- People born on the island do not know what can be done until they have seen it
+  or hit on it (D103).
+- `crates/mk_engine/tests/island_owner_decisions.rs` starts a fresh island and
+  checks that what the owner decided is there. Add to it with every decision.
+@@DIGEST@@
+- Next: the farm's crops by season. It will have to open with a store that lasts
+  to the first harvest, and something for its growers to do in winter.
+
 ## The founders cover the farm's pay — 2026-12-31
 
 - On payday Gem-D and Gem-K make up what the estate farm is short of, by share,
@@ -10,8 +32,6 @@
   year, it ended with no grower and an empty stall without the cover, and with a
   grower, 2,828 kg of potatoes and 483 kg of lamb with it. It cost the founders
   about $12,700 between them.
-- Next, before any seasons: the garden is one hectare, sized for about nine, and
-  the farm is to feed everybody on the island (owner, 2026-12-31).
 - `crates/mk_engine/tests/island_long_run.rs` runs several years and reports
   each month. It is run by hand: about an hour a year.
 

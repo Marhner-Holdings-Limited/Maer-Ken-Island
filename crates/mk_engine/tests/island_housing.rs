@@ -667,6 +667,14 @@ fn friends_come_and_help_somebody_build() {
             life.humans.spend_time_together(a, b, 100.0);
         }
     }
+    // Some of them live in the town, and some on the estate.
+    let lived_at: std::collections::BTreeMap<String, (i32, i32)> = others
+        .iter()
+        .map(|id| {
+            let at = &life.humans.registry.get_human(id).unwrap().position;
+            (id.clone(), (at.row, at.col))
+        })
+        .collect();
     life.housing.as_mut().unwrap().homes[0].tenancy.evicted = true;
     let helping = |life: &IslandLife| {
         life.actions
@@ -701,7 +709,6 @@ fn friends_come_and_help_somebody_build() {
     assert_eq!(restored.state_digest(), life.state_digest());
 
     // They go home again.
-    let town = life.town_cell.unwrap();
     for _ in 0..3 * 36 {
         life.advance(HOUR).unwrap();
     }
@@ -709,7 +716,7 @@ fn friends_come_and_help_somebody_build() {
     for _ in 0..36 {
         life.advance(HOUR).unwrap();
         let human = life.humans.registry.get_human(&friend).unwrap();
-        home |= (human.position.row as usize, human.position.col as usize) == town;
+        home |= (human.position.row, human.position.col) == lived_at[&friend];
     }
     assert!(home, "{friend} never went home");
 }

@@ -111,3 +111,8 @@ Keep all three when adding tests.
 | 2026-12-24 | **No work, no pay; no food, no life:** whoever chooses not to work is not paid, even if they are at work, and without a way to provide food they starve and die. Working stays a choice. Gathering wild food is their own labour and still open to them. |
 | 2026-12-24 | **They feel their bodies dying:** people sense starvation, thirst, cold, heat and wounds killing them as real people do, with pain, fear and weakness, and act to stay alive. |
 | 2026-12-26 | **This repository only:** work stays in `Marhner-Holdings-Limited/Maer-Ken-Island`. Human behaviour and biology are changed here; nothing goes to or comes from `dylmarriner/Maer-Ken`. This ends the upstream-first rule. |
+| 2026-12-31 | **Founders pay the staff:** Gem-D and Gem-K cover wages their businesses cannot meet, the farm's included, out of their own money or by putting money into the business. |
+| 2026-12-31 | **The farm feeds the island:** it must produce enough food for everybody on it to survive. |
+| 2026-12-31 | **Where the farm is:** on the founders' own land, which is thousands of acres; the town starts at the edge of it. |
+| 2026-12-31 | **Farm staff live on the estate**, in houses Gem-D provides. |
+| 2026-12-31 | **There is no current world:** the island is still being built, so nothing has to keep an old layout or an old save working. A new world must still save and restore. |

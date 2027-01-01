@@ -219,9 +219,9 @@ impl StallModels {
 }
 
 impl StallModels {
-    /// How many growers it takes to feed `mouths`, each needing `day_kgc` of
-    /// food a day (kg C; owner, 2026-12-31: the farm feeds the island).
-    pub fn growers_for(&self, mouths: usize, day_kgc: f64) -> u32 {
+    /// How many growers it takes to feed people who need `day_kgc` of food a
+    /// day between them (kg C; owner, 2026-12-31: the farm feeds the island).
+    pub fn growers_for(&self, day_kgc: f64) -> u32 {
         let potatoes = CROPS
             .iter()
             .position(|c| *c == Crop::Potatoes)
@@ -229,7 +229,7 @@ impl StallModels {
         let grown_kgc = HA_PER_GROWER
             * self.garden.farm.crop_kg_per_ha[potatoes]
             * composition(Material::PlantFood).carbon_per_kg;
-        let eaten_kgc = mouths as f64 * day_kgc * 365.25;
+        let eaten_kgc = day_kgc * 365.25;
         (TO_SPARE * eaten_kgc / grown_kgc).ceil().max(1.0) as u32
     }
 
@@ -441,11 +441,10 @@ impl IslandLife {
     /// When there are more to feed than the farm was laid out for, dig
     /// another grower's plot and look for somebody to work it.
     fn break_in_more_ground(&mut self) -> Result<(), IslandLifeError> {
-        let mut day_kgc = 0.0_f64;
+        let mut everybody_kgc = 0.0;
         for id in self.living() {
-            day_kgc = day_kgc.max(self.quiet_day_kgc(id)?);
+            everybody_kgc += self.quiet_day_kgc(id)?;
         }
-        let mouths = self.living().count();
         let (Some(stall), Some(models), Some(farm)) = (
             self.stall.as_mut(),
             self.stall_models.as_ref(),
@@ -458,7 +457,7 @@ impl IslandLife {
         };
         let garden = &mut stall.garden;
         let dug_ha: f64 = garden.farm.crops_ha.iter().map(|(_, ha)| ha).sum();
-        let wanted_ha = f64::from(models.growers_for(mouths, day_kgc)) * HA_PER_GROWER;
+        let wanted_ha = f64::from(models.growers_for(everybody_kgc)) * HA_PER_GROWER;
         // One plot at a time, and not while nobody will work the last one.
         let Some(hourly_cents) = farm.staff.iter().map(|s| s.hourly_cents).min() else {
             return Ok(());

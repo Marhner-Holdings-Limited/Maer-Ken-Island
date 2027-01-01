@@ -238,6 +238,13 @@ fn a_wage_buys_food_that_the_household_eats() {
         balance(&life, Holder::Person(id.clone())),
         balance(&life, farm.clone()),
     );
+    let purses = |l: &IslandLife| -> i64 {
+        let people = l.humans.registry.iter();
+        people
+            .map(|h| balance(l, Holder::Person(h.agent_id().to_string())))
+            .sum()
+    };
+    let had = purses(&life);
     let stock = life.materials.stock_kg(Material::PlantFood);
     let pantry_and_stall = life.stall_kg();
 
@@ -252,8 +259,11 @@ fn a_wage_buys_food_that_the_household_eats() {
 
     let paid = cash - balance(&life, Holder::Person(id.clone()));
     assert!(paid > 0, "nothing was paid");
-    assert_eq!(balance(&life, farm) - till, paid);
+    // Others shopped there meanwhile, and the till has what everybody paid.
+    assert_eq!(balance(&life, farm) - till, had - purses(&life));
     let bought = life.society.holding(&id, Material::PlantFood);
+    let milk = life.society.holding(&id, Material::Milk);
+    assert_eq!(milk, 0.0, "the cows have not been milked yet");
     assert!(
         (bought * 288.0 - paid as f64).abs() <= 1.0,
         "{bought} kg for {paid} cents"
@@ -428,7 +438,8 @@ fn the_flock_eats_the_farms_pasture_and_its_lambs_come_once_a_year() {
     life.advance(HOUR).unwrap();
     let lamb = 34.0 * (1.403 - 0.30) * 19.93;
     assert!(
-        (life.stall_meat_kg() - lamb).abs() < 1e-6,
+        // A little goes off within the hour.
+        (life.stall_meat_kg() - lamb).abs() < 1e-3 * lamb,
         "{}",
         life.stall_meat_kg()
     );
