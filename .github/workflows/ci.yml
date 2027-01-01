@@ -42,8 +42,9 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     # The complete backend fast suite exceeded 45 minutes on PR #67;
-    # it was still passing tests when GitHub cancelled the job.
-    timeout-minutes: 90
+    # it was still passing tests when GitHub cancelled the job. On PR #36 it
+    # was cancelled at 90 with everything passing and a third still to run.
+    timeout-minutes: 150
     # The workspace test suite links many mk_engine integration binaries. The
     # 2026-11-04 hosted run exhausted its runner disk (93 MiB remained) during
     # parallel linking. Keep peak build concurrency and test debug artifacts bounded.
