@@ -545,6 +545,10 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
 - **Human runtime:** `TradeQualification` in `mk_core::human`, `ActionKind::Work` and job
   attendance in the autonomous mind are changed here, each recorded in `UPSTREAM.md`.
 - **Files:** create `regional/industry/jobs.rs`; shifts run on a 24 h roster, not the 36 h sun.
+- **Done 2026-12-31 and 2027-01-01:** the cottages and the estate's staff, an operator for the
+  plants, a housing manager, an accountant and a forester who builds homes (D100, D101); overhauls
+  take the operator's hours; the power plant starts at the size the homes need and is made bigger
+  when they outgrow it. Left: flood closure, which has no cited flow.
 - **Staff housing (owner, 2026-10-13):** every estate staff member -- maids, kitchen staff, farm
   hands, the staff manager or supervisor -- gets a separate 2-3 bedroom cottage on the estate,
   added to `EstateLayout` as a building kind of its own with its own bedrooms, sited on
@@ -650,14 +654,18 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
     grows. The depensation calculation now preserves a finite positive surplus when `B / k`
     underflows to zero but the equivalent `r B² / (k d)` remains representable. Not yet fed by
     the island's fish: their densities are upstream's (D55) and no species carries a resilience
-    class.
+    class. Since 2027-01-01 the sea holds a surveyed shelf's fish, which people can catch (D104).
   - The reference house's floor is a concrete slab on grade (thinkstep 2022 Table 2-2), so it has
     no floor timber. Its roof is "timber roof trusses (70x45mm SG8 H1.2 treated purlins)" over
     263 m², but the report gives the roof only as kg CO2e per m² (Table 6-7), not a timber volume.
+  - **Done 2026-12-31 and 2027-01-01:** the farm is on the founders' land and feeds the island:
+    potatoes, onions and pumpkins by season, milk, lamb, beef and pork, barley for the pigs, with a
+    supervisor, growers and stock hands in cottages (D69, D75, D99, D105). Everything but the lambs
+    is raised to the size of the town. Animals without feed give no milk and do not grow.
   - Still open: roof truss and other timber in the house (no volume source found), the plantation and
     farms on the map fed by the existing felling and hauling, a beef herd's replacement rate (the
     dairy herd's is DairyNZ's 22% a year; the ewe flock's Ridler's 25-35%; no beef-cow figure
-    found), the fishery on the island's own fish, bread and other second-stage foods (neither
+    found), bread and other second-stage foods (neither
     FAO's conversion factors nor USDA AH-697 give a bread yield), the plants' energy use, and the supermarket.
 
 ### 4g. Task 8: town and workforce
@@ -684,9 +692,8 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
   (one GP, HTRHN 2024, and two nurses at the average rural practice's nurse-to-GP ratio, HTRHN
   2023) and a school with a teacher per 25 children of school age (Ministry of Education's
   small-school staffing). Tests in `regional::town` and `tests/island_town.rs`. **Left:** the
-  oil field's, gas plant's, depot's, bank's, store's and power company's smallest staff (no
-  headcount found: Kupe about 35 and Tongariro hydro 40-45 are unverified); homes for the
-  town's people (they are in `IslandLife` and hired, below); growth by hiring.
+  oil field's, gas plant's, depot's and store's own staff (no headcount found: Kupe about 35 and
+  Tongariro hydro 40-45 are unverified; one operator looks after all the plants, D100).
 - **Where (2026-10-23):** `property.rs` `town_site` puts the town on the dry cell nearest the
   town hydro plant's powerhouse, outside the estate's 2 x 2 block, the same cell for the same
   island. The town follows its power; nobody chose the cell. Island life founds the town at
@@ -864,7 +871,7 @@ What it takes:
   the post (D91). Open: other trades that need a ticket, and learning while in another job.
 - **Done 2026-12-30: where they live.** Partners move in together, grown children leave a full
   home for an empty one they can pay for, and whoever is no longer wanted moves back (D93).
-  Open: building homes for a growing town.
+  Homes for a growing town are built by the forester since 2026-12-31 (D101).
 - **Who they want to be:** person-owned aspirations formed from personality and experience
   (what they did, what it earned them, who they admire), which bias `choose_action` and hold
   multi-day plans (build a house, learn a trade, save for a stove).
