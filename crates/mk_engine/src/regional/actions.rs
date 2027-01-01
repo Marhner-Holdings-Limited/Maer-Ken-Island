@@ -33,6 +33,7 @@ use crate::agents::{ActionKind, AgentAction, GridPosition};
 use crate::humans::lifecycle::WALKING_MET;
 use crate::humans::{HumanBeing, HumanSystem};
 use crate::resource_economy::RecipeId;
+use crate::validation::ReferenceDomain;
 
 /// Timber required to build one coastal wooden rowboat/dory (kg air-dry wood).
 pub const VESSEL_WOOD_KG: f64 = 120.0;
@@ -42,11 +43,12 @@ pub const VESSEL_EQUIV_FLOOR_M2: f64 = 4.0;
 pub const SIMPLE_FRAME_LABOUR_SHARE: f64 = 0.10;
 /// Cargo/catch capacity of a wooden coastal vessel (kg).
 pub const VESSEL_CAPACITY_KG: f64 = 300.0;
+/// How fast the fish of the shelf breed, taken together. A choice: each
+/// species has its own class.
+const SHELF_FISH: Resilience = Resilience::Medium;
 /// Speed of a rowed boat through the water (m/s). A choice.
 pub const VESSEL_BASE_SPEED_M_S: f64 = 1.8;
 
-/// Coastal hand-line/net catch rate per hour of active fishing (kg/h).
-pub const FISH_CATCH_RATE_KG_PER_HOUR: f64 = 12.0;
 /// Reference air-dry wood mass of a 30 cm DBH tree (kg) for felling time scaling.
 pub const REFERENCE_30CM_TREE_WOOD_KG: f64 = 350.0;
 /// Maximum wood mass requested in a single forest harvest action (kg).
@@ -1058,6 +1060,60 @@ impl IslandLife {
         Ok(caught_kg)
     }
 
+    /// Fish one person lands in an hour with hook and line (kg).
+    fn fish_caught_kg_per_h(&self) -> Result<f64, LabourError> {
+        const RATE: &str = "hook_and_line_catch_rate";
+        self.labour
+            .library()
+            .item(ReferenceDomain::Industry, RATE)
+            .and_then(|i| i.central())
+            .ok_or_else(|| LabourError::MissingReference(RATE.into()))
+    }
+
+    /// Put the fish of a surveyed shelf in the sea round a new island: as
+    /// much to the square kilometre, over the same depths. That shelf is
+    /// fished already, so an untouched one would hold more.
+    pub(super) fn stock_the_sea(&mut self) -> Result<(), IslandLifeError> {
+        let missing =
+            |key: &str| IslandLifeError::Labour(LabourError::MissingReference(key.into()));
+        let (shallow_m, deep_m, t_per_km2) = {
+            let item = |key: &str| {
+                self.labour
+                    .library()
+                    .item(ReferenceDomain::Industry, key)
+                    .ok_or_else(|| missing(key))
+            };
+            const BIOMASS: &str = "inshore_fish_biomass_nz";
+            const AREA: &str = "inshore_survey_area_nz";
+            const DEPTHS: &str = "inshore_survey_depths_nz";
+            let species = item(BIOMASS)?.table().ok_or_else(|| missing(BIOMASS))?;
+            let biomass_t: f64 = species
+                .rows
+                .iter()
+                .filter_map(|row| species.get(&row.label, "biomass_t"))
+                .sum();
+            let area_km2 = item(AREA)?.point().ok_or_else(|| missing(AREA))?;
+            let (shallow, deep) = item(DEPTHS)?.range().ok_or_else(|| missing(DEPTHS))?;
+            (shallow, deep, biomass_t / area_km2)
+        };
+        let land = &self.physical.geophysics.land_mask;
+        let (rows, cols) = (
+            self.domain.rows(DomainLevel::Medium),
+            self.domain.cols(DomainLevel::Medium),
+        );
+        let shelf_cells = (0..rows)
+            .flat_map(|row| (0..cols).map(move |col| (row, col)))
+            .filter(|&(row, col)| !*land.get(row, col))
+            .filter(|&cell| (shallow_m..=deep_m).contains(&self.sea_depth_m(cell)))
+            .count();
+        let shelf_km2 = shelf_cells as f64 * self.domain.cell_area_m2(DomainLevel::Medium) / 1.0e6;
+        if shelf_km2 > 0.0 {
+            self.enable_coastal_fishery(SHELF_FISH, shelf_km2 * t_per_km2)
+                .map_err(|e| IslandLifeError::Audit(e.to_string()))?;
+        }
+        Ok(())
+    }
+
     /// Enable the island's coastal fish stock for timed vessel fishing and
     /// 6-hourly Schaefer regeneration.
     pub fn enable_coastal_fishery(
@@ -1553,7 +1609,7 @@ impl IslandLife {
                     self.skills
                         .time_factor(&self.learning, inhabitant_id, Task::Foraging, now_s);
                 let duration_s =
-                    ((wanted_kg / FISH_CATCH_RATE_KG_PER_HOUR) * 3_600.0 * skill).max(60.0);
+                    ((wanted_kg / self.fish_caught_kg_per_h()?) * 3_600.0 * skill).max(60.0);
                 let met = self.labour.met("foraging_with_pack")?;
                 if let Some(v) = self.actions.vessels.get_mut(&vessel_id) {
                     v.operator = Some(inhabitant_id.to_string());
@@ -1860,9 +1916,12 @@ impl IslandLife {
                 material,
                 kg_wanted,
             } => {
-                if !matches!(material, Material::PlantFood | Material::Meat) {
+                if !matches!(
+                    material,
+                    Material::PlantFood | Material::Meat | Material::Milk | Material::Vegetables
+                ) {
                     return Err(TimedActionError::InvalidAmount(
-                        "food must be PlantFood or Meat".to_string(),
+                        "food must be PlantFood, Meat, Milk or Vegetables".to_string(),
                     ));
                 }
                 if !kg_wanted.is_finite() || kg_wanted <= 0.0 || kg_wanted > MAX_CONSUME_KG {
@@ -2037,11 +2096,12 @@ impl IslandLife {
             request @ (TimedActionRequest::DocumentArrears
             | TimedActionRequest::EvictTenant { .. }) => {
                 let homes = super::town::HOMES.to_string();
-                if !self
-                    .payroll_processors(&homes)
-                    .iter()
-                    .any(|id| id == inhabitant_id)
-                {
+                // The accountant writes it up; the housing manager acts on it.
+                let whose_job = match request {
+                    TimedActionRequest::EvictTenant { .. } => self.housing_managers(),
+                    _ => self.payroll_processors(&homes),
+                };
+                if !whose_job.iter().any(|id| id == inhabitant_id) {
                     return Err(TimedActionError::NotPayrollProcessor {
                         enterprise: homes,
                         inhabitant_id: inhabitant_id.to_string(),

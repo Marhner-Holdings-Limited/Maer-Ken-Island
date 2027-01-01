@@ -331,6 +331,8 @@ test("formatIndustryInspectors formats all 7 sectors with graceful fallbacks and
     food: {
       plant_food_kg: 180.5,
       meat_kg: 42.0,
+      milk_kg: 12.5,
+      vegetables_kg: 300,
       tank_capacity_kg: 10000,
       tank_stored_kg: 8450,
       food_shortfalls: 0,

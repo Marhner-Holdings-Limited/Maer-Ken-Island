@@ -677,7 +677,13 @@ mod tests {
             .filter(|h| h.development.age_years >= 30.0)
             .filter(|h| !life.illness.chickenpox.never_had.contains(h.agent_id()))
             .count();
-        assert!(carriers + 1 >= grown, "{carriers} of {grown}");
+        // As many as chance gives: three standard deviations either way.
+        let (n, had) = (grown as f64, model().had_it_by(40.0));
+        let spread = 3.0 * (n * had * (1.0 - had)).sqrt();
+        assert!(
+            (carriers as f64 - n * had).abs() <= spread,
+            "{carriers} of {grown}, {had} each"
+        );
         assert_eq!(
             life.illness.chickenpox.known_of,
             life.humans.registry.count()

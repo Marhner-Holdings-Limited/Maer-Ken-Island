@@ -296,6 +296,10 @@ pub struct TownHome {
     /// Living members of its household.
     pub people: usize,
     pub evicted: bool,
+    /// The ground cell it stands on, if not the town's: the estate's staff
+    /// have cottages on the estate.
+    #[serde(default)]
+    pub cell: Option<(usize, usize)>,
 }
 
 /// The part of one of `/api/industry`'s oil and gas fields a map needs.

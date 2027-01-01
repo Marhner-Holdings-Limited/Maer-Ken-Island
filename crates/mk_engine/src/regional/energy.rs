@@ -814,6 +814,19 @@ impl EstateEnergy {
         }
     }
 
+    /// Burn up to `litres` out of the fuel store, for a machine worked
+    /// straight from it, and book it. Returns how much there was to burn.
+    pub fn burn_from_store(&mut self, fuel: FuelKind, litres: f64, ledger: &mut Ledger) -> f64 {
+        let Some(store) = self.store_mut(fuel) else {
+            return 0.0;
+        };
+        let litres = litres.min(store.litres).max(0.0);
+        let island = store.island.draw(store.litres, litres);
+        store.litres -= litres;
+        book_island_burn(ledger, Burn { fuel, litres }, island);
+        litres
+    }
+
     /// Material carbon in island-refined fuel, in the stores and the
     /// vehicles' tanks (kg C).
     pub fn island_fuel_kgc(&self) -> f64 {

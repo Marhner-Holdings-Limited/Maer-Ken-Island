@@ -642,6 +642,10 @@ fn walk_to(life: &mut IslandLife, id: &str, to: (usize, usize), command: &str) {
 #[test]
 fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
     let mut life = island();
+    // No farm: what it kills for the shop would be counted with the catch.
+    life.stall = None;
+    // This sea has no fish in it until the test puts them there.
+    life.actions.fishery = None;
     let (coast_land, dock_sea, _) = find_coastal_pair_and_open_sea(&life);
 
     let fisher_id = match life
@@ -1097,6 +1101,8 @@ fn mixed_provider_timed_actions_replay_snapshot_and_native_digest_invariance() {
     native_a.advance(3 * STEP).expect("native a");
     native_b.advance(3 * STEP).expect("native b");
     assert_eq!(native_a.state_digest(), native_b.state_digest());
+    // Nothing but the fish in the sea.
+    assert!(native_a.actions.fishery.take().is_some());
     assert!(native_a.actions.is_empty());
 
     // 2. Mixed-provider timed actions: replay_island reproduces identical digest

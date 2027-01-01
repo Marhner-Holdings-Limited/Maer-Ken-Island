@@ -119,6 +119,9 @@ pub(super) const HUNGRY: f64 = 1.0 / 3.0;
 /// Meals in a day's food, for counting what a forager has practised.
 pub(super) const MEALS_A_DAY: f64 = 3.0;
 
+/// More growers than this and something is wrong with the figures.
+const MOST_GROWERS: u32 = 100;
+
 /// Days of the household's food left in its store at which whoever has just
 /// eaten goes out for more: a gathering trip for a day's food takes most of
 /// a day's waking hours, and the others eat meanwhile. A choice, not a
@@ -1132,12 +1135,14 @@ impl IslandLife {
         }
         // New, saved before the house had it, or before it heated a room.
         life.install_wood_burner()?;
+        life.stock_the_sea()?;
         // Saved before the island ran its oil fields, or newly built.
         life.install_industry()?;
         // Saved before the island kept money, or newly built.
         life.install_economy()?;
         let needs_physique_migration = life.physiques.genomes.is_empty();
         let townsfolk_before = life.townsfolk.len();
+        life.install_estate_land()?;
         // Saved before the island had a town, or newly built.
         life.install_town()?;
         // Admit everyone only when migrating a pre-physique snapshot or when
@@ -1509,6 +1514,7 @@ impl IslandLife {
         life.install_economy()?;
         let needs_physique_migration = life.physiques.genomes.is_empty();
         let townsfolk_before = life.townsfolk.len();
+        life.install_estate_land()?;
         // Saved before the island had a town, or newly built.
         life.install_town()?;
         // Admit everyone only when migrating a pre-physique snapshot or when
@@ -2052,7 +2058,9 @@ impl IslandLife {
                 .expect("a listed human exists");
             let gathering = human.economy_action.kind == crate::humans::ActionKind::Gather;
             let body = LabourBody::from_human(human);
-            let Some(at) = outdoors_at.filter(|_| has_axe && gathering) else {
+            // The estate's trees, tools and woodpile are the household's.
+            let theirs = !self.townsfolk.contains(&id);
+            let Some(at) = outdoors_at.filter(|_| has_axe && gathering && theirs) else {
                 if let Some(h) = self.humans.registry.get_human_mut(&id) {
                     h.labour_met = None;
                 }
@@ -2728,6 +2736,7 @@ impl IslandLife {
                 .registry
                 .iter()
                 .filter(|human| human.agent_id() > primary_id)
+                .filter(|human| !self.townsfolk.contains(human.agent_id()))
                 .filter(|human| matches!(human.profile.status, mk_core::human::HumanStatus::Alive))
                 .filter(|human| human.economy_action.kind == crate::humans::ActionKind::Gather)
                 .filter(|human| {
@@ -3091,7 +3100,7 @@ impl IslandLife {
             let was_at_table = self.at_table.remove(id);
             // The townspeople's own larders are at their homes in the town.
             let townsperson = self.townsfolk.contains(id);
-            let in_town = townsperson && self.town_cell == Some(stands);
+            let in_town = townsperson && self.home_cell(id) == Some(stands);
             let larder = if townsperson {
                 self.larder_for(id)
             } else {
@@ -3168,7 +3177,7 @@ impl IslandLife {
             // So does someone from the town with food there, or the money for
             // it.
             let can_buy = self.can_buy_food(id);
-            if let Some(town) = self.town_cell.filter(|town| {
+            if let Some(town) = self.home_cell(id).filter(|town| {
                 townsperson
                     && !in_town
                     && (larder.is_some() || can_buy)
@@ -3346,17 +3355,25 @@ impl IslandLife {
                 let still_owed_kg = all_owed_kg - from_tank;
                 // At home the estate's own cell is not the tap: its water is
                 // still a walk from the house.
+                let tap = if picking.is_none() {
+                    life.tap_of(id, stands)
+                } else {
+                    None
+                };
                 let mut drawn = if at_home {
                     Err(MaterialError::DryCell)
                 } else {
                     life.materials.gather_water(
                         *owed_kg,
                         &mut life.physical.hydrology,
-                        stands,
+                        tap.unwrap_or(stands),
                         area,
                         ledger,
                     )
                 };
+                if let (Ok(kg), Some(_)) = (&drawn, tap) {
+                    life.meter_water(id, *kg);
+                }
                 if drawn.is_ok() {
                     life.water_trips.remove(id);
                 } else if life.water_trips.contains_key(id) || at_a_meal {
@@ -4625,6 +4642,11 @@ impl IslandLife {
         (row..=row + 1).contains(&cell.0) && (col..=col + 1).contains(&cell.1)
     }
 
+    /// Whether a medium cell is the founders' land.
+    pub(super) fn on_estate_land(&self, cell: (usize, usize)) -> bool {
+        self.at_home(cell) || self.placed.land.contains(&cell)
+    }
+
     /// Whether `id`, standing on `cell`, is at home in the founders' house.
     /// Someone from the town who walks over the estate is not: its pantry
     /// and its tap are not theirs.
@@ -4647,7 +4669,7 @@ impl IslandLife {
     /// Living members of the founders' household who are at home.
     /// Town residents do not draw on the estate house's water or heating,
     /// even if their map cell overlaps the estate patch.
-    fn people_at_home(&self) -> usize {
+    pub(super) fn people_at_home(&self) -> usize {
         let (rows, cols) = (
             self.domain.rows(DomainLevel::Medium),
             self.domain.cols(DomainLevel::Medium),
@@ -4695,16 +4717,25 @@ impl IslandLife {
     pub fn place_staff_cottages(
         &mut self,
         specs: &[super::estate_layout::StaffCottageSpec],
+        within: Option<super::estate_layout::Rect>,
     ) -> Result<(), IslandLifeError> {
         let placed = super::estate_layout::place_staff_cottages(
             &mut self.placed.layout,
             &self.physical,
             &self.domain,
             specs,
+            within,
         )
         .map_err(|e| IslandLifeError::MissingReference(format!("{e:?}")))?;
         self.staff_cottages.extend(placed);
         Ok(())
+    }
+
+    /// Whether `space` is a room of one of the staff's cottages.
+    pub fn is_somebodys_home(&self, space: super::estate_layout::SpaceId) -> bool {
+        self.staff_cottages
+            .iter()
+            .any(|c| c.spaces.contains(&space))
     }
 
     /// Opt into wear, overhaul, and flood-intake tracking for each hydro plant
@@ -5028,7 +5059,7 @@ impl IslandLife {
     /// A meal for everyone at home who is owed one: how much food it is (kg),
     /// with what they will burn while it cooks and they eat it, and how many
     /// people's food for a day that comes to.
-    fn a_meal_for_everyone(&self) -> Result<(f64, f64), IslandLifeError> {
+    pub(super) fn a_meal_for_everyone(&self) -> Result<(f64, f64), IslandLifeError> {
         let (rows, cols) = (
             self.domain.rows(DomainLevel::Medium),
             self.domain.cols(DomainLevel::Medium),
@@ -5127,10 +5158,11 @@ impl IslandLife {
         Ok(())
     }
 
-    /// Found the town if this island has none (Task 8): its cell beside the
-    /// town hydro plant (`town_site`), each opening's smallest staff and
+    /// Found the town if this island has none (Task 8): its cell at the edge
+    /// of the founders' land (`town_site`), each opening's smallest staff and
     /// their households from the packs and the seed (`town.rs`, D67),
-    /// sampled whole through upstream's spawn and standing on that cell,
+    /// sampled whole through upstream's spawn and standing on that cell, or by
+    /// their cottage on the estate if they work its farm,
     /// and the health and school businesses, Gem-D and Gem-K's, employing
     /// their staff at the industry's ordinary hourly rate (Stats NZ QES).
     /// An island whose river has no town-sized plant has no town yet.
@@ -5158,23 +5190,68 @@ impl IslandLife {
         };
         let missing = |e: String| IslandLifeError::Labour(LabourError::MissingReference(e));
         let library = self.labour.library();
-        let founded =
-            town::found_from_reference(library, &super::stall::openings(), &self.scenario.seed)
-                .map_err(missing)?;
-        let pay = PayReference::from_reference(library).map_err(|e| missing(format!("{e:?}")))?;
-        let newcomers: Vec<Newcomer> = founded
-            .people
+        let garden = super::stall::StallModels::from_reference(library).map_err(missing)?;
+        // The farm has to feed the founders, the town and its own staff's
+        // households, and each new grower brings another household.
+        let founders: Vec<String> = self
+            .humans
+            .registry
             .iter()
-            .map(|p| Newcomer {
-                agent_id: p.id.clone(),
-                sex: if p.male {
-                    mk_core::human::BiologicalSex::Male
-                } else {
-                    mk_core::human::BiologicalSex::Female
-                },
-                age_years: p.age_years,
-            })
+            .map(|h| h.agent_id().to_string())
             .collect();
+        let mut day_kgc = 0.0_f64;
+        for id in &founders {
+            day_kgc = day_kgc.max(self.quiet_day_kgc(id)?);
+        }
+        let has_plants =
+            hydro.town.is_some() || self.industry.as_ref().is_some_and(|c| !c.fields.is_empty());
+        let (mut growers, mut stock_hands) = (1, 1);
+        let founded = loop {
+            let mut openings = super::house_staff::openings();
+            openings.extend(super::town_works::openings(has_plants));
+            openings.extend(super::stall::openings(growers, stock_hands));
+            let founded = town::found_from_reference(library, &openings, &self.scenario.seed)
+                .map_err(missing)?;
+            let mouths = founded.people.len() + founders.len();
+            let needed = garden.growers_for(mouths as f64 * day_kgc, self.canon.orbital_period_s);
+            // Everybody counted as an adult: no fewer hands than it takes.
+            let hands = garden.stock_hands_for(
+                founded.people.len() as f64 * day_kgc,
+                founded.people.len() as f64,
+                self.canon.orbital_period_s,
+            );
+            if needed <= growers && hands <= stock_hands {
+                break founded;
+            }
+            growers = needed.max(growers).min(growers + 1);
+            stock_hands = hands.max(stock_hands);
+            if growers.max(stock_hands) > MOST_GROWERS {
+                return Err(missing("no farm could feed its own staff".into()));
+            }
+        };
+        let on_the_estate = |person: &town::Townsperson| {
+            founded.people.iter().any(|worker| {
+                worker.household == person.household
+                    && worker
+                        .job
+                        .as_ref()
+                        .is_some_and(|(business, _)| town::is_on_the_estate(business))
+            })
+        };
+        let pay = PayReference::from_reference(library).map_err(|e| missing(format!("{e:?}")))?;
+        let newcomer = |p: &town::Townsperson| Newcomer {
+            agent_id: p.id.clone(),
+            sex: if p.male {
+                mk_core::human::BiologicalSex::Male
+            } else {
+                mk_core::human::BiologicalSex::Female
+            },
+            age_years: p.age_years,
+        };
+        let (staff, townspeople): (Vec<_>, Vec<_>) =
+            founded.people.iter().partition(|p| on_the_estate(p));
+        let staff: Vec<Newcomer> = staff.into_iter().map(newcomer).collect();
+        let townspeople: Vec<Newcomer> = townspeople.into_iter().map(newcomer).collect();
         // The island keeps no calendar: its clock counts from the Unix epoch,
         // as upstream's founders' own births do.
         let now = chrono::DateTime::from_timestamp(self.sim_time_s as i64, 0)
@@ -5184,17 +5261,37 @@ impl IslandLife {
             latitude: profile.reference_latitude_deg,
             longitude: profile.reference_longitude_deg,
         };
-        settle_in_town(
-            &mut self.humans,
-            &self.rng,
-            self.tick,
-            now,
-            birthplace,
-            cell,
-            &newcomers,
-        )
-        .map_err(IslandLifeError::Human)?;
-        for person in &newcomers {
+        let cottages: Vec<_> = founded
+            .households
+            .iter()
+            .filter(|h| staff.iter().any(|p| h.members.contains(&p.agent_id)))
+            .map(|h| {
+                let bedrooms = town::cottage_bedrooms_for(h.members.len());
+                super::estate_layout::StaffCottageSpec {
+                    label: town::cottage_label(h.id),
+                    // The others share.
+                    occupant_ids: h.members.iter().take(bedrooms.into()).cloned().collect(),
+                    bedrooms,
+                }
+            })
+            .collect();
+        self.house_the_staff(&cottages, cell)?;
+        let farm = self
+            .farm_cell()
+            .ok_or_else(|| missing("the estate has no farm".into()))?;
+        for (cell, people) in [(farm, &staff), (cell, &townspeople)] {
+            settle_in_town(
+                &mut self.humans,
+                &self.rng,
+                self.tick,
+                now,
+                birthplace,
+                cell,
+                people,
+            )
+            .map_err(IslandLifeError::Human)?;
+        }
+        for person in staff.iter().chain(&townspeople) {
             if let Some(h) = self.humans.registry.get_human(&person.agent_id) {
                 self.materials
                     .register_human(h.agent_id(), h.body.weight_kg);
@@ -5219,46 +5316,139 @@ impl IslandLife {
         let industry = |name: &str| match name {
             town::HEALTH => Some("Health Care and Social Assistance"),
             town::SCHOOL => Some("Education and Training"),
+            town::POWER => Some("Electricity, Gas, Water and Waste Services"),
+            town::HOMES => Some("Rental, Hiring and Real Estate Services"),
+            town::BANK => Some("Financial and Insurance Services"),
+            town::FORESTRY => Some("Forestry and Mining"),
             _ => None,
         };
         let money = self.money.as_mut().expect("checked above");
-        for name in [town::HEALTH, town::SCHOOL, town::ESTATE_FARM] {
+        for name in [
+            town::HEALTH,
+            town::SCHOOL,
+            town::ESTATE_FARM,
+            town::ESTATE_HOUSE,
+            town::HOMES,
+            town::BANK,
+            town::FORESTRY,
+        ]
+        .into_iter()
+        .chain(has_plants.then_some(town::POWER))
+        {
             money
                 .enterprises
                 .push(Enterprise::new(name, money.owners.clone()));
         }
         for person in &founded.people {
-            let Some((enterprise, _role)) = &person.job else {
+            let Some((enterprise, role)) = &person.job else {
                 continue;
             };
             let rate = industry(enterprise)
                 .and_then(|i| pay.industry_rate(i))
                 .or_else(|| {
-                    (enterprise == town::ESTATE_FARM)
-                        .then(|| pay.occupation_rate("Labourers"))
+                    town::is_on_the_estate(enterprise)
+                        .then(|| {
+                            pay.occupation_rate(if role == town::SUPERVISOR {
+                                "Managers"
+                            } else if enterprise == town::ESTATE_HOUSE {
+                                "Community and personal service workers"
+                            } else {
+                                "Labourers"
+                            })
+                        })
                         .flatten()
                 })
                 .ok_or_else(|| missing(format!("no wage for {enterprise}")))?;
-            money
+            let business = money
                 .enterprises
                 .iter_mut()
                 .find(|e| &e.name == enterprise)
-                .ok_or_else(|| missing(format!("no business {enterprise}")))?
-                .hire(&pay, &person.id, rate)
-                .map_err(|e| missing(format!("{e:?}")))?;
+                .ok_or_else(|| missing(format!("no business {enterprise}")))?;
+            if role == town::ACCOUNTANT {
+                business.hire_admin(&pay, &person.id, rate)
+            } else {
+                business.hire(&pay, &person.id, rate)
+            }
+            .map_err(|e| missing(format!("{e:?}")))?;
         }
         self.town_cell = Some(cell);
-        self.open_stall()
+        self.open_stall(garden, growers)
+    }
+
+    /// Put the staff's cottages up on the founders' land, on whichever of
+    /// their house's four cells is nearest the `town` and has the ground
+    /// for them. That is where the farm is.
+    fn house_the_staff(
+        &mut self,
+        cottages: &[super::estate_layout::StaffCottageSpec],
+        town: (usize, usize),
+    ) -> Result<(), IslandLifeError> {
+        let size = self.domain.cell_size_m(DomainLevel::Medium);
+        let mut block = super::property::estate_block(self.placed.location);
+        block.sort_by_key(|c| {
+            (
+                c.0.abs_diff(town.0).pow(2) + c.1.abs_diff(town.1).pow(2),
+                *c,
+            )
+        });
+        let mut placed = Ok(());
+        for (row, col) in block {
+            let ground = super::estate_layout::Rect {
+                x0: col as f64 * size,
+                y0: row as f64 * size,
+                x1: (col + 1) as f64 * size,
+                y1: (row + 1) as f64 * size,
+            };
+            placed = self.place_staff_cottages(cottages, Some(ground));
+            if placed.is_ok() {
+                break;
+            }
+        }
+        placed
+    }
+
+    /// Mark out the founders' land: about as much as the town of Pukekohe
+    /// covers (owner, 2026-10-13).
+    fn install_estate_land(&mut self) -> Result<(), IslandLifeError> {
+        if !self.placed.land.is_empty() {
+            return Ok(());
+        }
+        const KEY: &str = "pukekohe_urban_area_land_area";
+        let km2 = self
+            .labour
+            .library()
+            .item(crate::validation::ReferenceDomain::Industry, KEY)
+            .and_then(|i| i.table())
+            .and_then(|t| t.get("urban_rural_2023", "land_area_km2"))
+            .ok_or_else(|| IslandLifeError::MissingReference(format!("industry/{KEY}")))?;
+        let town = self.placed.hydro.as_ref().and_then(|hydro| {
+            town_site(
+                &self.physical,
+                &self.ecology,
+                &self.domain,
+                hydro,
+                self.placed.location,
+            )
+        });
+        self.placed.land = super::property::estate_land(
+            &self.physical,
+            &self.ecology,
+            &self.domain,
+            self.placed.location,
+            town,
+            km2 * 1.0e6,
+        );
+        Ok(())
     }
 
     /// Who has a job in the town they could go and work at now: grown, not
     /// already busy with something else, and with hours of the fortnight left.
     /// Those learning a profession are offered their lessons like a job.
     fn open_jobs(&self) -> BTreeMap<String, super::humans::OpenJob> {
-        let (Some(money), Some(workplace)) = (self.money.as_ref(), self.town_cell) else {
+        let (Some(money), Some(town)) = (self.money.as_ref(), self.town_cell) else {
             return BTreeMap::new();
         };
-        let offer = |id: &str, hourly_cents: super::economy::money::Cents| {
+        let offer = |id: &str, hourly_cents: super::economy::money::Cents, workplace| {
             let fortnight_cents = hourly_cents as f64 * super::society::FORTNIGHT_HOURS;
             let savings = money
                 .ledger
@@ -5270,11 +5460,15 @@ impl IslandLife {
             }
         };
         let mut jobs = BTreeMap::new();
-        for staff in money.enterprises.iter().flat_map(|e| &e.staff) {
+        for (workplace, staff) in money.enterprises.iter().flat_map(|e| {
+            let workplace = self.workplace_of(&e.name).unwrap_or(town);
+            e.staff.iter().map(move |s| (workplace, s))
+        }) {
             let id = &staff.person;
             // There is only so much to do in a garden.
             if staff.hours_unpaid + staff.leave_hours_unpaid >= super::society::FORTNIGHT_HOURS
                 || self.garden_is_tended(id)
+                || self.has_nothing_to_go_in_for(id)
                 || !self.townsfolk.contains(id)
                 || self.is_on_an_errand(id)
                 || !self.humans.registry.get_human(id).is_some_and(|h| {
@@ -5283,13 +5477,13 @@ impl IslandLife {
             {
                 continue;
             }
-            jobs.insert(id.clone(), offer(id, staff.hourly_cents));
+            jobs.insert(id.clone(), offer(id, staff.hourly_cents, workplace));
         }
         // Whoever is learning a profession wants the pay it will bring them,
         // and goes while there is somebody at work to learn from.
         for (id, hourly_cents) in self.lessons_now() {
             if !self.is_on_an_errand(&id) {
-                let lesson = offer(&id, hourly_cents);
+                let lesson = offer(&id, hourly_cents, town);
                 jobs.insert(id, lesson);
             }
         }
@@ -5314,8 +5508,12 @@ impl IslandLife {
     /// earns nothing (owner, 2026-12-24), nor does a minute already spent out
     /// for food or water, or cooking and eating at home.
     fn town_work(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
-        let Some(cell) = self.town_cell else {
+        let Some(town) = self.town_cell else {
             return Ok(());
+        };
+        let farm = self.farm_cell();
+        let on = |h: &crate::humans::HumanBeing, cell: (usize, usize)| {
+            (h.position.row, h.position.col) == (cell.0 as i32, cell.1 as i32)
         };
         if self.money.is_none() {
             return Ok(());
@@ -5337,7 +5535,7 @@ impl IslandLife {
             })
             .filter(|h| matches!(h.profile.status, mk_core::human::HumanStatus::Alive))
             .filter(|h| !h.circadian.asleep)
-            .filter(|h| (h.position.row, h.position.col) == (cell.0 as i32, cell.1 as i32))
+            .filter(|h| on(h, town) || farm.is_some_and(|farm| on(h, farm)))
             .filter(|h| is_working(h.economy_action.kind))
             .filter(|h| {
                 !self.foraging.contains_key(h.agent_id())
@@ -5347,17 +5545,35 @@ impl IslandLife {
             .map(|h| h.agent_id().to_string())
             .collect();
         self.learn_beside_them(&at_work, dt_s)?;
+        let mut in_the_house = Vec::new();
+        let mut in_the_woods = Vec::new();
         let Some(money) = self.money.as_mut() else {
             return Ok(());
         };
         for id in at_work {
+            let at_the_farm = self
+                .humans
+                .registry
+                .get_human(&id)
+                .zip(farm)
+                .is_some_and(|(h, farm)| on(h, farm));
             for enterprise in &mut money.enterprises {
+                if at_the_farm != town::is_on_the_estate(&enterprise.name) {
+                    continue;
+                }
                 if !self.actions.free_to_work_at(&id, &enterprise.name) {
                     continue;
                 }
                 let staff = enterprise.staff.iter().find(|s| s.person == id);
                 if let Some(staff) = staff.filter(|s| !super::society::is_away(s)) {
+                    if enterprise.name == town::FORESTRY {
+                        in_the_woods.push(id.clone());
+                        continue;
+                    }
                     let teaches = !staff.admin;
+                    if enterprise.name == town::ESTATE_HOUSE && !staff.admin {
+                        in_the_house.extend(enterprise.place_of(&id).map(|at| (id.clone(), at)));
+                    }
                     let mut hours = dt_s / 3_600.0;
                     if let (town::SCHOOL, true, Some(housing)) =
                         (enterprise.name.as_str(), teaches, self.housing.as_mut())
@@ -5373,12 +5589,36 @@ impl IslandLife {
                         hours = hours.min(stall.garden.hours_due(&models.garden));
                         stall.garden.record_work(hours);
                     }
+                    if let (true, Some(housing)) = (
+                        super::town_works::has_a_list(&enterprise.name),
+                        self.housing.as_mut(),
+                    ) {
+                        hours = housing.work_off(&enterprise.name, hours);
+                    }
                     let trade = Trade::of_business(&enterprise.name, staff.admin);
                     self.work_done.push((id.clone(), trade, hours * 3_600.0));
                     enterprise.record_hours(&pay, &id, hours).map_err(|e| {
                         IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
                     })?;
                 }
+            }
+        }
+        for (id, place) in in_the_house {
+            self.keep_house(&id, place, dt_s)?;
+        }
+        for id in in_the_woods {
+            let hours = self.forestry_work(&id, dt_s / 3_600.0)?;
+            self.work_done
+                .push((id.clone(), Trade::Forestry, hours * 3_600.0));
+            if let Some(forestry) = self
+                .money
+                .iter_mut()
+                .flat_map(|m| &mut m.enterprises)
+                .find(|e| e.name == town::FORESTRY)
+            {
+                forestry.record_hours(&pay, &id, hours).map_err(|e| {
+                    IslandLifeError::Labour(LabourError::MissingReference(format!("{e:?}")))
+                })?;
             }
         }
         Ok(())
@@ -5430,14 +5670,22 @@ impl IslandLife {
                     && h.development.age_years >= super::embodiment::MINIMUM_ADULT_CONSENT_AGE_YEARS
             })
         };
-        let admins: Vec<String> = enterprise
-            .staff
-            .iter()
-            .filter(|s| s.admin && able(&s.person))
-            .map(|s| s.person.clone())
-            .collect();
-        if !admins.is_empty() {
-            return admins;
+        // Its own administration team, or else the bank's accountant.
+        let bank = self
+            .money
+            .as_ref()
+            .and_then(|m| m.enterprise(town::BANK))
+            .filter(|bank| bank.shareholders == enterprise.shareholders);
+        for office in [Some(enterprise), bank].into_iter().flatten() {
+            let admins: Vec<String> = office
+                .staff
+                .iter()
+                .filter(|s| s.admin && able(&s.person))
+                .map(|s| s.person.clone())
+                .collect();
+            if !admins.is_empty() {
+                return admins;
+            }
         }
         let owners: Vec<String> = enterprise
             .shareholders
@@ -5544,10 +5792,15 @@ impl IslandLife {
         let Some(money) = self.money.as_mut() else {
             return Ok(0);
         };
+        let on_the_staff = |e: &Enterprise| e.staff.iter().any(|s| s.person == processor);
+        // The bank's accountant is paid by the bank.
+        let whose = [name, town::BANK]
+            .into_iter()
+            .find(|n| money.enterprise(n).is_some_and(on_the_staff));
         if let Some(enterprise) = money
             .enterprises
             .iter_mut()
-            .find(|e| e.name == name && e.staff.iter().any(|s| s.person == processor))
+            .find(|e| Some(e.name.as_str()) == whose)
         {
             enterprise
                 .record_hours(&pay, processor, worked_s / 3_600.0)
@@ -5827,6 +6080,8 @@ impl IslandLife {
                 (Some(money), Some(tariffs)) => money.diesel_budget().map(|b| (b, *tariffs)),
                 _ => None,
             };
+            // Nobody has been round it for a week: it has shut itself down.
+            let shut_down = self.is_neglected(town::POWER);
             let mut sold: Vec<(&str, super::economy::money::Cents)> = Vec::new();
             self.audited(|life, ledger| {
                 let (Some(chain), Some(models)) =
@@ -5834,7 +6089,9 @@ impl IslandLife {
                 else {
                     return;
                 };
-                chain.step(dt_s, models, ledger);
+                if !shut_down {
+                    chain.step(dt_s, models, ledger);
+                }
                 let config = &life.scenario.estate_energy;
                 let mut left = budget.as_ref().map(|(cents, _)| *cents);
                 for (fuel, name, full_l) in [
@@ -6191,7 +6448,7 @@ impl IslandLife {
                 matches!(
                     self.positions.0.get(h.agent_id()).map(|p| p.space),
                     Some(Space::Outdoors)
-                ) && self.at_home(self.standing_cell(h.agent_id(), rows, cols))
+                ) && self.is_at_home(h.agent_id(), self.standing_cell(h.agent_id(), rows, cols))
             })
             .map(|h| (h.agent_id().to_string(), LabourBody::from_human(h)))
             .collect()
@@ -6204,12 +6461,23 @@ impl IslandLife {
     /// chopping and splitting MET. Only split wood feeds the cooking fire;
     /// splitting stops when all the store's wood is split.
     fn split_firewood(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
-        let unsplit = self.materials.stock_kg(Material::Wood) - self.split_wood_kg;
-        if unsplit <= 0.0 {
-            return Ok(());
-        }
         let builders = self.builders_at_home();
-        if builders.is_empty() {
+        self.split_wood_by(builders, dt_s)
+    }
+
+    /// Wood in the store nobody has split yet (kg).
+    pub(super) fn unsplit_wood_kg(&self) -> f64 {
+        (self.materials.stock_kg(Material::Wood) - self.split_wood_kg).max(0.0)
+    }
+
+    /// `builders` split the store's wood for `dt_s`.
+    pub(super) fn split_wood_by(
+        &mut self,
+        builders: Vec<(String, LabourBody)>,
+        dt_s: f64,
+    ) -> Result<(), IslandLifeError> {
+        let unsplit = self.unsplit_wood_kg();
+        if unsplit <= 0.0 || builders.is_empty() {
             return Ok(());
         }
         let missing =
@@ -6910,11 +7178,10 @@ impl IslandLife {
                         town: Some((electric_c, &powered)),
                     },
                     jobs: &jobs,
-                    town_homes: self.town_cell.map(|cell| (cell, &housed)),
+                    town_homes: Some(&housed),
                     settled: &settled,
                     counted_food: Some(super::humans::CountedFood {
                         pantry: (self.pantry_kg() > 0.0).then_some(self.placed.location),
-                        town: self.town_cell,
                         provided: &provided,
                         townsfolk: &self.townsfolk,
                         at_a_meal: &at_a_meal,
@@ -7045,6 +7312,7 @@ impl IslandLife {
             self.sea_step(human_s as f64)?;
             self.step_timed_actions(human_s as f64)?;
             self.household_water_step(human_s as f64)?;
+            self.town_water_step(human_s as f64)?;
             self.wood_burner_step(human_s as f64)?;
             self.close_physique_days();
             self.industry_step(human_s as f64)?;
@@ -7052,6 +7320,12 @@ impl IslandLife {
             self.up_and_about(human_s as f64);
             self.accidents_step()?;
             self.garden_step(human_s)?;
+            let day = |at_s: u64| at_s / 86_400;
+            if day(self.sim_time_s) > day(self.sim_time_s.saturating_sub(human_s)) {
+                self.power_grows_with_the_town()?;
+            }
+            self.house_gets_dirty(human_s)?;
+            self.work_falls_due(human_s as f64);
             self.economy_step()?;
             self.everyone_looks_around();
             self.flee_the_fires()?;
@@ -9439,11 +9713,20 @@ mod tests {
                 life.domain.cell_area_m2(DomainLevel::Medium),
             );
             life.audited(|life, ledger| {
-                life.materials
-                    .gather_biotic(Material::Wood, 50.0, &mut life.ecology, cell, area, ledger)
-                    .unwrap();
+                // The house's staff would split any there was.
+                if wood {
+                    life.materials
+                        .gather_biotic(Material::Wood, 50.0, &mut life.ecology, cell, area, ledger)
+                        .unwrap();
+                }
             })
             .unwrap();
+            if !wood {
+                // Nor anybody to fetch some.
+                for business in &mut life.money.as_mut().unwrap().enterprises {
+                    business.staff.clear();
+                }
+            }
             life.split_wood_kg = if wood { 50.0 } else { 0.0 };
             let too_warm_c = life.outdoors_at_home_c() + 5.0;
             for offset in life.physical.diurnal_offset_k.data_mut() {
@@ -9852,6 +10135,8 @@ mod tests {
         scenario.estate_patch.tree_cap = 200;
         let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
         let mut life = IslandLife::bootstrap(scenario, canon).expect("the island bootstraps");
+        // With the farm's shop open they would buy their food.
+        life.stall_models = None;
         // The packs' rates are a practised hand's (R11).
         practise_everyone(&mut life, Task::Foraging);
         life.humans
@@ -9953,6 +10238,8 @@ mod tests {
         scenario.estate_patch.tree_cap = 200;
         let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
         let mut life = IslandLife::bootstrap(scenario, canon).expect("the island bootstraps");
+        // With the farm's shop open they would buy their food.
+        life.stall_models = None;
         // The packs' rates are a practised hand's (R11).
         practise_everyone(&mut life, Task::Foraging);
         let (rows, cols) = (
@@ -9979,7 +10266,7 @@ mod tests {
         };
         eat(&mut life, "Gem-D", crate::humans::ActionKind::SeekFood);
         eat(&mut life, "Gem-K", crate::humans::ActionKind::Rest);
-        assert_eq!(life.materials.stock_kg(Material::PlantFood), 0.0);
+        assert_eq!(life.pantry_kg(), 0.0);
         life.meals(60.0).unwrap();
         let trip = life.foraging.get("Gem-D").expect("Gem-D goes out").clone();
         let day = life.household_day_kgc(rows, cols).unwrap();
@@ -10002,7 +10289,7 @@ mod tests {
         while life.foraging.contains_key("Gem-D") {
             life.foraging_step(600.0).unwrap();
         }
-        let stored = life.materials.stock_kg(Material::PlantFood);
+        let stored = life.pantry_kg();
         assert!(
             (stored - trip.kgc / carbon_per_kg).abs() < 1e-9,
             "the store holds what was brought: {stored} kg"
@@ -10017,7 +10304,7 @@ mod tests {
         assert!(life.respired_since_meal["Gem-D"] < 1e-9, "Gem-D ate");
         assert_eq!(life.shortfalls.food, shortfalls);
         assert!(life.foraging.is_empty(), "there is food in the house");
-        let left = life.materials.stock_kg(Material::PlantFood) * carbon_per_kg;
+        let left = life.pantry_kg() * carbon_per_kg;
         assert!((left - day).abs() < 1e-9, "a day's food left");
 
         // When it runs low, whoever saw it finishes their meal and then goes

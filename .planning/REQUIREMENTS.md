@@ -58,7 +58,7 @@ Requirements for the unified hybrid living-civilisation release. Each maps to a 
 
 ### Multi-Generational Validation & Release Sign-Off
 
-- [x] **VALD-01**: Pass multi-generational `slow_` acceptance runs with mixed native + external populations validating Siler mortality, fertility, NPP, fishery/forest/soil/fuel sustainability, and economic solvency against `fixtures/reference/`
+- [ ] **VALD-01** (in part: generations have only been run with ages set by hand, see `PROJECT.md`): Pass multi-generational `slow_` acceptance runs with mixed native + external populations validating Siler mortality, fertility, NPP, fishery/forest/soil/fuel sustainability, and economic solvency against `fixtures/reference/`
 - [x] **VALD-02**: Record capacity, concurrent REST/MCP/spectator throughput, tick latency, snapshot size, and `VmHWM` memory benchmarks via `island_bench`
 - [x] **VALD-03**: Pass automated backup, restore, and rotated-credential disaster-recovery drills proving digest equivalence and post-restore replay integrity
 - [x] **VALD-04**: Complete final release documentation sign-off across `docs/ISLAND_SYSTEM_STATUS.md`, `docs/island/DEVIATIONS.md`, `UPSTREAM.md`, and `WORK_REMAINING.md`
@@ -117,7 +117,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | PORT-04 | Phase 8 | Complete |
 | PORT-05 | Phase 8 | Complete |
 | PORT-06 | Phase 8 | Complete |
-| VALD-01 | Phase 9 | Complete |
+| VALD-01 | Phase 9 | In part |
 | VALD-02 | Phase 9 | Complete |
 | VALD-03 | Phase 9 | Complete |
 | VALD-04 | Phase 9 | Complete |

@@ -811,6 +811,21 @@ impl IslandProjection {
                     height_m: dimensions::building_height(b.kind).height_m,
                     height_source: dimensions::building_height(b.kind).source.to_string(),
                 })
+                // The staff's cottages are houses too, though not on the
+                // founders' inventory.
+                .chain(life.staff_cottages.iter().map(|c| {
+                    let height = dimensions::building_height(
+                        mk_engine::organisms::property::PropertyBuildingKind::House,
+                    );
+                    mk_island_api::BuildingFootprint {
+                        name: c.label.clone(),
+                        kind: "Cottage".to_string(),
+                        rect_m: rect(&c.rect_m),
+                        rotation_deg: 0.0,
+                        height_m: height.height_m,
+                        height_source: height.source.to_string(),
+                    }
+                }))
                 .collect(),
             spaces: layout
                 .spaces
@@ -1098,11 +1113,12 @@ fn estate(life: &IslandLife) -> Estate {
         battery_capacity_kwh: energy.batteries.iter().map(|b| b.capacity_kwh).sum(),
         fuel_litres: energy.fuel_stores.iter().map(|s| s.litres).sum(),
         // Only where a created person may stand: the house is the
-        // founders' and their children's (`EstateLayout::is_house_space`).
+        // founders' and their children's, and a cottage its staff's.
         spaces: life
             .placed
             .layout
             .spaces_outside_house()
+            .filter(|s| !life.is_somebodys_home(s.id))
             .map(|s| SpaceChoice {
                 id: s.id.0,
                 label: s.label.clone(),
@@ -1305,6 +1321,8 @@ pub struct Food {
     /// Food in the store (kg).
     pub plant_food_kg: f64,
     pub meat_kg: f64,
+    pub milk_kg: f64,
+    pub vegetables_kg: f64,
     /// The rainwater tank, if the house has one.
     pub tank_capacity_kg: Option<f64>,
     pub tank_stored_kg: Option<f64>,
@@ -1323,6 +1341,8 @@ fn food(life: &IslandLife) -> Food {
     Food {
         plant_food_kg: life.materials.stock_kg(Material::PlantFood),
         meat_kg: life.materials.stock_kg(Material::Meat),
+        milk_kg: life.materials.stock_kg(Material::Milk),
+        vegetables_kg: life.materials.stock_kg(Material::Vegetables),
         tank_capacity_kg: life.household_water.as_ref().map(|w| w.capacity_kg),
         tank_stored_kg: life.household_water.as_ref().map(|w| w.stored_kg),
         food_shortfalls: life.shortfalls.food,
@@ -1364,9 +1384,12 @@ pub struct TownHomeView {
     /// Who bought it, if anybody has: it pays no rent.
     pub owner: Option<String>,
     pub evicted: bool,
+    /// The ground cell it stands on.
+    pub cell: Option<(usize, usize)>,
     pub rent_cents_per_month: i64,
     pub rent_owed_cents: i64,
     pub power_owed_cents: i64,
+    pub water_owed_cents: i64,
     pub power_connected: bool,
     pub school_owed_cents: i64,
     /// Whether overdue rent has been written up.
@@ -1409,7 +1432,9 @@ pub struct TownWorker {
 
 fn town(life: &IslandLife) -> TownView {
     use mk_core::human::HumanStatus;
-    use mk_engine::regional::town::{HEALTH, HOMES, POWER, SCHOOL};
+    use mk_engine::regional::town::{
+        BANK, ESTATE_FARM, ESTATE_HOUSE, FORESTRY, HEALTH, HOMES, POWER, SCHOOL,
+    };
 
     let residents: Vec<_> = life
         .humans
@@ -1431,7 +1456,19 @@ fn town(life: &IslandLife) -> TownView {
             money
                 .enterprises
                 .iter()
-                .filter(|e| [HEALTH, SCHOOL, HOMES, POWER].contains(&e.name.as_str()))
+                .filter(|e| {
+                    [
+                        HEALTH,
+                        SCHOOL,
+                        HOMES,
+                        POWER,
+                        BANK,
+                        FORESTRY,
+                        ESTATE_FARM,
+                        ESTATE_HOUSE,
+                    ]
+                    .contains(&e.name.as_str())
+                })
                 .map(|e| TownEmployer {
                     name: e.name.clone(),
                     staff: e.staff.len(),
@@ -1463,9 +1500,15 @@ fn town(life: &IslandLife) -> TownView {
                 people: households.get(&h.household).map_or(0, Vec::len),
                 owner: h.owner.clone(),
                 evicted: h.tenancy.evicted,
+                cell: if h.on_estate {
+                    life.farm_cell()
+                } else {
+                    life.town_cell
+                },
                 rent_cents_per_month: h.tenancy.rent_cents_per_month,
                 rent_owed_cents: h.tenancy.rent_billing.owed,
                 power_owed_cents: h.power_bill.owed,
+                water_owed_cents: h.water_bill.owed,
                 power_connected: h.power_bill.connected,
                 school_owed_cents: h.school_bill.owed,
                 arrears_written_up: h.tenancy.arrears_notice.is_some(),

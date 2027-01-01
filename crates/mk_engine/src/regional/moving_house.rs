@@ -8,6 +8,9 @@
 //! is no longer wanted there goes back to where they came from. Children go
 //! with their mother, or with their father if she does not live with them.
 //!
+//! Whoever takes a job on the founders' estate moves into a cottage there with
+//! their household, once one stands empty: it goes with the job, free of rent.
+//!
 //! Once a day each such change that suits everybody it needs is made.
 //! Nobody is told to: it takes both partners, of their own mind, who know each
 //! other well and hold little against each other.
@@ -20,6 +23,7 @@ use super::economy::market::Meters;
 use super::embodiment::{CognitionProvider, MINIMUM_ADULT_CONSENT_AGE_YEARS};
 use super::housing::TownHome;
 use super::life::{mother_of, IslandLife, IslandLifeError};
+use super::town;
 use crate::humans::bonds::Closeness;
 use crate::humans::feelings;
 
@@ -38,6 +42,7 @@ impl IslandLife {
             return Ok(());
         }
         self.leave_a_home_they_are_not_wanted_in();
+        self.estate_staff_move_in()?;
         self.partners_set_up_home()?;
         self.grown_children_leave_home()
     }
@@ -49,7 +54,7 @@ impl IslandLife {
         })
     }
 
-    fn partner_of(&self, id: &str) -> Option<String> {
+    pub(super) fn partner_of(&self, id: &str) -> Option<String> {
         self.humans.registry.get_human(id)?.pair_bond.clone()
     }
 
@@ -228,6 +233,76 @@ impl IslandLife {
         Ok(())
     }
 
+    /// Who of the estate's staff lives off it, with everybody who would come
+    /// with them: their partner, if they live together, and the children.
+    /// Whoever bought a home of their own stays in it.
+    fn estate_staff_without_a_cottage(&self) -> Vec<(String, BTreeSet<String>)> {
+        let staff = self
+            .money
+            .iter()
+            .flat_map(|m| &m.enterprises)
+            .filter(|e| town::is_on_the_estate(&e.name))
+            .flat_map(|e| &e.staff)
+            .map(|s| &s.person)
+            .filter(|id| self.townsfolk.contains(*id) && self.is_grown(id))
+            .filter(|id| matches!(self.cognition_provider(id), CognitionProvider::Native));
+        staff
+            .filter_map(|id| {
+                let household = self.town_household(id)?;
+                let home = self
+                    .housing
+                    .iter()
+                    .flat_map(|h| &h.homes)
+                    .find(|h| h.household == household)?;
+                if home.on_estate || home.owner.is_some() {
+                    return None;
+                }
+                let mut movers = self.with_their_children(id);
+                if let Some(partner) = self
+                    .partner_of(id)
+                    .filter(|p| self.town_household(p).as_ref() == Some(&household))
+                {
+                    movers.extend(self.with_their_children(&partner));
+                }
+                self.may_leave(&household, &movers)
+                    .then(|| (id.clone(), movers))
+            })
+            .collect()
+    }
+
+    /// The smallest cottage on the estate with room for `people` that nobody
+    /// lives in.
+    fn empty_cottage(&self, people: usize) -> Option<String> {
+        self.nobody_lives_in(people, true)
+    }
+
+    /// Whether somebody who works on the estate has no cottage to move into.
+    pub(super) fn a_cottage_is_wanted(&self) -> bool {
+        self.estate_staff_without_a_cottage()
+            .iter()
+            .any(|(_, movers)| self.empty_cottage(movers.len()).is_none())
+    }
+
+    fn estate_staff_move_in(&mut self) -> Result<(), IslandLifeError> {
+        for (id, movers) in self.estate_staff_without_a_cottage() {
+            let Some(cottage) = self.empty_cottage(movers.len()) else {
+                continue;
+            };
+            let (Some(housing), Some(tariffs)) = (self.housing.as_mut(), self.tariffs.as_ref())
+            else {
+                continue;
+            };
+            let Some(home) = housing.homes.iter_mut().find(|h| h.household == cottage) else {
+                continue;
+            };
+            home.let_afresh(&id);
+            Meters::read(&mut home.meters, tariffs);
+            self.settle_in(&movers, &cottage);
+            self.moves(&id, feelings::SET_UP_HOME);
+        }
+        Ok(())
+    }
+
     /// A grown child on a wage, with nobody of their own yet, leaves a family
     /// home with no room to spare for an empty one.
     fn grown_children_leave_home(&mut self) -> Result<(), IslandLifeError> {
@@ -265,18 +340,29 @@ impl IslandLife {
         Ok(())
     }
 
-    /// The smallest home with room for `people` that nobody lives in and
-    /// nobody bought, by the household it was last let to.
-    fn empty_home(&self, people: usize) -> Option<String> {
+    /// The smallest home in the town with room for `people` that nobody lives
+    /// in and nobody bought, by the household it was last let to.
+    pub(super) fn empty_home(&self, people: usize) -> Option<String> {
+        self.nobody_lives_in(people, false)
+    }
+
+    fn nobody_lives_in(&self, people: usize, on_estate: bool) -> Option<String> {
         let lived_in = self.town_households();
         let housing = self.housing.as_ref()?;
         housing
             .homes
             .iter()
             .filter(|h| h.owner.is_none() && !lived_in.contains_key(&h.household))
-            .filter(|h| room_for(h) >= people)
+            .filter(|h| h.on_estate == on_estate && room_for(h) >= people)
             .min_by_key(|h| h.bedrooms)
             .map(|h| h.household.clone())
+    }
+
+    /// Whether more people live in some home of the town than it has beds for.
+    pub(super) fn a_home_is_too_full(&self) -> bool {
+        self.housing.iter().flat_map(|h| &h.homes).any(|h| {
+            !h.on_estate && !h.tenancy.evicted && self.at_home_in(&h.household).len() > room_for(h)
+        })
     }
 
     /// `tenant` rents an empty home for `movers`, if there is one, what they
@@ -337,7 +423,11 @@ mod tests {
                 let grown = members.into_iter().filter(|id| life.is_grown(id));
                 (home, grown.collect::<Vec<_>>())
             })
-            .filter(|(_, grown)| grown.len() == 2)
+            .filter(|(home, grown)| {
+                let homes = &life.housing.as_ref().unwrap().homes;
+                let in_town = homes.iter().any(|h| h.household == *home && !h.on_estate);
+                grown.len() == 2 && in_town
+            })
             .collect()
     }
 
@@ -457,7 +547,57 @@ mod tests {
             "others' debts are not theirs"
         );
         // They are at home there, and billed for it.
-        assert!(life.housed_in_town().contains(&a));
+        assert!(life.housed_in_town().contains_key(&a));
+    }
+
+    /// Farm staff live on the estate (owner, 2026-12-31): one taken on after
+    /// the founding gets a cottage there, once the forester has built it.
+    #[test]
+    fn a_grower_taken_on_later_moves_into_a_cottage_on_the_estate() {
+        let mut life = island();
+        assert!(!life.a_cottage_is_wanted(), "the first staff have theirs");
+        let (home, grown) = couples(&life).remove(0);
+        let family = life.at_home_in(&home);
+        let pay = crate::regional::economy::enterprise::PayReference::from_reference(
+            life.labour.library(),
+        )
+        .unwrap();
+        for enterprise in &mut life.money.as_mut().unwrap().enterprises {
+            enterprise.staff.retain(|s| !grown.contains(&s.person));
+        }
+        life.money
+            .as_mut()
+            .unwrap()
+            .register_enterprise(town::ESTATE_FARM)
+            .hire(&pay, &grown[0], 2_500)
+            .unwrap();
+        assert!(life.a_cottage_is_wanted());
+        life.move_house().unwrap();
+        assert_eq!(life.town_household(&grown[0]), Some(home), "none is free");
+
+        let forester = {
+            let money = life.money.as_ref().unwrap();
+            money.enterprise(town::FORESTRY).unwrap().staff[0]
+                .person
+                .clone()
+        };
+        let mut hours = 0.0;
+        while life.a_cottage_is_wanted() && hours < 20_000.0 {
+            hours += life.forestry_work(&forester, 4.0).unwrap();
+        }
+        assert!(hours > 1_000.0, "{hours} h is not instant");
+        assert!(!life.a_cottage_is_wanted(), "it is built");
+        life.move_house().unwrap();
+        for id in &family {
+            assert_eq!(life.home_cell(id), life.farm_cell(), "{id}");
+        }
+        let cottage = life.town_household(&grown[0]).unwrap();
+        let homes = &life.housing.as_ref().unwrap().homes;
+        let cottage = homes.iter().find(|h| h.household == cottage).unwrap();
+        assert_eq!(
+            cottage.tenancy.rent_cents_per_month, 0,
+            "it goes with the job"
+        );
     }
 
     #[test]

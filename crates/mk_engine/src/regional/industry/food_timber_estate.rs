@@ -44,6 +44,9 @@ pub const CATCH_UP_S: f64 = 7.0 * 86_400.0;
 pub struct FarmLabour {
     pub cereals_ha: f64,
     pub potatoes_ha: f64,
+    pub onions_ha: f64,
+    pub pumpkins_ha: f64,
+    /// Any other vegetable.
     pub vegetables_ha: f64,
     pub dairy_cow: f64,
     pub beef_cow: f64,
@@ -68,6 +71,8 @@ impl FarmLabour {
         Ok(Self {
             cereals_ha: hours("cereals")?,
             potatoes_ha: hours("maincrop_potatoes")?,
+            onions_ha: hours("outdoor_vegetables")?,
+            pumpkins_ha: hours("outdoor_vegetables")?,
             vegetables_ha: hours("outdoor_vegetables")?,
             dairy_cow: hours("dairy_cows")?,
             beef_cow: hours("beef_cows")?,
@@ -78,11 +83,13 @@ impl FarmLabour {
         })
     }
 
-    fn crop_ha(&self, crop: Crop) -> f64 {
+    pub(crate) fn crop_ha(&self, crop: Crop) -> f64 {
         match crop {
             Crop::Wheat | Crop::Barley | Crop::MaizeGrain | Crop::Oats => self.cereals_ha,
             Crop::Potatoes => self.potatoes_ha,
-            Crop::Onions | Crop::Pumpkins | Crop::Cabbages | Crop::Carrots => self.vegetables_ha,
+            Crop::Onions => self.onions_ha,
+            Crop::Pumpkins => self.pumpkins_ha,
+            Crop::Cabbages | Crop::Carrots => self.vegetables_ha,
         }
     }
 }
@@ -230,6 +237,10 @@ pub struct EstateSettlementReport {
     pub soil_npp_modifier: f64,
     pub plant_food_settled_kg: f64,
     pub meat_settled_kg: f64,
+    #[serde(default)]
+    pub milk_settled_kg: f64,
+    #[serde(default)]
+    pub vegetables_settled_kg: f64,
     pub fish_settled_kg: f64,
     pub wood_settled_kg: f64,
     pub revenue_cents: Cents,
@@ -263,6 +274,62 @@ pub struct ConservationReport {
     pub timber_felled_carbon_t: f64,
     pub timber_accounted_carbon_t: f64,
     pub timber_carbon_residual_t: f64,
+}
+
+/// Where a crop is in its year. Without one it is grown and harvested evenly
+/// all year.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CropYear {
+    /// How many times faster than over an even year the crop is made now; 0
+    /// out of the growing season.
+    pub growing: f64,
+    /// The same for the work, which goes on all year.
+    pub working: f64,
+    /// Time left to dig the crop in (s), once it is ready.
+    pub digging_left_s: Option<f64>,
+    /// Between one harvest and the next planting.
+    #[serde(default)]
+    pub winter: bool,
+    /// Grown and not yet dug.
+    pub in_the_ground_kg: f64,
+    /// How long the winter is (s), between one crop and the next, when the
+    /// ground is dug over.
+    pub winter_s: f64,
+    /// The part of the ground dug over for the next crop.
+    pub dug_over: f64,
+}
+
+impl CropYear {
+    /// The season as `now` has it, with what is in the ground carried over.
+    pub fn becomes(&mut self, now: Self) {
+        let winter_begins = self.digging_left_s.is_some() && now.digging_left_s.is_none();
+        *self = Self {
+            in_the_ground_kg: self.in_the_ground_kg,
+            dug_over: if winter_begins { 0.0 } else { self.dug_over },
+            ..now
+        };
+    }
+
+    /// `kg` more, had it been an even year, in `dt_s` of work. Returns what
+    /// was dug up meanwhile.
+    pub(crate) fn grow_and_dig(&mut self, kg: f64, dt_s: f64) -> f64 {
+        // Nothing grows where nobody dug the ground over.
+        self.in_the_ground_kg += kg * self.growing * self.dug_over;
+        match self.digging_left_s {
+            Some(left_s) => {
+                let dug = self.in_the_ground_kg * (dt_s / left_s.max(dt_s).max(1.0)).min(1.0);
+                self.in_the_ground_kg -= dug;
+                dug
+            }
+            None if self.winter => {
+                // What nobody dug up in time rots where it grew.
+                self.in_the_ground_kg = 0.0;
+                self.dug_over = (self.dug_over + dt_s / self.winter_s.max(1.0)).min(1.0);
+                0.0
+            }
+            None => 0.0,
+        }
+    }
 }
 
 /// Coordinated estate food, livestock, timber, and fishery chains.
@@ -299,6 +366,24 @@ pub struct FoodTimberEstate {
     /// How far the farm's work is behind, at most [`CATCH_UP_S`].
     #[serde(default)]
     pub behind_s: f64,
+    /// Milk is sold fresh, not made into `dairy_product_choice`, and
+    /// vegetables are sold by themselves, not counted with the plant food.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sells_fresh: bool,
+    #[serde(default, skip_serializing_if = "nothing")]
+    pub fresh_milk_kg: f64,
+    #[serde(default, skip_serializing_if = "nothing")]
+    pub fresh_vegetables_kg: f64,
+    /// Land under grain for the pigs. The estate only counts its work.
+    #[serde(default, skip_serializing_if = "nothing")]
+    pub feed_ha: f64,
+    /// The crops that have a season.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub seasons: BTreeMap<Crop, CropYear>,
+}
+
+fn nothing(amount: &f64) -> bool {
+    *amount == 0.0
 }
 
 impl FoodTimberEstate {
@@ -360,6 +445,7 @@ impl FoodTimberEstate {
                 calves: Vec::new(),
                 sows: config.sows,
                 piglets: Vec::new(),
+                ..Stock::default()
             },
             plantation,
             builder: Builder::default(),
@@ -383,10 +469,16 @@ impl FoodTimberEstate {
             next_birth_s: YEAR_S,
             hours_worked: 0.0,
             behind_s: 0.0,
+            sells_fresh: false,
+            fresh_milk_kg: 0.0,
+            fresh_vegetables_kg: 0.0,
+            feed_ha: 0.0,
+            seasons: BTreeMap::new(),
         })
     }
 
-    /// Hours of work the farm takes in a year at its present size.
+    /// Hours of work the farm takes in a year at its present size, at the
+    /// rate it takes them now.
     pub fn hours_per_year(&self, models: &EnterpriseModels) -> f64 {
         let l = &models.labour;
         let head = |young: &[super::livestock::Cohort]| young.iter().map(|c| c.head).sum::<f64>();
@@ -395,12 +487,17 @@ impl FoodTimberEstate {
                 .farm
                 .crops_ha
                 .iter()
-                .map(|&(crop, ha)| ha * l.crop_ha(crop))
+                .map(|&(crop, ha)| {
+                    let pace = self.seasons.get(&crop).map_or(1.0, |s| s.working);
+                    ha * l.crop_ha(crop) * pace
+                })
                 .sum::<f64>()
             + (self.livestock.ewes + self.livestock.rams) * l.ewe
             + self.livestock.cows * l.beef_cow
+            + self.livestock.bulls * l.other_cattle
+            + self.feed_ha * l.cereals_ha
             + head(&self.livestock.calves) * l.other_cattle
-            + self.livestock.sows * l.sow
+            + (self.livestock.sows + self.livestock.boars) * l.sow
             + head(&self.livestock.piglets) * l.growing_pig
     }
 
@@ -631,6 +728,10 @@ impl FoodTimberEstate {
             let kgc = plant_kg * composition(Material::PlantFood).carbon_per_kg
                 + (meat.lamb_kg + meat.beef_kg + meat.pork_kg)
                     * composition(Material::Meat).carbon_per_kg
+                + (estate.fresh_milk_kg - worked.fresh_milk_kg)
+                    * composition(Material::Milk).carbon_per_kg
+                + (estate.fresh_vegetables_kg - worked.fresh_vegetables_kg)
+                    * composition(Material::Vegetables).carbon_per_kg
                 + step.logs_felled_carbon_t * 1_000.0;
             Ok::<_, EstateError>((estate, step, plant_kg, kgc))
         };
@@ -655,11 +756,32 @@ impl FoodTimberEstate {
                 &mut next_ledger,
             )?;
         }
+        let vegetables_settled_kg = next_estate.fresh_vegetables_kg - self.fresh_vegetables_kg;
+        if vegetables_settled_kg > 0.0 {
+            next_materials.gather_biotic(
+                Material::Vegetables,
+                vegetables_settled_kg,
+                land.ecology,
+                land.cell,
+                land.cell_area_m2,
+                &mut next_ledger,
+            )?;
+        }
         let livestock_meat_kg =
             step.meat_produced.lamb_kg + step.meat_produced.beef_kg + step.meat_produced.pork_kg;
         if livestock_meat_kg > 0.0 {
             next_materials.slaughter_farmed(
                 livestock_meat_kg,
+                land.ecology,
+                land.cell,
+                land.cell_area_m2,
+                &mut next_ledger,
+            )?;
+        }
+        let milk_settled_kg = next_estate.fresh_milk_kg - self.fresh_milk_kg;
+        if milk_settled_kg > 0.0 {
+            next_materials.milk_farmed(
+                milk_settled_kg,
                 land.ecology,
                 land.cell,
                 land.cell_area_m2,
@@ -742,6 +864,8 @@ impl FoodTimberEstate {
             soil_npp_modifier,
             plant_food_settled_kg,
             meat_settled_kg,
+            milk_settled_kg,
+            vegetables_settled_kg,
             fish_settled_kg,
             wood_settled_kg,
             revenue_cents,
@@ -784,14 +908,26 @@ impl FoodTimberEstate {
         let fraction_year = dt_s / YEAR_S;
 
         // 1. Farm harvest & first-stage food processing (modulated by soil nutrients).
-        let harvest = self
+        let mut harvest = self
             .farm
             .produce(&models.farm, fraction_year * soil_npp_modifier);
+        // Cows make no milk out of grass they have not had.
+        if let Some(order) = self.livestock.order {
+            harvest.milk_kg *= 1.0 - order.short_of_grass.clamp(0.0, 1.0);
+        }
         let mut crops_harvested_kg = 0.0;
         let mut plant_food_net_kg = 0.0;
         for (crop, kg) in harvest.crops_kg {
+            let kg = match self.seasons.get_mut(&crop) {
+                Some(year) => year.grow_and_dig(kg, dt_s),
+                None => kg,
+            };
             crops_harvested_kg += kg;
             self.total_harvested_crop_kg += kg;
+            if self.sells_fresh && matches!(crop, Crop::Onions | Crop::Pumpkins) {
+                self.fresh_vegetables_kg += kg;
+                continue;
+            }
             let milled = models.processing.mill(crop, kg);
             if milled.is_empty() {
                 *self.grain_store_kg.entry(crop).or_insert(0.0) += kg;
@@ -807,15 +943,19 @@ impl FoodTimberEstate {
             }
         }
         self.total_harvested_milk_kg += harvest.milk_kg;
-        let dairy_out_kg = models
-            .processing
-            .dairy(self.dairy_product_choice, harvest.milk_kg);
-        *self
-            .processed_food_kg
-            .entry(self.dairy_product_choice)
-            .or_insert(0.0) += dairy_out_kg;
-        plant_food_net_kg += dairy_out_kg;
-        self.processing_loss_kg += (harvest.milk_kg - dairy_out_kg).max(0.0);
+        if self.sells_fresh {
+            self.fresh_milk_kg += harvest.milk_kg;
+        } else {
+            let dairy_out_kg = models
+                .processing
+                .dairy(self.dairy_product_choice, harvest.milk_kg);
+            *self
+                .processed_food_kg
+                .entry(self.dairy_product_choice)
+                .or_insert(0.0) += dairy_out_kg;
+            plant_food_net_kg += dairy_out_kg;
+            self.processing_loss_kg += (harvest.milk_kg - dairy_out_kg).max(0.0);
+        }
 
         // 2. Livestock farrowing, seasonal births, and finishing.
         self.livestock.farrow(&models.livestock, dt_s, next_s);
@@ -901,7 +1041,9 @@ impl FoodTimberEstate {
         let food_input_kg = self.total_harvested_crop_kg + self.total_harvested_milk_kg;
         let food_accounted_kg = self.grain_store_kg.values().sum::<f64>()
             + self.processed_food_kg.values().sum::<f64>()
-            + self.processing_loss_kg;
+            + self.processing_loss_kg
+            + self.fresh_milk_kg
+            + self.fresh_vegetables_kg;
         let food_residual_kg = (food_accounted_kg - food_input_kg).abs();
         if food_residual_kg > 1e-7 * food_input_kg.max(1.0) {
             return Err(EstateError::ConservationViolation(format!(

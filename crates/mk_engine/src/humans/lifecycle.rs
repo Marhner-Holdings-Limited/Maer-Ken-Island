@@ -589,6 +589,9 @@ pub fn step_lifecycle(
     human.emotion.fear_for_their_life(nearness, dt_years);
     human.emotion.let_feelings_fade(dt_years);
     human.forgive_with_time(dt_years);
+    human
+        .autonomous_mind
+        .calm_down(super::emotion::hours(dt_years));
     human.advanced_memory = human.advanced_memory.step(
         &human.memory,
         &human.attention,
@@ -1448,6 +1451,7 @@ pub fn deliver_birth(
     // and falls back to 25 years, which made every child a 25-year-old adult
     // with an adult body; set age 0 and the WHO birth size explicitly.
     child.development = super::DevelopmentSnapshot::new(0.0);
+    child.autonomous_mind = super::autonomy::AutonomousMind::newborn();
     let sex = *child.biological_sex();
     child.body.height_cm *= super::growth::height_fraction(sex, 0.0);
     child.body.weight_kg *= super::growth::weight_fraction(sex, 0.0);

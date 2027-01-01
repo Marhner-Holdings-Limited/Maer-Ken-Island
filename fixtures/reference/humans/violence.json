@@ -1,0 +1,63 @@
+{
+  "id": "violence",
+  "domain": "humans",
+  "title": "How often anger comes to blows, how often an attack injures, and how often it kills",
+  "retrieved": "2027-01-01",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "bjs2001",
+      "citation": "Simon T, Mercy J, Perkins C (2001). Injuries from Violent Crime, 1992-98. Bureau of Justice Statistics Special Report NCJ 168633, bjs.ojp.gov/content/pub/ascii/ivc98.txt",
+      "licence": "Public domain (US government)"
+    },
+    {
+      "key": "averill1983",
+      "citation": "Averill JR (1983). Studies on anger and aggression: implications for theories of emotion. American Psychologist 38(11):1145-1160, doi:10.1037/0003-066x.38.11.1145",
+      "licence": "Numerical values cited as facts with attribution"
+    }
+  ],
+  "items": [
+    {
+      "key": "anger_comes_to_blows",
+      "description": "Share of everyday episodes of anger in which people were physically aggressive",
+      "unit": "fraction",
+      "source": "averill1983",
+      "confidence": "low",
+      "value": {
+        "point": 0.1
+      },
+      "note": "Taken from later papers that quote Averill's figure; his own paper could not be opened. Self-reported, by students and other adults."
+    },
+    {
+      "key": "unarmed_attack_injures",
+      "description": "Share of violent victimisations by unarmed offenders in which the victim was injured",
+      "unit": "fraction",
+      "source": "bjs2001",
+      "confidence": "high",
+      "value": {
+        "point": 0.26
+      }
+    },
+    {
+      "key": "unarmed_attack_injures_severely",
+      "description": "Share of violent victimisations with no weapon present in which the injury was severe: broken bones, lost teeth, internal injuries, loss of consciousness, or two days or more in hospital",
+      "unit": "fraction",
+      "source": "bjs2001",
+      "confidence": "high",
+      "value": {
+        "point": 0.02
+      }
+    },
+    {
+      "key": "severe_injuries_per_homicide",
+      "description": "People severely injured in violent crime for every homicide victim aged 12 or over",
+      "unit": "people",
+      "source": "bjs2001",
+      "confidence": "medium",
+      "value": {
+        "point": 16
+      },
+      "note": "With every weapon counted, guns included, so an unarmed attack kills less often than this makes it."
+    }
+  ]
+}

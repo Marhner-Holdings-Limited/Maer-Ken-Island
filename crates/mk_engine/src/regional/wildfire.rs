@@ -467,10 +467,7 @@ impl IslandLife {
                 continue;
             }
             let downwind = self.downwind_of(here);
-            let home = match self.town_cell {
-                Some(town) if self.townsfolk.contains(&id) => town,
-                _ => self.placed.location,
-            };
+            let home = self.home_cell(&id).unwrap_or(self.placed.location);
             let away = |c: Cell| c.0.abs_diff(home.0).pow(2) + c.1.abs_diff(home.1).pow(2);
             let land = &self.physical.geophysics.land_mask;
             let to = (here.0.saturating_sub(1)..=here.0 + 1)

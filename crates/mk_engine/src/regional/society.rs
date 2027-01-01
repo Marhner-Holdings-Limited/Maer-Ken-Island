@@ -39,11 +39,15 @@ const LIKES_IT: f64 = 0.3;
 /// How much of a day's effort work out of doors takes, 0 to 1. A choice.
 const OUTDOOR_EFFORT: f64 = 0.6;
 
+/// How much of a day's effort cooking and cleaning take, 0 to 1. A choice.
+const HOUSEWORK_EFFORT: f64 = 0.4;
+
 /// The kind of work a post at `enterprise` is, and the effort it takes.
 fn work_at(enterprise: &str, admin: bool) -> (Work, f64) {
     match enterprise {
         _ if admin => (Work::ServeTown, DESK_EFFORT),
         town::ESTATE_FARM => (Work::Farm, OUTDOOR_EFFORT),
+        town::ESTATE_HOUSE => (Work::Cook, HOUSEWORK_EFFORT),
         town::FISHERY => (Work::Fish, OUTDOOR_EFFORT),
         town::FORESTRY => (Work::Fell, OUTDOOR_EFFORT),
         _ => (Work::ServeTown, DESK_EFFORT),
@@ -982,7 +986,7 @@ impl IslandLife {
                 if !*self.physical.geophysics.land_mask.get(row, col) {
                     return Err(SocietyError::SeaNotClaimable { row, col });
                 }
-                if self.at_home((row, col)) || self.town_cell == Some((row, col)) {
+                if self.on_estate_land((row, col)) || self.town_cell == Some((row, col)) {
                     return Err(SocietyError::ProtectedEstateOrTown { row, col });
                 }
                 let stands = self.standing_cell(actor_id, rows, cols);
@@ -1975,7 +1979,7 @@ impl IslandLife {
                     col: p.col,
                 });
             }
-            if self.at_home((p.row, p.col)) || self.town_cell == Some((p.row, p.col)) {
+            if self.on_estate_land((p.row, p.col)) || self.town_cell == Some((p.row, p.col)) {
                 return Err(SocietyError::ProtectedEstateOrTown {
                     row: p.row,
                     col: p.col,

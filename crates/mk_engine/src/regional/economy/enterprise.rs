@@ -268,14 +268,18 @@ impl Enterprise {
             .any(|e| e.wages_owed > 0 || e.kiwisaver_owed > 0)
     }
 
+    /// Which of the business's posts `person` has, counting the vacant ones.
+    pub fn place_of(&self, person: &str) -> Option<usize> {
+        let index = self.staff.iter().position(|e| e.person == person)?;
+        (0..)
+            .filter(|at| self.vacancies.iter().all(|v| v.place != *at))
+            .nth(index)
+    }
+
     /// `person` gives up their post. What they are owed stays on the books,
     /// with their holiday pay, and the post is open.
     pub fn resign(&mut self, person: &str) -> Result<(), EnterpriseError> {
-        let index = self.staff.iter().position(|e| e.person == person);
-        let place = (0..)
-            .filter(|at| self.vacancies.iter().all(|v| v.place != *at))
-            .nth(index.unwrap_or(0))
-            .expect("posts are numbered without end");
+        let place = self.place_of(person).unwrap_or(0);
         let mut employee = self.release(person)?;
         employee.cash_in_leave();
         self.vacancies.push(Vacancy {
@@ -288,6 +292,16 @@ impl Enterprise {
             self.former.push(employee);
         }
         Ok(())
+    }
+
+    /// Open one more post, for whoever wants it.
+    pub fn open_post(&mut self, hourly_cents: Cents) {
+        self.vacancies.push(Vacancy {
+            hourly_cents,
+            admin: false,
+            left_by: String::new(),
+            place: self.staff.len() + self.vacancies.len(),
+        });
     }
 
     /// `person` takes the post at `index` among the vacancies. Somebody who

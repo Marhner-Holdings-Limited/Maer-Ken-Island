@@ -500,7 +500,9 @@ async function showFood() {
   latestProjection.food = data;
   const parts = el("div");
   notes.food.textContent =
-    `${qty(data.plant_food_kg)} kg of plant food and ${qty(data.meat_kg)} kg of meat in the store.`;
+    `${qty(data.plant_food_kg)} kg of potatoes, grain and wild food, ` +
+    `${qty(data.vegetables_kg)} kg of other vegetables, ${qty(data.meat_kg)} kg of meat and ` +
+    `${qty(data.milk_kg)} kg of milk in store.`;
   if (data.tank_capacity_kg !== null) {
     parts.append(
       pair("Rainwater tank", `${qty(data.tank_stored_kg)} of ${qty(data.tank_capacity_kg)} kg`),

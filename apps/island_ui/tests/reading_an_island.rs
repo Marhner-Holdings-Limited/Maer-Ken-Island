@@ -136,6 +136,7 @@ fn the_application_reads_an_island_and_has_enough_to_draw_it() {
         snapshot.world.people.len(),
         "somebody on the island could not be placed on it"
     );
+    let mut on_the_estate = 0;
     for person in &placed {
         if person.agent_id == "Gem-D" || person.agent_id == "Gem-K" {
             assert!(
@@ -143,12 +144,8 @@ fn the_application_reads_an_island_and_has_enough_to_draw_it() {
                 "{} starts on the estate and should have metres",
                 person.agent_id
             );
-        } else {
-            assert!(
-                person.estate.is_none(),
-                "{} lives in the town and must not be drawn in the founders' yard",
-                person.agent_id
-            );
+        } else if person.estate.is_some() {
+            on_the_estate += 1;
         }
         assert!(
             person.regional.y.is_finite()
@@ -157,6 +154,17 @@ fn the_application_reads_an_island_and_has_enough_to_draw_it() {
             "{person:?}"
         );
     }
+    // Only the staff in the estate's cottages start there; everybody else
+    // lives in the town and must not be drawn on the founders' land.
+    let town = (*snapshot.town).as_ref().expect("a town");
+    let in_cottages: usize = town
+        .homes
+        .iter()
+        .filter(|h| h.cell.is_some() && h.cell != town.cell)
+        .map(|h| h.people)
+        .sum();
+    assert!(in_cottages > 0, "nobody lives on the estate");
+    assert_eq!(on_the_estate, in_cottages);
 
     // And the estate's own things, the computer room included -- which is
     // the part of this that the goal names.

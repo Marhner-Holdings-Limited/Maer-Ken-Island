@@ -59,11 +59,49 @@ fn run_months(life: &mut IslandLife, seconds: u64) {
             "a month ended at {} s without closing",
             money.next_month_s
         );
+        let founders =
+            ["Gem-D", "Gem-K"].map(|id| money.ledger.balance(&Holder::Person(id.into())) / 100);
+        eprintln!(
+            "day {}: founders ${founders:?}, in the shop {:.0} kg potatoes, {:.0} kg vegetables, \
+             {:.0} kg milk, {:.0} kg meat, dead {:?}",
+            life.sim_time_s / 86_400,
+            life.stall_kg(),
+            life.stall_vegetables_kg(),
+            life.stall_milk_kg(),
+            life.stall_meat_kg(),
+            the_dead(life)
+        );
+        nobody_died_but_of_age(life);
     }
 }
 
+fn the_dead(life: &IslandLife) -> Vec<(String, Option<String>)> {
+    life.humans
+        .registry
+        .iter()
+        .filter(|h| h.profile.status != mk_core::human::HumanStatus::Alive)
+        .map(|h| (h.agent_id().to_string(), h.death_reason.clone()))
+        .collect()
+}
+
+/// Books that balance over a dead town are no success. Nobody may go hungry,
+/// thirsty or cold, or die of anything the island did to them. People do die
+/// of their age, of whom ninety or so lose one in some years
+/// (`humans/lifecycle.rs`); more than two would need looking into.
+fn nobody_died_but_of_age(life: &IslandLife) {
+    let dead = the_dead(life);
+    let of_age = dead
+        .iter()
+        .filter(|(_, why)| why.as_deref() == Some("natural_age"))
+        .count();
+    assert!(
+        of_age == dead.len() && of_age <= 2,
+        "died in the year: {dead:?}"
+    );
+}
+
 #[test]
-#[ignore = "slow: a local year of the island, about an hour in release"]
+#[ignore = "slow: a local year of the island, about three hours in release"]
 fn slow_a_year_of_industry_and_money_closes_every_ledger_and_resumes_exactly() {
     let mut life = bootstrap_life();
     assert!(life.industry.is_some(), "the oil chain is surveyed");
@@ -193,15 +231,6 @@ fn slow_a_year_of_industry_and_money_closes_every_ledger_and_resumes_exactly() {
             money.ledger.balance(&Holder::Person(id.into())) as f64 / 100.0
         );
     }
-    // Books that balance over a dead town are no success. Whoever dies in
-    // this year needs a cause somebody has looked into.
-    let dead: Vec<_> = life
-        .humans
-        .registry
-        .iter()
-        .filter(|h| h.profile.status != mk_core::human::HumanStatus::Alive)
-        .map(|h| (h.agent_id().to_string(), h.death_reason.clone()))
-        .collect();
     eprintln!("hurt at work: {:?}", life.accidents);
     eprintln!(
         "ill: {:?}, {} capsules left",
@@ -216,7 +245,7 @@ fn slow_a_year_of_industry_and_money_closes_every_ledger_and_resumes_exactly() {
         chain.fields.len(),
         hex(life.state_digest())
     );
-    assert!(dead.is_empty(), "died in the year: {dead:?}");
+    nobody_died_but_of_age(&life);
 }
 
 #[test]

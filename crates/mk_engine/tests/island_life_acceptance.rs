@@ -389,7 +389,19 @@ const DAY: u64 = 86_400;
 /// Re-pinned again on 2026-12-31, from 3e6eaaf9..., when people began to have
 /// migraine and women cystitis (D97). The rest of the test passed first:
 /// 54,845 audits closed and nobody went short of food or water.
-const WEEK_DIGEST: &str = "f4a9975f1582b0ed641715201f39bc91742c16341412e97daf9c48b1cd2c8a1e";
+///
+/// Re-pinned again on 2027-01-01, from f4a9975f..., when the estate got its
+/// staff, cottages and herds and a farm that feeds everybody through the
+/// seasons, and the town people to run its utilities and water in its pipes
+/// (D69, D99 to D103), and for the fish, vegetables and smaller power plant
+/// (D70, D104, D105). The rest of the test passed first: 203,983 audits
+/// closed and nobody went short of food or water.
+///
+/// Re-pinned again on 2027-01-01, from c07209b0..., when the town came to be
+/// founded with brothers and sisters a pregnancy apart and mothers to make
+/// milk for each of their babies (D85). The rest of the test passed first:
+/// 195,565 audits closed and nobody went short of food or water.
+const WEEK_DIGEST: &str = "21f5411589753cf338f5dbe268a4992ea22b257f1ab86a497ab81f6e2f576bc1";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

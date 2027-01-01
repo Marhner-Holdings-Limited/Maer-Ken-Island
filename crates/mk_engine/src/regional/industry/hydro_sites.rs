@@ -28,7 +28,9 @@ use crate::regional::physical::RegionalPhysicalState;
 /// 10-15 kW with margin (Phase 4b plan defaults, owner decision).
 pub const ESTATE_HYDRO_KW: f64 = 25.0;
 /// A stage-2 plant's target output (kW) for a town of about 200 people
-/// (Phase 4b plan defaults, owner decision).
+/// (Phase 4b plan defaults, owner decision). The river is surveyed for it;
+/// what is built is sized to the town there is
+/// (`IslandLife::install_housing`).
 pub const TOWN_HYDRO_KW: f64 = 2_000.0;
 
 /// A run-of-river site and the plant designed for it.

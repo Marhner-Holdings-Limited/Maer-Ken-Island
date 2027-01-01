@@ -10,6 +10,12 @@
 - **Release, Slow, Render, Benchmark & Audit Verification (2026-12-03, `48c1798` + `WEEK_DIGEST` re-pin):**
   - `--release` `slow_a_year_of_island_weather_matches_the_reference_packs`: **1/1 passed** (`62.78s`).
   - `--release` `slow_a_week_on_the_island_matches_the_reference_packs`: **1/1 passed** (`92.70s`), owner-approved re-pin to `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5` (`28,563` audits, `0` shortfalls, `108` economy events, `200,000` trees, `471 g C/m²/yr`).
+  - Re-pinned 2027-01-01 to `21f5411589753cf338f5dbe268a4992ea22b257f1ab86a497ab81f6e2f576bc1`:
+    the town's families are founded with brothers and sisters at least a pregnancy and its
+    infertile months apart, and mothers make milk for each of their babies. 195,565 audits
+    closed, nobody short of food or water.
+  - Re-pinned 2027-01-01 to `c07209b024f524774f8276c226d90db6c1a7a2b64d045a11230f1e7621fbfda2`: fish off the coast, onions and pumpkins on the farm, a power plant the size of the town, animals that give no milk without feed, and newborns who judge what they find out by how it goes (D70, D99, D103 to D105).
+  - Re-pinned 2027-01-01 to `272458505a65211197f6887e2d15ee2507bf119ad8b0fdc23b91ed3a4f364223`: the estate has staff, cottages, herds and a farm that feeds everyone, and the town has utilities staff and piped water (D69, D99 to D103).
   - Re-pinned 2026-12-31 to `f4a9975f1582b0ed641715201f39bc91742c16341412e97daf9c48b1cd2c8a1e`: people have migraine, and women cystitis (D97).
   - Re-pinned 2026-12-31 to `3e6eaaf921e25381fcd4ef0403b4f187b898c341977d8352a6ea0eff6cc0d5f8`: stored food goes bad (D69).
   - Re-pinned 2026-12-31 to `37494f872330400da202f817a634e9d00a74aa6f92cc135deb12039c90f24939`: curiosity is satisfied for a while (D94), and being turned down puts people off (D95).
@@ -261,8 +267,8 @@ this list holds the current state. The evidence for what is *done* is in
 | Industry | Phase 4b Task 4: oil and gas field (D14, D19) | Fields, decline and carbon done 2026-10-14 (D58); in `IslandLife` with the diesel depot 2026-10-22; wells, blowouts and produced water 2026-10-23; rising water cut, spills open | Water-cut series; a blowout's spill volume |
 | Industry | Phase 4b Task 5: refinery, gas plant, fuel depot (D16) | Topping refinery done 2026-10-14; diesel depot 2026-10-22 (D58); gas plant 2026-10-23; petrol from the reformer, thirty-day tanks and bottled gas on sale 2026-12-28 (D73, D74) | A buyer for residue |
 | Industry | Phase 4b Task 6: jobs, trades, maintenance (D39) | Open | None: change the human runtime here |
-| Industry | Phase 4b Task 7: money, enterprises, payroll | Money, payroll and metered bills done 2026-10-18 (`regional/economy/`, D61, D62; `tests/island_economy.rs`). In `IslandLife` 2026-10-22 (`economy/island.rs`: deposits, Gem Petroleum selling the depot's diesel, monthly loans, closes, dividends, money audit); rent, power bills, cut-offs and buying a home 2026-12-28 (D70, D76); the petroleum business's staff and selling a business open | Task 6 staff; a price for a business |
-| Industry | Phase 4b Task 7b: food and timber chains (forestry, sawmill, house framing, farm, livestock, food processing and fishery models 2026-10-23) | Models done; fishery preserves low-biomass surplus, computes the piecewise MSY peak, exposes its biomass target and read-only interval catch limit, preserves representable subnormal MSY, rejects unrepresentable cumulative landed increments (PR #110), unrepresentable cumulative rounding (PR #114), unrepresentable residual growth (PR #111), intermediate underflow (PR #115), adjacent binary64 MSY boundary drift (PR #116), and subnormal intermediate precision loss (PR #117), all merged and exact-head verified; PR #118 merged as `134082a1` and PR #119 merged as `9cc2b158`, both exact-head verified; PR #120 merged as `66bf099f36c567ab344fcc9b268a9a33a656011d` and exact-head workflow #42346006514 passed; PR #121 merged as `522aba3d860435c92a4938cf5ffba2b427941cd7` and exact-head workflow #42351378042 passed; still not on the map or wired into IslandLife | Task 8 workforce: who works a farm, mill or salt works, chosen by the people themselves (R14), never assigned |
+| Industry | Phase 4b Task 7: money, enterprises, payroll | Money, payroll and metered bills done 2026-10-18 (`regional/economy/`, D61, D62; `tests/island_economy.rs`). In `IslandLife` 2026-10-22 (`economy/island.rs`: deposits, Gem Petroleum selling the depot's diesel, monthly loans, closes, dividends, money audit); rent, power bills, cut-offs and buying a home 2026-12-28 (D70, D76); the utilities, homes, bank and forestry have staff since 2027-01-01 (D100, D101); selling a business open | a price for a business |
+| Industry | Phase 4b Task 7b: food and timber chains (forestry, sawmill, house framing, farm, livestock, food processing and fishery models 2026-10-23) | Models done; fishery preserves low-biomass surplus, computes the piecewise MSY peak, exposes its biomass target and read-only interval catch limit, preserves representable subnormal MSY, rejects unrepresentable cumulative landed increments (PR #110), unrepresentable cumulative rounding (PR #114), unrepresentable residual growth (PR #111), intermediate underflow (PR #115), adjacent binary64 MSY boundary drift (PR #116), and subnormal intermediate precision loss (PR #117), all merged and exact-head verified; PR #118 merged as `134082a1` and PR #119 merged as `9cc2b158`, both exact-head verified; PR #120 merged as `66bf099f36c567ab344fcc9b268a9a33a656011d` and exact-head workflow #42346006514 passed; PR #121 merged as `522aba3d860435c92a4938cf5ffba2b427941cd7` and exact-head workflow #42351378042 passed; the farm and its animals, the forester and house building run on the live island with paid staff since 2027-01-01 (D69, D99, D101); the fishery and the sawmill as businesses of their own do not | A cited fish stock for the island's waters; crops by season |
 | Industry | Phase 4b Task 8: town and workforce | Founding households, the smallest practice and a staffed school done 2026-10-23 (`regional/town.rs`, D67); the town in `IslandLife`, homes, school fees and clinic charges 2026-12-28 (D70, D71); other enterprises' minimum staff and growth open | A sourced minimum staff for the oil, gas, power, bank and store businesses |
 | Industry | Phase 4b Task 9: dashboard pages, year acceptance | Industry (with payroll), Power, Timber and Food panels done 2026-10-23; Town dashboard added 2026-11-02 (living residents, location, practice and school staffing and accrued hours from live projection); year acceptance remains | Tasks 4-8 |
 | Climate | D3 rest: sea/land breezes, katabatic winds | Open | A diurnal wind solver |
@@ -544,6 +550,10 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
 - **Human runtime:** `TradeQualification` in `mk_core::human`, `ActionKind::Work` and job
   attendance in the autonomous mind are changed here, each recorded in `UPSTREAM.md`.
 - **Files:** create `regional/industry/jobs.rs`; shifts run on a 24 h roster, not the 36 h sun.
+- **Done 2026-12-31 and 2027-01-01:** the cottages and the estate's staff, an operator for the
+  plants, a housing manager, an accountant and a forester who builds homes (D100, D101); overhauls
+  take the operator's hours; the power plant starts at the size the homes need and is made bigger
+  when they outgrow it. Left: flood closure, which has no cited flow.
 - **Staff housing (owner, 2026-10-13):** every estate staff member -- maids, kitchen staff, farm
   hands, the staff manager or supervisor -- gets a separate 2-3 bedroom cottage on the estate,
   added to `EstateLayout` as a building kind of its own with its own bedrooms, sited on
@@ -649,14 +659,18 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
     grows. The depensation calculation now preserves a finite positive surplus when `B / k`
     underflows to zero but the equivalent `r B² / (k d)` remains representable. Not yet fed by
     the island's fish: their densities are upstream's (D55) and no species carries a resilience
-    class.
+    class. Since 2027-01-01 the sea holds a surveyed shelf's fish, which people can catch (D104).
   - The reference house's floor is a concrete slab on grade (thinkstep 2022 Table 2-2), so it has
     no floor timber. Its roof is "timber roof trusses (70x45mm SG8 H1.2 treated purlins)" over
     263 m², but the report gives the roof only as kg CO2e per m² (Table 6-7), not a timber volume.
+  - **Done 2026-12-31 and 2027-01-01:** the farm is on the founders' land and feeds the island:
+    potatoes, onions and pumpkins by season, milk, lamb, beef and pork, barley for the pigs, with a
+    supervisor, growers and stock hands in cottages (D69, D75, D99, D105). Everything but the lambs
+    is raised to the size of the town. Animals without feed give no milk and do not grow.
   - Still open: roof truss and other timber in the house (no volume source found), the plantation and
     farms on the map fed by the existing felling and hauling, a beef herd's replacement rate (the
     dairy herd's is DairyNZ's 22% a year; the ewe flock's Ridler's 25-35%; no beef-cow figure
-    found), the fishery on the island's own fish, bread and other second-stage foods (neither
+    found), bread and other second-stage foods (neither
     FAO's conversion factors nor USDA AH-697 give a bread yield), the plants' energy use, and the supermarket.
 
 ### 4g. Task 8: town and workforce
@@ -683,9 +697,8 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
   (one GP, HTRHN 2024, and two nurses at the average rural practice's nurse-to-GP ratio, HTRHN
   2023) and a school with a teacher per 25 children of school age (Ministry of Education's
   small-school staffing). Tests in `regional::town` and `tests/island_town.rs`. **Left:** the
-  oil field's, gas plant's, depot's, bank's, store's and power company's smallest staff (no
-  headcount found: Kupe about 35 and Tongariro hydro 40-45 are unverified); homes for the
-  town's people (they are in `IslandLife` and hired, below); growth by hiring.
+  oil field's, gas plant's, depot's and store's own staff (no headcount found: Kupe about 35 and
+  Tongariro hydro 40-45 are unverified; one operator looks after all the plants, D100).
 - **Where (2026-10-23):** `property.rs` `town_site` puts the town on the dry cell nearest the
   town hydro plant's powerhouse, outside the estate's 2 x 2 block, the same cell for the same
   island. The town follows its power; nobody chose the cell. Island life founds the town at
@@ -863,7 +876,7 @@ What it takes:
   the post (D91). Open: other trades that need a ticket, and learning while in another job.
 - **Done 2026-12-30: where they live.** Partners move in together, grown children leave a full
   home for an empty one they can pay for, and whoever is no longer wanted moves back (D93).
-  Open: building homes for a growing town.
+  Homes for a growing town are built by the forester since 2026-12-31 (D101).
 - **Who they want to be:** person-owned aspirations formed from personality and experience
   (what they did, what it earned them, who they admire), which bias `choose_action` and hold
   multi-day plans (build a house, learn a trade, save for a stove).

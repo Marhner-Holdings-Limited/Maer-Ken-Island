@@ -12,6 +12,10 @@
 //! is finished and the cows are held constant. Cull ewes' mutton is not
 //! counted.
 //!
+//! The live farm breeds and kills to order ([`Order`]): its cattle are
+//! replaced at the dairy herd's 22% a year, and it raises no more calves and
+//! pigs than its few customers will eat.
+//!
 //! Sows farrow all year. The average New Zealand sow yields 1.7 t of pork
 //! carcass a year at 71.1 kg a pig (NZ Pork 2022), so 23.9 pigs, killed at
 //! five to six months (NZ Pork). The sow herd is held constant: no sow
@@ -31,6 +35,8 @@ pub struct LivestockModel {
     /// Share of the ewes replaced by ewe lambs each season.
     pub ewe_replacement: f64,
     pub calves_per_cow: f64,
+    /// Share of the cows replaced by heifers each year: the dairy herd's.
+    pub cow_replacement: f64,
     pub lamb_carcass_kg: f64,
     pub steer_carcass_kg: f64,
     /// Months from birth to slaughter: steers finish at 18-22.
@@ -67,6 +73,11 @@ impl LivestockModel {
                 .ok_or_else(|| MissingReference("ewe_flock_replacement_rate".into()))?
                 / 100.0,
             calves_per_cow: cell(stock, CLASS, "calving_percent")? / 100.0,
+            cow_replacement: library
+                .item(ReferenceDomain::Industry, "dairy_herd_replacement_rate")
+                .and_then(|i| i.central())
+                .ok_or_else(|| MissingReference("dairy_herd_replacement_rate".into()))?
+                / 100.0,
             lamb_carcass_kg: cell(
                 "lamb_hot_carcass_weight_nz",
                 "cumulative_2025_26_season_to_week_51",
@@ -113,6 +124,58 @@ pub struct Stock {
     pub calves: Vec<Cohort>,
     pub sows: f64,
     pub piglets: Vec<Cohort>,
+    #[serde(default, skip_serializing_if = "no_head")]
+    pub bulls: f64,
+    #[serde(default, skip_serializing_if = "no_head")]
+    pub boars: f64,
+    /// What the farm breeds and kills for, or nothing if it breeds all it can
+    /// and sends everything off as it finishes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<Order>,
+}
+
+/// A farm that feeds a few people raises what they will eat, and kills when
+/// there is room in the shop.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Order {
+    pub cattle_per_year: f64,
+    pub pigs_per_year: f64,
+    /// The shop is running low: one finished animal is wanted.
+    pub kill: bool,
+    /// The pigs have had no feed: the sows are not put to the boar.
+    pub hungry: bool,
+    /// Share of the grass the cattle want that is not there to eat.
+    #[serde(default, skip_serializing_if = "no_head")]
+    pub short_of_grass: f64,
+}
+
+/// How many more young to raise: as many as are wanted a year, with as many
+/// growing on as it takes.
+fn still_wanted(per_year: f64, finish_months: f64, young: &[Cohort]) -> f64 {
+    let growing: f64 = young.iter().map(|c| c.head).sum();
+    (per_year * (finish_months / 12.0 + 1.0) - growing).max(0.0)
+}
+
+/// Kill one of the oldest finished animals, or what there is of one.
+fn kill_one(young: &mut Vec<Cohort>, months: f64, now_s: f64) -> f64 {
+    let Some(ready) = young
+        .iter_mut()
+        .filter(|c| now_s - c.born_s >= months * MONTH_S)
+        .min_by(|a, b| a.born_s.total_cmp(&b.born_s))
+    else {
+        return 0.0;
+    };
+    let head = ready.head.min(1.0);
+    ready.head -= head;
+    young.retain(|c| c.head > 0.0);
+    head
+}
+
+/// Young that went without `missed_s` of their feed do not grow meanwhile.
+pub(crate) fn hold_back(young: &mut [Cohort], missed_s: f64) {
+    for cohort in young {
+        cohort.born_s += missed_s;
+    }
 }
 
 /// Carcass meat sent to slaughter.
@@ -131,7 +194,16 @@ impl Stock {
     pub fn birth_season(&mut self, model: &LivestockModel, now_s: f64) -> Meat {
         let kept = self.ewes * model.ewe_replacement;
         let lambs = (self.ewes * model.lambs_per_ewe - kept).max(0.0);
-        let calves = self.cows * model.calves_per_cow;
+        let mut calves = self.cows * model.calves_per_cow;
+        if let Some(order) = self.order {
+            // Heifers take the places of the cows lost, as ewe lambs do.
+            let kept = self.cows * model.cow_replacement;
+            calves = (calves - kept).max(0.0).min(still_wanted(
+                order.cattle_per_year,
+                model.steer_finish_months,
+                &self.calves,
+            ));
+        }
         if calves > 0.0 {
             self.calves.push(Cohort {
                 head: calves,
@@ -146,7 +218,24 @@ impl Stock {
 
     /// The pigs farrowed over `dt_s` ending at `now_s`, as one cohort.
     pub fn farrow(&mut self, model: &LivestockModel, dt_s: f64, now_s: f64) {
-        let head = self.sows * model.pigs_per_sow_year * dt_s / (12.0 * MONTH_S);
+        let mut head = self.sows * model.pigs_per_sow_year * dt_s / (12.0 * MONTH_S);
+        if let Some(order) = self.order {
+            if order.hungry {
+                return;
+            }
+            let at_most = order.pigs_per_year * dt_s / (12.0 * MONTH_S);
+            let wanted = still_wanted(order.pigs_per_year, model.pig_finish_months, &self.piglets);
+            head = head.min(at_most).min(wanted);
+            // A month's litters are kept together.
+            if let Some(last) = self
+                .piglets
+                .last_mut()
+                .filter(|c| head > 0.0 && now_s - c.born_s < MONTH_S)
+            {
+                last.head += head;
+                return;
+            }
+        }
         if head > 0.0 {
             self.piglets.push(Cohort {
                 head,
@@ -157,6 +246,22 @@ impl Stock {
 
     /// Sends every cohort that has reached finishing age by `now_s`.
     pub fn finish(&mut self, model: &LivestockModel, now_s: f64) -> Meat {
+        if let Some(order) = self.order.as_mut() {
+            if !std::mem::take(&mut order.kill) {
+                return Meat::default();
+            }
+            let pigs = kill_one(&mut self.piglets, model.pig_finish_months, now_s);
+            let cattle = if pigs > 0.0 {
+                0.0
+            } else {
+                kill_one(&mut self.calves, model.steer_finish_months, now_s)
+            };
+            return Meat {
+                lamb_kg: 0.0,
+                beef_kg: cattle * model.steer_carcass_kg,
+                pork_kg: pigs * model.pig_carcass_kg,
+            };
+        }
         let send = |young: &mut Vec<Cohort>, months: f64, carcass_kg: f64| {
             let mut kg = 0.0;
             young.retain(|c| {
@@ -232,6 +337,38 @@ mod tests {
             stock.piglets.len() > 100,
             "five months of litters growing on"
         );
+    }
+
+    #[test]
+    fn a_farm_that_breeds_to_order_raises_and_kills_only_what_is_wanted() {
+        let m = LivestockModel::load_default().expect("the pack loads");
+        let mut stock = Stock {
+            cows: 34.0,
+            sows: 34.0,
+            order: Some(Order {
+                cattle_per_year: 5.0,
+                pigs_per_year: 20.0,
+                ..Order::default()
+            }),
+            ..Stock::default()
+        };
+        let day_s = 86_400.0;
+        let (mut now_s, mut pigs) = (0.0, 0.0);
+        for day in 0..(4 * 365) {
+            now_s += day_s;
+            if day % 365 == 0 {
+                stock.birth_season(&m, now_s);
+            }
+            stock.farrow(&m, day_s, now_s);
+            stock.order.as_mut().unwrap().kill = day % 15 == 0;
+            pigs += stock.finish(&m, now_s).pork_kg / m.pig_carcass_kg;
+        }
+        let young: f64 = stock.piglets.iter().map(|c| c.head).sum();
+        assert!(pigs > 40.0 && pigs <= 80.0, "{pigs} pigs in four years");
+        assert!(young <= 20.0 * (5.5 / 12.0 + 1.0) + 1e-9);
+        let calves: f64 = stock.calves.iter().map(|c| c.head).sum();
+        assert!(calves <= 5.0 * (20.0 / 12.0 + 1.0) + 1e-9, "{calves}");
+        assert!(stock.piglets.len() < 40, "a month's litters together");
     }
 
     #[test]

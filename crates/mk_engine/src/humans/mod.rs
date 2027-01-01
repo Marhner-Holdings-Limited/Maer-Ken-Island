@@ -5,6 +5,7 @@ pub mod advanced_memory;
 pub mod attention;
 pub mod attractor_control;
 pub mod autonomy;
+mod blows;
 pub mod body;
 pub mod bonds;
 pub mod brain_regions;
@@ -21,8 +22,8 @@ pub mod dark_triad;
 pub mod decision;
 pub mod development;
 pub mod dialogue;
+pub mod discovery;
 pub mod dying;
-pub mod embodied_discovery;
 pub mod emotion;
 pub mod feelings;
 pub mod formal_predictive_processing;
@@ -1150,6 +1151,15 @@ impl HumanSystem {
             .iter()
             .map(|h| matches!(h.profile.status, HumanStatus::Alive).then(|| h.whereabouts()))
             .collect();
+        // What everybody awake is doing, for whoever has yet to learn it.
+        let doing: Vec<(usize, Whereabouts, ActionKind)> = self
+            .registry
+            .get_all_humans()
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| !h.circadian.asleep)
+            .filter_map(|(i, h)| Some((i, whereabouts[i]?, h.economy_action.kind)))
+            .collect();
         for (index, human) in self.registry.get_all_humans_mut().iter_mut().enumerate() {
             human.seed_runtime_position_from_birthplace_on(topology);
             let was_alive = matches!(human.profile.status, HumanStatus::Alive);
@@ -1165,6 +1175,15 @@ impl HumanSystem {
                     .is_some_and(|there| here.with(there))
             };
             human.notice_who_is_about(near);
+            if !human.autonomous_mind.not_yet_known.is_empty() && !human.circadian.asleep {
+                let hours = dt_years * discovery::HOURS_PER_YEAR;
+                let beside: Vec<ActionKind> = doing
+                    .iter()
+                    .filter(|(other, there, _)| *other != index && here.with(*there))
+                    .map(|(_, _, action)| *action)
+                    .collect();
+                human.autonomous_mind.watch(&beside, hours);
+            }
             let observation = observation_for(&human.position, human.agent_id());
             if observation.shelter_quality >= autonomy::SEEK_SATISFIED_ACCESS {
                 human.home = Some(human.position);
@@ -1186,6 +1205,15 @@ impl HumanSystem {
                 human.autonomous_mind.last_action = action;
             } else {
                 human.decide(&observation, tick, rng_registry);
+                if human.economy_action.kind == ActionKind::Explore && !human.circadian.asleep {
+                    human.autonomous_mind.look_round(
+                        observation.computer_access > 0.0,
+                        dt_years * discovery::HOURS_PER_YEAR,
+                        human.profile.human_id.0,
+                        tick,
+                        rng_registry,
+                    );
+                }
             }
             // Wanting intimacy with nobody within reach means going to someone first: what this human
             // actually does, and learns from, is approaching them.
@@ -1424,6 +1452,12 @@ impl HumanSystem {
                 HARM_TARGET_EPOCH,
                 tick,
             ));
+            let how_bad = rng_registry.gen_f64_01(mk_core::rng::RngKey::new(
+                mk_core::rng::SubsystemId::Humans,
+                humans[source_index].profile.human_id.0 as u32,
+                blows::BLOW_EPOCH,
+                tick,
+            ));
             let target_index = who_is_attacked(humans, source_index, source_position, draw);
 
             let success = target_index.is_some();
@@ -1431,8 +1465,7 @@ impl HumanSystem {
 
             if let Some(target_index) = target_index {
                 let humans = self.registry.get_all_humans_mut();
-                let death = apply_harm(&mut humans[target_index], severity);
-                feel_the_violence(humans, source_index, target_index, severity);
+                let death = strike(humans, source_index, target_index, severity, how_bad);
                 if let Some((agent_id, age)) = death {
                     killers.insert(
                         agent_id.clone(),
@@ -1616,7 +1649,7 @@ impl HumanSystem {
             .iter()
             .flat_map(|(a, b)| [a.as_str(), b.as_str()])
             .collect();
-        let hours = dt_years * 365.25 * 24.0;
+        let hours = dt_years * discovery::HOURS_PER_YEAR;
         let conversations: Vec<(String, bonds::Closeness, f64)> = self
             .talking
             .iter()
@@ -1766,13 +1799,18 @@ fn a_blow_matters(severity: f64) -> f64 {
 
 /// `attacker` has just hit `victim`: the victim holds it against them, the
 /// attacker feels what they have done and has got even that far, and whoever
-/// is near enough saw it.
-fn feel_the_violence(humans: &mut [HumanBeing], attacker: usize, victim: usize, severity: f64) {
+/// is near enough saw it. Returns whether they were fighting already.
+fn feel_the_violence(
+    humans: &mut [HumanBeing],
+    attacker: usize,
+    victim: usize,
+    severity: f64,
+) -> bool {
     let matters = a_blow_matters(severity);
     let who = [attacker, victim].map(|index| humans[index].agent_id().to_string());
     let [attacker_id, victim_id] = &who;
     let there = humans[victim].whereabouts();
-    humans[victim].wronged_by(attacker_id, matters);
+    let same_fight = humans[victim].struck_by(attacker_id, matters);
     humans[attacker].moved_by(feelings::HURT_SOMEONE, matters);
     humans[attacker].settles_with(victim_id, feelings::GETTING_EVEN * matters);
     for (index, human) in humans.iter_mut().enumerate() {
@@ -1792,24 +1830,46 @@ fn feel_the_violence(humans: &mut [HumanBeing], attacker: usize, victim: usize, 
             human.wronged_by(attacker_id, feelings::WRONG_OF_HURTING_A_FRIEND * matters);
         }
     }
+    same_fight
 }
 
-/// Apply one deliberate harmful act to `target`: real physical damage
-/// (`body.vital_energy`/`tension`), scaled by `severity` (how badly the
-/// attacker means it at the moment of the act — see
-/// `autonomy::intensity_for`), and what being hit feels like. Governance (Reverence Veto) is checked by the
+/// `attacker` hits `victim`. A fight is counted once, however many blows it
+/// has: its first decides by the draw `u` (0-1) what it does to the victim's
+/// body, and the rest add no injury. Returns who it killed and their age.
+fn strike(
+    humans: &mut [HumanBeing],
+    attacker: usize,
+    victim: usize,
+    severity: f64,
+    u: f64,
+) -> Option<(String, u32)> {
+    let same_fight = feel_the_violence(humans, attacker, victim, severity);
+    if !same_fight {
+        // Being hit is something new to be angry about.
+        humans[victim].autonomous_mind.temper = None;
+    }
+    apply_harm(
+        &mut humans[victim],
+        severity,
+        if same_fight { 1.0 } else { u },
+    )
+}
+
+/// Apply one deliberate harmful act to `target`: the injury it does, by the
+/// draw `u` (0-1, [`blows::injury`]), and what being hit feels like, by
+/// `severity` (how badly the attacker means it at the moment of the act — see
+/// `autonomy::intensity_for`). Governance (Reverence Veto) is checked by the
 /// caller before a target is ever selected — this function assumes the
 /// target is already a legitimate one.
 ///
-/// Returns `Some((agent_id, age))` if this harm was lethal (target's
-/// `vital_energy` reached zero), so the caller can log the death and add it
-/// to the tick's death-event batch; `None` otherwise.
-fn apply_harm(target: &mut HumanBeing, severity: f64) -> Option<(String, u32)> {
+/// Returns `Some((agent_id, age))` if this harm was lethal, so the caller can
+/// log the death and add it to the tick's death-event batch; `None` otherwise.
+fn apply_harm(target: &mut HumanBeing, severity: f64, u: f64) -> Option<(String, u32)> {
     // Tissue damage persists in `body.injury` and heals over days (see
-    // `BodySnapshot::step`); the immediate shock also drains energy now.
-    target.body.wound(severity);
-    target.body.vital_energy = (target.body.vital_energy - severity * 0.4).max(0.0);
-    target.skin.integrity = (target.skin.integrity - severity * 0.3).clamp(0.0, 1.0);
+    // `BodySnapshot::step`).
+    let injury = blows::injury(u);
+    target.body.injure(injury);
+    target.skin.integrity = (target.skin.integrity - injury * 0.3).clamp(0.0, 1.0);
     target.body.tension = (target.body.tension + severity * 0.5).clamp(0.0, 1.0);
 
     // Nobody sleeps through being hit.
@@ -3199,34 +3259,53 @@ mod tests {
     #[test]
     fn apply_harm_damages_body_and_emotion() {
         let mut target = HumanBeing::new("harm-target".to_string(), BiologicalSex::Female);
-        let vital_before = target.body.vital_energy;
+        let skin_before = target.skin.integrity;
         let fear_before = target.emotion.current.fear;
         let trust_before = target.social_systems.social_trust;
 
-        let result = apply_harm(&mut target, 0.3);
+        let result = apply_harm(&mut target, 0.3, 0.1);
 
-        assert!(result.is_none(), "mild harm should not be lethal");
-        assert!(target.body.vital_energy < vital_before);
+        assert!(result.is_none(), "a minor injury should not be lethal");
+        assert!(target.body.injury > 0.0);
+        assert!(target.skin.integrity < skin_before);
         assert!(target.emotion.current.fear > fear_before);
         assert!(target.social_systems.social_trust < trust_before);
         assert!(!target.last_action_success);
     }
 
     #[test]
-    fn apply_harm_is_lethal_at_full_severity_and_reports_death() {
+    fn most_blows_do_not_injure_and_the_worst_kill() {
         let mut target = HumanBeing::new("harm-target-2".to_string(), BiologicalSex::Male);
-        // Repeated full-severity harm should eventually zero vital_energy
-        // and report the death exactly once, at the tick it happens.
-        let mut death = None;
+        // Hated and worn out, and still no worse for a blow that does not
+        // land well.
+        target.body.vital_energy = 0.01;
         for _ in 0..10 {
-            if let Some(reported) = apply_harm(&mut target, 1.0) {
-                death = Some(reported);
-                break;
-            }
+            assert!(apply_harm(&mut target, 1.0, 0.9).is_none());
         }
-        let (agent_id, _age) = death.expect("sustained full-severity harm should be lethal");
+        assert_eq!(target.body.injury, 0.0);
+        let (agent_id, _age) = apply_harm(&mut target, 1.0, 0.0).expect("the worst blow kills");
         assert_eq!(agent_id, "harm-target-2");
         assert!(matches!(target.profile.status, HumanStatus::Dead));
+    }
+
+    /// One fight of 18 blows killed somebody within the hour, each counted
+    /// as an attack of its own.
+    #[test]
+    fn a_fight_is_counted_once_however_many_blows_it_has() {
+        let person = |name: &str| HumanBeing::new(name.to_string(), BiologicalSex::Male);
+        let mut humans = vec![person("attacker"), person("victim")];
+        let minute = 1.0 / (365.25 * 24.0 * 60.0);
+        assert!(strike(&mut humans, 0, 1, 0.3, 0.2).is_none());
+        let hurt = humans[1].body.injury;
+        assert!(hurt > 0.0);
+        for _ in 0..17 {
+            humans[1].forgive_with_time(5.0 * minute);
+            assert!(strike(&mut humans, 0, 1, 1.0, 0.0).is_none());
+        }
+        assert_eq!(humans[1].body.injury, hurt);
+        // The next day's is another.
+        humans[1].forgive_with_time(24.0 * 60.0 * minute);
+        assert!(strike(&mut humans, 0, 1, 1.0, 0.0).is_some());
     }
 
     #[test]
@@ -3340,7 +3419,7 @@ mod tests {
             person("next cell", 3),
         ];
         humans[2].time_together.insert("victim".into(), 300.0);
-        assert!(apply_harm(&mut humans[1], 0.2).is_none());
+        assert!(apply_harm(&mut humans[1], 0.2, 0.1).is_none());
         feel_the_violence(&mut humans, 0, 1, 0.2);
         let stirred = |who: usize, feeling| humans[who].emotion.stirred(feeling);
         use emotion::Feeling::*;
@@ -3413,7 +3492,8 @@ mod tests {
         };
         let hit: Vec<&str> = ["victim", "friend a", "friend b", "friend c"]
             .into_iter()
-            .filter(|id| system.registry.get_human(id).unwrap().body.injury > 0.0)
+            // Most blows do not injure; only whoever was hit is humiliated.
+            .filter(|id| stirred(id, emotion::Feeling::Humiliation) > 0.1)
             .collect();
         assert!(!hit.is_empty(), "the blows land all the same");
         assert!(hit

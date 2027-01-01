@@ -6,7 +6,9 @@
 //! mother nurses hers until the cited mean age of weaning: the milk's carbon,
 //! energy and water leave her body, and she has to eat and drink them back.
 //! From the cited age of first solids they eat what the grown-ups eat, out
-//! of the same stores, and have milk when there is none. With no food in the
+//! of the same stores, and have milk when there is none. A mother makes more
+//! milk for more babies, up to the most measured, and a baby who falls a
+//! day's milk behind is given what else there is. With no food in the
 //! house, whoever looks after them goes out for some.
 //!
 //! A child whose carers have nothing goes hungry, and starves as anybody
@@ -44,6 +46,8 @@ const BESIDE_M: f64 = 1.0;
 pub struct FeedingModel {
     /// Carbon in a day's milk (kg C), as the carbon its energy respires to.
     pub milk_kgc_per_day: f64,
+    /// The most any mother makes in a day, for three babies (kg C).
+    pub most_milk_kgc_per_day: f64,
     /// The least milk (kg C) a mother starts another feed with.
     pub feed_kgc: f64,
     pub efficiency: f64,
@@ -59,10 +63,11 @@ impl FeedingModel {
                 .and_then(|item| item.point())
                 .ok_or_else(|| LabourError::MissingReference(format!("humans/{key}")))
         };
-        let kcal = point("milk_g_per_day")? * point("milk_kj_per_g")? / 4.184;
-        let milk_kgc_per_day = kcal * respired_carbon_kg_per_kcal();
+        let kgc_per_g = point("milk_kj_per_g")? / 4.184 * respired_carbon_kg_per_kcal();
+        let milk_kgc_per_day = point("milk_g_per_day")? * kgc_per_g;
         Ok(Self {
             milk_kgc_per_day,
+            most_milk_kgc_per_day: point("most_milk_g_per_day")? * kgc_per_g,
             feed_kgc: milk_kgc_per_day / point("breastfeeds_per_day")?,
             efficiency: point("milk_energy_efficiency")?,
             solids_from_years: point("solids_from_months")? / 12.0,
@@ -248,7 +253,8 @@ impl IslandLife {
                 nurse.is_some_and(|h| h.dying().is_none())
             };
             if fed_by.is_none() && !solids_first {
-                if nurses.iter().any(healthy) {
+                let behind = owed(self) > self.feeding_model.milk_kgc_per_day;
+                if nurses.iter().any(healthy) && !behind {
                     // There will be milk again soon.
                     self.back_to_sleep(woken);
                     continue;
@@ -318,7 +324,7 @@ impl IslandLife {
         let cell = self.stands_at(child);
         let home = self.town_household(child);
         let at_home = if home.is_some() {
-            self.town_cell == Some(cell)
+            self.home_cell(child) == Some(cell)
         } else {
             self.is_at_home(child, cell)
         };
@@ -444,7 +450,7 @@ impl IslandLife {
                 return Ok(Some(giver));
             }
             self.eat_from_store(child, None, Material::PlantFood, ready_kg, dt_s)?;
-        } else if self.town_cell == Some(stands) {
+        } else if self.home_cell(child) == Some(stands) {
             let larder = std::iter::once(child)
                 .chain(carers.iter().map(String::as_str))
                 .find_map(|id| self.larder_for(id));
@@ -496,6 +502,18 @@ impl IslandLife {
         Ok(None)
     }
 
+    /// Milk `mother` makes in a day (kg C): more for each child of hers who
+    /// lives on it, up to the most measured.
+    fn makes_milk_kgc_per_day(&self, mother: &str) -> f64 {
+        let model = &self.feeding_model;
+        let babies = self.humans.registry.iter().filter(|h| {
+            matches!(h.profile.status, HumanStatus::Alive)
+                && h.development.age_years < model.solids_from_years
+                && mother_of(h).as_deref() == Some(mother)
+        });
+        (model.milk_kgc_per_day * babies.count().max(1) as f64).min(model.most_milk_kgc_per_day)
+    }
+
     /// Milk `mother` has ready (kg C).
     fn milk_ready_kgc(&self, mother: &str) -> f64 {
         let now = self.sim_time_s as f64;
@@ -504,7 +522,7 @@ impl IslandLife {
             .get(mother)
             .copied()
             .unwrap_or(f64::NEG_INFINITY);
-        (now - since).clamp(0.0, FULL_AFTER_S) / DAY_S * self.feeding_model.milk_kgc_per_day
+        (now - since).clamp(0.0, FULL_AFTER_S) / DAY_S * self.makes_milk_kgc_per_day(mother)
     }
 
     /// `mother` nurses `child`, who takes up to `bite` (kg C). Someone dying
@@ -525,7 +543,7 @@ impl IslandLife {
             return Ok(false);
         }
         let now = self.sim_time_s as f64;
-        let emptied = now - (ready - kgc) / model.milk_kgc_per_day * DAY_S;
+        let emptied = now - (ready - kgc) / self.makes_milk_kgc_per_day(mother) * DAY_S;
         self.milk_from_s.insert(mother.to_string(), emptied);
 
         let owed = self.respired_since_meal.get(child).copied().unwrap_or(0.0);
@@ -717,6 +735,41 @@ mod tests {
     }
 
     #[test]
+    fn a_mother_makes_milk_for_each_of_her_babies_up_to_the_most_measured() {
+        let mut life = island();
+        let model = life.feeding_model;
+        for babies in 1..=5 {
+            with_child(&mut life, 0.1);
+            let made = life.makes_milk_kgc_per_day("Gem-K");
+            let wanted = f64::from(babies) * model.milk_kgc_per_day;
+            assert!((made - wanted.min(model.most_milk_kgc_per_day)).abs() < 1e-12);
+        }
+        assert!(model.most_milk_kgc_per_day < 5.0 * model.milk_kgc_per_day);
+    }
+
+    /// Two of five babies starved in a house with money and food in it,
+    /// because their mother would have had more milk presently.
+    #[test]
+    fn a_baby_the_milk_does_not_reach_is_given_what_else_there_is() {
+        let mut life = island();
+        let baby = with_child(&mut life, 0.1);
+        stock(&mut life, 20.0);
+        let day = life.feeding_model.milk_kgc_per_day;
+        let store = life.pantry_kg();
+        for (owed, fed) in [(0.9 * day, false), (1.5 * day, true)] {
+            starve_a_little(&mut life, &baby);
+            life.respired_since_meal.insert(baby.clone(), owed);
+            // The others have just had all she had.
+            life.milk_from_s
+                .insert("Gem-K".into(), life.sim_time_s as f64);
+            for _ in 0..120 {
+                life.feed_small_children(60.0).unwrap();
+            }
+            assert_eq!(life.pantry_kg() < store, fed, "owing {owed} kg C");
+        }
+    }
+
+    #[test]
     fn an_emptied_breast_fills_before_the_next_feed_and_the_mother_sleeps() {
         let mut life = island();
         let baby = with_child(&mut life, 0.1);
@@ -892,13 +945,12 @@ mod tests {
     fn a_child_nobody_feeds_starves() {
         let mut life = island();
         let child = with_child(&mut life, 3.0);
-        for id in ["Gem-D", "Gem-K"] {
-            life.humans
-                .registry
-                .get_human_mut(id)
-                .unwrap()
-                .profile
-                .status = HumanStatus::Dead;
+        // Anybody grown who is near would feed them: the house's cooks do,
+        // and so do the people in the cottages.
+        for human in life.humans.registry.get_all_humans_mut() {
+            if human.agent_id() != child {
+                human.profile.status = HumanStatus::Dead;
+            }
         }
         let before = hunger(&life, &child);
         for _ in 0..48 {

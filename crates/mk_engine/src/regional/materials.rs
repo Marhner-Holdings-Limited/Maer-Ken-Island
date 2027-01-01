@@ -67,9 +67,13 @@ pub enum Material {
     Gold,
     /// Rubble broken out of silicate rock, to build with.
     Stone,
+    /// Whole milk.
+    Milk,
+    /// Onions and pumpkins.
+    Vegetables,
 }
 
-pub const ALL_MATERIALS: [Material; 11] = [
+pub const ALL_MATERIALS: [Material; 13] = [
     Material::Wood,
     Material::Charcoal,
     Material::Coal,
@@ -81,6 +85,8 @@ pub const ALL_MATERIALS: [Material; 11] = [
     Material::Water,
     Material::Gold,
     Material::Stone,
+    Material::Milk,
+    Material::Vegetables,
 ];
 
 /// Food amounts below one nanogram are numerical meal residuals, not a
@@ -172,6 +178,23 @@ pub fn composition(m: Material) -> Composition {
             water_per_kg: 0.0,
             origin: Mineral,
             source: "Au, an element",
+        },
+        // 3.15% protein (C 53%), 3.27% fat (C 77%), 4.78% lactose (C 42%).
+        Material::Milk => Composition {
+            carbon_per_kg: 0.062,
+            water_per_kg: 0.88,
+            origin: Animal,
+            source:
+                "USDA whole milk: 3.15% protein x 53% C + 3.27% fat x 77% C + 4.78% lactose x 42% C",
+        },
+        // Half onions (1.1% protein, 9.34% carbohydrate, 89.1% water), half
+        // butternut (1.0%, 11.7%, 86.4%).
+        Material::Vegetables => Composition {
+            carbon_per_kg: 0.05,
+            water_per_kg: 0.88,
+            origin: Biotic,
+            source:
+                "USDA SR Legacy 170000 and 169295: protein x 53% C + carbohydrate x 42% C, averaged",
         },
         Material::Stone => Composition {
             carbon_per_kg: 0.0,
@@ -708,6 +731,19 @@ impl MaterialLedger {
         ledger: &mut Ledger,
     ) -> Result<f64, MaterialError> {
         self.gather_from_biomass(Material::Meat, meat_kg, ecology, cell, cell_area_m2, ledger)
+    }
+
+    /// Take in the milk of cows grazed on a cell: like their meat, its carbon
+    /// leaves the cell's biomass.
+    pub fn milk_farmed(
+        &mut self,
+        milk_kg: f64,
+        ecology: &mut RegionalEcologyState,
+        cell: (usize, usize),
+        cell_area_m2: f64,
+        ledger: &mut Ledger,
+    ) -> Result<f64, MaterialError> {
+        self.gather_from_biomass(Material::Milk, milk_kg, ecology, cell, cell_area_m2, ledger)
     }
 
     fn gather_from_biomass(
@@ -1899,7 +1935,10 @@ impl MaterialLedger {
         kg: f64,
         ledger: &mut Ledger,
     ) -> Result<(), MaterialError> {
-        if !matches!(material, Material::PlantFood | Material::Meat) {
+        if !matches!(
+            material,
+            Material::PlantFood | Material::Meat | Material::Milk | Material::Vegetables
+        ) {
             return Err(MaterialError::WrongMaterial(material));
         }
         self.body_mut(id)?;

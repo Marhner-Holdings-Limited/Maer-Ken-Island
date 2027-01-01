@@ -2,7 +2,7 @@
 //! live on food they really ate (owner, 2026-12-24): whoever cannot get any
 //! starves, and feels it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
@@ -10,8 +10,9 @@ use mk_core::canon::CanonLocked;
 use mk_core::human::HumanStatus;
 use mk_engine::humans::dying::Cause;
 use mk_engine::humans::thought::generate_thought;
-use mk_engine::humans::ActionKind;
+use mk_engine::humans::{ActionKind, HumanBeing};
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
+use mk_engine::regional::town::is_on_the_estate;
 use mk_island::{IslandProfile, IslandScenario};
 
 const STEP: u64 = 60;
@@ -93,38 +94,55 @@ fn half_starved(life: &mut IslandLife, energy_reserve: f64) -> String {
 fn staff_choose_to_work_and_earn_only_for_the_minutes_they_worked() {
     let mut life = island();
     let town = life.town_cell.expect("a town");
-    let staff: Vec<String> = hours(&life).into_keys().collect();
+    let estate: BTreeSet<String> = life
+        .money
+        .iter()
+        .flat_map(|m| &m.enterprises)
+        .filter(|e| is_on_the_estate(&e.name))
+        .flat_map(|e| e.staff.iter().map(|s| s.person.clone()))
+        .collect();
+    let farm = life.farm_cell().expect("a farm");
+    // The estate's staff work there, and the others in the town.
+    let at_work = |id: &str, h: &HumanBeing| {
+        let place = if estate.contains(id) { farm } else { town };
+        (h.position.row, h.position.col) == (place.0 as i32, place.1 as i32)
+    };
+    let staff: Vec<String> = hours(&life)
+        .into_keys()
+        .filter(|id| !estate.contains(id))
+        .chain(estate.iter().cloned())
+        .collect();
     assert!(!staff.is_empty());
     // One of them starts the day two cells out of town.
     let away_from_home = life.humans.registry.get_human_mut(&staff[0]).unwrap();
     away_from_home.position.row += 2;
-    let (mut chose_work, mut idle_in_town, mut walked_in) = (0, 0, 0);
+    let (mut chose_work, mut idle_at_work, mut walked_in) = (0, 0, 0);
     let mut before = hours(&life);
     for _ in 0..DAY / STEP {
         let away: Vec<&String> = staff
             .iter()
             .filter(|id| {
                 let h = life.humans.registry.get_human(id).unwrap();
-                (h.position.row, h.position.col) != (town.0 as i32, town.1 as i32)
+                !at_work(id, h)
             })
             .collect();
         life.advance(STEP).expect("a minute passes");
         let after = hours(&life);
         for id in &staff {
             let h = life.humans.registry.get_human(id).unwrap();
-            let in_town = (h.position.row, h.position.col) == (town.0 as i32, town.1 as i32);
+            let at_their_work = at_work(id, h);
             let working = h.economy_action.kind == ActionKind::Work && !h.circadian.asleep;
             let earned = after[id] - before[id];
             chose_work += usize::from(working);
-            walked_in += usize::from(working && in_town && away.contains(&id));
+            walked_in += usize::from(working && at_their_work && away.contains(&id));
             assert!(
                 earned <= STEP as f64 / 3_600.0 + 1e-9,
                 "{id} earned {earned} h in a minute"
             );
-            if !in_town || h.circadian.asleep {
+            if !at_their_work || h.circadian.asleep {
                 assert_eq!(earned, 0.0, "{id} was paid while away or asleep");
             }
-            if in_town
+            if at_their_work
                 && matches!(
                     h.economy_action.kind,
                     ActionKind::Idle
@@ -133,14 +151,14 @@ fn staff_choose_to_work_and_earn_only_for_the_minutes_they_worked() {
                         | ActionKind::Explore
                 )
             {
-                idle_in_town += 1;
+                idle_at_work += 1;
                 assert_eq!(earned, 0.0, "{id} was paid for being at work");
             }
         }
         before = after;
     }
     assert!(chose_work > 0, "nobody chose to work");
-    assert!(idle_in_town > 0, "nobody was at work without working");
+    assert!(idle_at_work > 0, "nobody was at work without working");
     assert!(walked_in > 0, "nobody walked in to work");
     assert!(before.values().sum::<f64>() > 1.0, "{before:?}");
 }

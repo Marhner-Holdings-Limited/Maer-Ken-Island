@@ -14,16 +14,17 @@ use mk_engine::regional::embodiment::{
     AdmitExternalAccountRequest, DisconnectFallbackPolicy, ExternalActionIntent,
     ExternalIntentionCommand,
 };
+use mk_engine::regional::industry::farm::Crop;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::materials::{composition, Material};
+use mk_engine::regional::stall::StallModels;
 use mk_engine::regional::town::{household_of, ESTATE_FARM};
+use mk_engine::validation::{default_reference_dir, ReferenceLibrary};
 use mk_island::{IslandProfile, IslandScenario};
 
 const STEP: u64 = 60;
 const HOUR: u64 = 3_600;
 const DAY: u64 = 86_400;
-/// Table 1 of the smallholders' study: yield less seed, over the hours.
-const KG_PER_HOUR: f64 = (10_730.0 - 1_592.1) / (154.19 * 8.0);
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -58,16 +59,18 @@ fn island() -> IslandLife {
     IslandLife::restore(canon(), snapshot()).expect("test island restores")
 }
 
-fn grower(life: &IslandLife) -> String {
+/// Hours on the books of everyone who works on the farm.
+fn farm_hours(life: &IslandLife) -> f64 {
     let farm = life.money.as_ref().unwrap().enterprise(ESTATE_FARM);
-    farm.expect("the farm").staff[0].person.clone()
+    let staff = &farm.expect("the farm").staff;
+    staff.iter().map(|s| s.hours_unpaid).sum()
 }
 
 fn balance(life: &IslandLife, holder: Holder) -> i64 {
     life.money.as_ref().unwrap().ledger.balance(&holder)
 }
 
-/// A week's work done in the garden at once, and the hour it is brought in.
+/// A week's work done on the farm at once, and the hour it is brought in.
 fn stock_the_stall(life: &mut IslandLife) {
     let garden = &mut life.stall.as_mut().expect("a garden").garden;
     garden.behind_s = 7.0 * DAY as f64;
@@ -86,7 +89,21 @@ fn strip_the_island_of_food(life: &mut IslandLife) {
 /// Somebody from a household of several, hungry, awake and in the town.
 fn hungry_townsperson(life: &mut IslandLife) -> String {
     let town = life.town_cell.unwrap();
-    let id = grower(life);
+    let homes = &life.housing.as_ref().unwrap().homes;
+    let id = homes
+        .iter()
+        .filter(|h| !h.on_estate)
+        .map(|h| &h.tenancy.tenant)
+        .find(|id| {
+            let home = household_of(id);
+            life.townsfolk
+                .iter()
+                .filter(|t| household_of(t) == home)
+                .count()
+                > 1
+        })
+        .expect("a household of several in the town")
+        .clone();
     let human = life.humans.registry.get_human_mut(&id).unwrap();
     human.needs.glucose = 0.2;
     human.needs.hunger = 0.9;
@@ -105,7 +122,11 @@ fn give_money(life: &mut IslandLife, id: &str, cents: i64) {
         .expect("the founder can spare it");
 }
 
-fn advance_until(life: &mut IslandLife, limit: u64, done: impl Fn(&IslandLife) -> bool) -> u64 {
+fn advance_until(
+    life: &mut IslandLife,
+    limit: u64,
+    mut done: impl FnMut(&IslandLife) -> bool,
+) -> u64 {
     let mut s = 0;
     while !done(life) {
         assert!(s < limit, "it had not happened after {limit} s");
@@ -115,43 +136,55 @@ fn advance_until(life: &mut IslandLife, limit: u64, done: impl Fn(&IslandLife) -
     s
 }
 
+/// The island starts late in March: the last of the crop is still to be dug.
 #[test]
-fn the_garden_yields_only_what_it_was_worked_for() {
-    let mut worked = island();
-    assert_eq!(worked.stall_kg(), 0.0, "a new stall has nothing on it");
-    let id = grower(&worked);
-    let mut idle = island();
+fn potatoes_are_only_dug_by_whoever_works_the_farm() {
+    const LEFT_KG: f64 = 5_000.0;
+    let with_some_in_the_ground = || {
+        let mut life = island();
+        let garden = &mut life.stall.as_mut().unwrap().garden;
+        let potatoes = garden.seasons.get_mut(&Crop::Potatoes).expect("a season");
+        assert_eq!(potatoes.in_the_ground_kg, 0.0, "the harvest is in store");
+        potatoes.in_the_ground_kg = LEFT_KG;
+        life
+    };
+    let (mut worked, mut idle) = (with_some_in_the_ground(), with_some_in_the_ground());
     let farm = idle.money.as_mut().unwrap();
     farm.register_enterprise(ESTATE_FARM).staff.clear();
     std::thread::scope(|s| {
         s.spawn(|| idle.advance(3 * DAY).unwrap());
         s.spawn(|| worked.advance(3 * DAY).unwrap());
     });
-    assert_eq!(idle.stall_kg(), 0.0, "potatoes nobody grew");
-    let hours: f64 = worked
-        .money
-        .as_ref()
-        .unwrap()
-        .enterprise(ESTATE_FARM)
-        .unwrap()
-        .staff
-        .iter()
-        .filter(|s| s.person == id)
-        .map(|s| s.hours_unpaid)
-        .sum();
-    let garden = &worked.stall.as_ref().unwrap().garden;
-    let used = hours - garden.hours_worked;
-    assert!(used > 0.0, "the grower never worked");
-    let grown = garden.total_harvested_crop_kg;
-    assert!(
-        grown > 0.0 && grown <= used * KG_PER_HOUR * (1.0 + 1e-9),
-        "{grown} kg from {used} h"
-    );
-    // Three days of the garden and 54 sheep want eleven hours or so; nobody
-    // is paid for more.
-    let year_h = 154.19 * 8.0 + 54.0 * 4.0;
+    let garden = |l: &IslandLife| l.stall.as_ref().unwrap().garden.clone();
+    assert_eq!(garden(&idle).total_harvested_crop_kg, 0.0, "nobody dug");
+    let dug = garden(&worked).total_harvested_crop_kg;
+    let left = garden(&worked).seasons[&Crop::Potatoes].in_the_ground_kg;
+    assert!(dug > 0.0, "the growers never dug");
+    assert!((dug + left - LEFT_KG).abs() < 1e-6, "{dug} and {left} kg");
+
+    // Nobody is paid for more than three days of the farm want.
+    let hours = farm_hours(&worked);
+    let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
+    let models = StallModels::from_reference(&library).unwrap();
+    let year_h = garden(&worked).hours_per_year(&models.garden);
     assert!(hours <= 3.0 * year_h / 365.25 + 1e-6, "{hours} h");
     worked.audit_society().unwrap();
+}
+
+/// With nothing to dig until December, the island opens with enough in store
+/// to last until then, for what goes bad and for everybody on it.
+#[test]
+fn the_last_harvest_lasts_until_the_next() {
+    let life = island();
+    let year_days = canon().orbital_period_s / DAY as f64;
+    // From late March to the start of December.
+    let days = 8.4 / 12.0 * year_days;
+    let people = life.humans.registry.iter().count() as f64;
+    // 2,000 kcal a day each, at the ledger's 0.0957 kg C for 1,000 of them.
+    let eaten_kg = people * days * 2.0 * 0.0957 / composition(Material::PlantFood).carbon_per_kg;
+    let kept = 0.9_f64.powf(0.5 * days / (4.0 * 365.25 / 12.0));
+    println!("{} kg in store for {eaten_kg}", life.stall_kg());
+    assert!(life.stall_kg() * kept > eaten_kg);
 }
 
 #[test]
@@ -202,7 +235,15 @@ fn nobody_buys_without_money() {
     }
     let before = life.stall_kg();
     life.advance(6 * HOUR).unwrap();
-    assert!(life.stall_kg() >= before, "food left the stall unpaid");
+    // What goes bad is all that leaves it: under a hundredth in six hours.
+    assert!(
+        life.stall_kg() > 0.99 * before,
+        "food left the stall unpaid"
+    );
+    for person in &everyone {
+        let larder = life.society.holding(person, Material::PlantFood);
+        assert_eq!(larder, 0.0, "{person} has food they never paid for");
+    }
     assert_eq!(life.society.holding(&id, Material::PlantFood), 0.0);
     // The founders have money, and may go shopping.
     assert!(!life
@@ -226,6 +267,13 @@ fn a_wage_buys_food_that_the_household_eats() {
         balance(&life, Holder::Person(id.clone())),
         balance(&life, farm.clone()),
     );
+    let purses = |l: &IslandLife| -> i64 {
+        let people = l.humans.registry.iter();
+        people
+            .map(|h| balance(l, Holder::Person(h.agent_id().to_string())))
+            .sum()
+    };
+    let had = purses(&life);
     let stock = life.materials.stock_kg(Material::PlantFood);
     let pantry_and_stall = life.stall_kg();
 
@@ -240,8 +288,11 @@ fn a_wage_buys_food_that_the_household_eats() {
 
     let paid = cash - balance(&life, Holder::Person(id.clone()));
     assert!(paid > 0, "nothing was paid");
-    assert_eq!(balance(&life, farm) - till, paid);
+    // Others shopped there meanwhile, and the till has what everybody paid.
+    assert_eq!(balance(&life, farm) - till, had - purses(&life));
     let bought = life.society.holding(&id, Material::PlantFood);
+    let milk = life.society.holding(&id, Material::Milk);
+    assert_eq!(milk, 0.0, "the cows have not been milked yet");
     assert!(
         (bought * 288.0 - paid as f64).abs() <= 1.0,
         "{bought} kg for {paid} cents"
@@ -294,8 +345,9 @@ fn a_town_founded_before_the_stall_still_loads() {
     let old: IslandLifeSnapshot = serde_json::from_value(old).unwrap();
     let mut life = IslandLife::restore(canon(), old).unwrap();
     assert!(life.stall.is_none());
+    let stored = life.stall_kg();
     life.advance(HOUR).unwrap();
-    assert_eq!(life.stall_kg(), 0.0);
+    assert!(life.stall_kg() <= stored, "nobody grows anything");
 }
 
 fn newcomer(life: &IslandLife, name: &str, age_years: f64) -> IslandCreateHuman {
@@ -376,9 +428,9 @@ fn nobody_under_age_spends_and_an_agents_money_waits_for_its_word() {
 }
 
 #[test]
-fn the_flock_eats_the_towns_pasture_and_its_lambs_come_once_a_year() {
+fn the_flock_eats_the_farms_pasture_and_its_lambs_come_once_a_year() {
     let mut life = island();
-    let town = life.town_cell.unwrap();
+    let farm = life.farm_cell().unwrap();
     let flock = &life.stall.as_ref().unwrap().garden.livestock;
     assert_eq!((flock.ewes, flock.rams), (34.0, 20.0));
 
@@ -392,7 +444,7 @@ fn the_flock_eats_the_towns_pasture_and_its_lambs_come_once_a_year() {
         money.register_enterprise(ESTATE_FARM).staff.clear();
         l.advance(HOUR).unwrap();
     }
-    let standing = |l: &IslandLife| *l.ecology.biomass_kgc_m2.get(town.0, town.1);
+    let standing = |l: &IslandLife| *l.ecology.biomass_kgc_m2.get(farm.0, farm.1);
     let area = life.domain.cell_area_m2(mk_island::DomainLevel::Medium);
     let eaten = (standing(&empty) - standing(&life)) * area;
     let wanted = 54.0 * 1.3 * 0.45 / 24.0;
@@ -400,7 +452,12 @@ fn the_flock_eats_the_towns_pasture_and_its_lambs_come_once_a_year() {
         (eaten - wanted).abs() < 0.05 * wanted,
         "{eaten} of {wanted} kg C"
     );
-    assert_eq!(life.stall_lamb_kg(), 0.0);
+    assert_eq!(life.stall_meat_kg(), 0.0);
+
+    // The cattle and pigs are left out of it.
+    let herd = &mut life.stall.as_mut().unwrap().garden.livestock;
+    herd.calves.clear();
+    herd.piglets.clear();
 
     // The hour the worked year ends, the lambs not kept go on the stall.
     let garden = &mut life.stall.as_mut().unwrap().garden;
@@ -411,9 +468,10 @@ fn the_flock_eats_the_towns_pasture_and_its_lambs_come_once_a_year() {
     life.advance(HOUR).unwrap();
     let lamb = 34.0 * (1.403 - 0.30) * 19.93;
     assert!(
-        (life.stall_lamb_kg() - lamb).abs() < 1e-6,
+        // A little goes off within the hour.
+        (life.stall_meat_kg() - lamb).abs() < 1e-3 * lamb,
         "{}",
-        life.stall_lamb_kg()
+        life.stall_meat_kg()
     );
     assert!(standing(&life) < pasture);
     life.audit_society().unwrap();
@@ -431,12 +489,18 @@ fn a_household_with_money_to_spare_buys_lamb_and_eats_it() {
     strip_the_island_of_food(&mut life);
     let id = hungry_townsperson(&mut life);
     give_money(&mut life, &id, 1_000_000);
-    let on_the_stall = life.stall_lamb_kg();
+    let mut on_the_stall = life.stall_meat_kg();
     advance_until(&mut life, 2 * DAY, |l| {
-        l.society.holding(&id, Material::Meat) > 0.0
+        let has_bought = l.society.holding(&id, Material::Meat) > 0.0;
+        if !has_bought {
+            on_the_stall = l.stall_meat_kg();
+        }
+        has_bought
     });
+    // What they have left the shop that minute, but for what goes off.
     let bought = life.society.holding(&id, Material::Meat);
-    assert!((on_the_stall - life.stall_lamb_kg() - bought).abs() < 1e-6);
+    let gone = on_the_stall - life.stall_meat_kg() - bought;
+    assert!(gone.abs() < 1e-3 * on_the_stall, "{gone} kg");
     assert!(
         life.society.holding(&id, Material::PlantFood) > 0.0,
         "mostly potatoes"
@@ -492,8 +556,10 @@ fn a_town_household_cooks_before_it_eats() {
     let eaten_kg = larder - life.society.holding(&id, Material::PlantFood);
     let served_kg = (dish.food_kgc - kitchen(&life).cooked_kgc)
         / composition(Material::PlantFood).carbon_per_kg;
+    // An hour's part of 10% in four months goes bad meanwhile (FAO).
+    let gone_bad_kg = larder * 1e-4 * (cooked_s / HOUR + 1) as f64;
     assert!(
-        (eaten_kg - served_kg).abs() < 1e-9,
+        (-1e-9..gone_bad_kg).contains(&(eaten_kg - served_kg)),
         "{eaten_kg} kg gone, {served_kg} kg served"
     );
     twin.advance(cooked_s).unwrap();

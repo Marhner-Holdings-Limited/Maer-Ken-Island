@@ -118,7 +118,7 @@ impl IslandLife {
             .collect();
         self.townsfolk
             .iter()
-            .filter(|id| !housed.contains(*id))
+            .filter(|id| !housed.contains_key(*id))
             .filter(|id| {
                 self.humans.registry.get_human(id).is_some_and(|h| {
                     matches!(h.profile.status, HumanStatus::Alive)
@@ -416,7 +416,7 @@ impl IslandLife {
         let geophysics = &self.physical.geophysics;
         let taken = |row: i32, col: i32| (row, col) == (cell.0 as i32, cell.1 as i32);
         self.town_cell != Some(cell)
-            && !self.at_home(cell)
+            && !self.on_estate_land(cell)
             && self.grows_trees(cell)
             && self
                 .society

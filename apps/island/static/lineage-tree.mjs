@@ -860,7 +860,9 @@ export function formatIndustryInspectors(world) {
     const fetching = Array.isArray(food.fetching_water) ? food.fetching_water.length : 0;
     const metrics = [
       { label: "Plant food", value: `${formatQty(plant, 1)} kg` },
+      { label: "Other vegetables", value: `${formatQty(finiteNumber(food.vegetables_kg), 1)} kg` },
       { label: "Meat", value: `${formatQty(meat, 1)} kg` },
+      { label: "Milk", value: `${formatQty(finiteNumber(food.milk_kg), 1)} kg` },
     ];
     if (tankCap !== null) {
       metrics.push({

@@ -78,6 +78,13 @@ fn first_home(life: &IslandLife) -> (String, String) {
     (tenancy.house_label.clone(), tenancy.tenant.clone())
 }
 
+/// The housing manager, who puts tenants out for the founders.
+fn manager(life: &IslandLife) -> String {
+    let managers = life.housing_managers();
+    assert_eq!(managers.len(), 1, "{managers:?}");
+    managers[0].clone()
+}
+
 /// Bring the end of the month forward to the next step.
 fn end_the_month(life: &mut IslandLife) {
     let now = life.sim_time_s;
@@ -228,7 +235,12 @@ fn overdue_rent_is_written_up_by_a_person_and_the_world_evicts_nobody() {
         .arrears_notice
         .as_ref()
         .expect("somebody wrote it up");
-    assert!(["Gem-D", "Gem-K"].contains(&notice.documented_by.as_str()));
+    // The accountant keeps the books, and writes up what is not paid.
+    assert_eq!(
+        life.payroll_processors(HOMES),
+        std::slice::from_ref(&notice.documented_by)
+    );
+    assert_ne!(notice.documented_by, manager(&life));
     assert!(!home.tenancy.evicted, "nobody chose to put them out");
 }
 
@@ -236,6 +248,7 @@ fn overdue_rent_is_written_up_by_a_person_and_the_world_evicts_nobody() {
 fn an_eviction_needs_a_write_up_and_the_landlords_choice() {
     let mut life = island();
     let (house_label, tenant) = first_home(&life);
+    let manager = manager(&life);
     let evict = |who: &str| NativeTimedActionCommand {
         inhabitant_id: who.to_string(),
         request: TimedActionRequest::EvictTenant {
@@ -243,7 +256,7 @@ fn an_eviction_needs_a_write_up_and_the_landlords_choice() {
         },
     };
     assert!(
-        life.submit_native_timed_action(evict("Gem-K")).is_err(),
+        life.submit_native_timed_action(evict(&manager)).is_err(),
         "nothing is owed"
     );
     fall_behind(&mut life);
@@ -252,8 +265,12 @@ fn an_eviction_needs_a_write_up_and_the_landlords_choice() {
         life.submit_native_timed_action(evict(&tenant)).is_err(),
         "a tenant is not the landlord"
     );
-    life.submit_native_timed_action(evict("Gem-K"))
-        .expect("the landlord may");
+    assert!(
+        life.submit_native_timed_action(evict("Gem-K")).is_err(),
+        "that is their manager's job"
+    );
+    life.submit_native_timed_action(evict(&manager))
+        .expect("the manager may");
     assert!(
         !life.housing.as_ref().unwrap().homes[0].tenancy.evicted,
         "it takes time"
@@ -266,9 +283,12 @@ fn an_eviction_needs_a_write_up_and_the_landlords_choice() {
     }
     let tenancy = &life.housing.as_ref().unwrap().homes[0].tenancy;
     assert!(tenancy.evicted);
-    assert_eq!(tenancy.evicted_by.as_deref(), Some("Gem-K"));
+    assert_eq!(tenancy.evicted_by.as_deref(), Some(manager.as_str()));
     let person = life.humans.registry.get_human(&tenant).unwrap();
-    assert!(person.grudge_against("Gem-K") > 0.2, "they know who did it");
+    assert!(
+        person.grudge_against(&manager) > 0.2,
+        "they know who did it"
+    );
     assert!(person.emotion.stirred(Feeling::Despair) > 0.3);
 }
 
@@ -367,6 +387,57 @@ fn the_bank_wants_a_deposit_and_an_income() {
     );
 }
 
+/// At the national price nobody here could ever buy, so what the founders
+/// paid out in wages never came back to them.
+#[test]
+fn a_home_sells_for_what_people_here_can_pay() {
+    let mut life = island();
+    let market = life.home_price_cents().unwrap();
+    assert_eq!(market, 78_697_700, "nobody has been paid yet");
+    let (_, tenant) = first_home(&life);
+    let heads: Vec<String> = life
+        .town_households()
+        .into_values()
+        .map(|members| members[0].clone())
+        .collect();
+    life.sim_time_s += 366 * DAY;
+    // A year's pay by the fortnight, the middle household on $50,000.
+    for (n, who) in heads.iter().enumerate() {
+        let yearly = match n % 3 {
+            _ if *who == tenant => 5_000_000,
+            0 => 3_000_000,
+            1 => 5_000_000,
+            _ => 9_000_000,
+        };
+        earned(&mut life, who, yearly);
+    }
+    let business = life.money.as_mut().unwrap().enterprises.iter_mut().next();
+    business.unwrap().payslips[0].period_end_s -= 351 * DAY;
+    let price = life.home_price_cents().unwrap();
+    assert!((14_900_000..15_200_000).contains(&price), "{price}");
+
+    give_money(&mut life, &tenant, 4_000_000);
+    let founders = |life: &IslandLife| {
+        balance(life, Holder::Person("Gem-D".into()))
+            + balance(life, Holder::Person("Gem-K".into()))
+    };
+    let before = founders(&life);
+    for _ in 0..48 {
+        let bought = life.housing.as_ref().unwrap().homes[0].owner.is_some();
+        if bought || life.submit_native_timed_action(buy(&tenant)).is_ok() {
+            break;
+        }
+        life.advance(HOUR).unwrap();
+    }
+    life.advance(4 * HOUR).unwrap();
+    let home = &life.housing.as_ref().unwrap().homes[0];
+    assert_eq!(home.owner.as_deref(), Some(tenant.as_str()));
+    assert!(
+        founders(&life) > before + 10_000_000,
+        "and the founders are paid"
+    );
+}
+
 #[test]
 fn a_household_that_buys_its_home_owes_the_bank_and_no_more_rent() {
     let mut life = island();
@@ -421,10 +492,10 @@ fn whoever_is_put_out_builds_themselves_a_hut() {
     life.advance(2 * DAY).unwrap();
     assert!(life.economy.structures.is_empty(), "everybody has a home");
     life.submit_native_timed_action(NativeTimedActionCommand {
-        inhabitant_id: "Gem-K".into(),
+        inhabitant_id: manager(&life),
         request: TimedActionRequest::EvictTenant { house_label },
     })
-    .expect("the landlord may");
+    .expect("the manager may");
     let mut hours = 0;
     while life.builders.is_empty() && hours < 21 * 24 {
         life.advance(HOUR).unwrap();
@@ -634,9 +705,18 @@ fn two_people_build_faster_than_one() {
 #[test]
 fn friends_come_and_help_somebody_build() {
     let mut life = island();
-    let (_, tenant) = first_home(&life);
     let household = |id: &str| mk_engine::regional::town::household_of(id).map(str::to_string);
-    let theirs = household(&tenant);
+    // The biggest family in the town: somebody alone is soon done.
+    let homes = &life.housing.as_ref().unwrap().homes;
+    let people = |home: &str| {
+        let lives_there = |id: &&String| household(id).as_deref() == Some(home);
+        life.townsfolk.iter().filter(lives_there).count()
+    };
+    let home = (0..homes.len())
+        .filter(|i| !homes[*i].on_estate)
+        .max_by_key(|i| people(&homes[*i].household))
+        .expect("homes in the town");
+    let theirs = Some(homes[home].household.clone());
     let (family, others): (Vec<String>, Vec<String>) = life
         .townsfolk
         .iter()
@@ -647,7 +727,15 @@ fn friends_come_and_help_somebody_build() {
             life.humans.spend_time_together(a, b, 100.0);
         }
     }
-    life.housing.as_mut().unwrap().homes[0].tenancy.evicted = true;
+    // Some of them live in the town, and some on the estate.
+    let lived_at: std::collections::BTreeMap<String, (i32, i32)> = others
+        .iter()
+        .map(|id| {
+            let at = &life.humans.registry.get_human(id).unwrap().position;
+            (id.clone(), (at.row, at.col))
+        })
+        .collect();
+    life.housing.as_mut().unwrap().homes[home].tenancy.evicted = true;
     let helping = |life: &IslandLife| {
         life.actions
             .active
@@ -659,6 +747,18 @@ fn friends_come_and_help_somebody_build() {
                 _ => None,
             })
     };
+    let at_leisure: Vec<String> = others
+        .iter()
+        .filter(|id| {
+            let human = life.humans.registry.get_human(id).unwrap();
+            human.development.age_years >= 18.0
+        })
+        .take(2)
+        .cloned()
+        .collect();
+    for business in &mut life.money.as_mut().unwrap().enterprises {
+        business.staff.retain(|s| !at_leisure.contains(&s.person));
+    }
     let mut minutes = 0;
     while helping(&life).is_none() {
         assert!(minutes < 21 * 24 * 60, "nobody came to help in three weeks");
@@ -666,6 +766,15 @@ fn friends_come_and_help_somebody_build() {
             life.housing.as_ref().unwrap().guests.is_empty(),
             "friends, but not close ones"
         );
+        // A hut is up in a day, when everybody may be at work or worn out:
+        // two friends are rested, fed and out of work, and have not been
+        // anywhere or seen anybody lately.
+        for id in &at_leisure {
+            let needs = &mut life.humans.registry.get_human_mut(id).unwrap().needs;
+            (needs.fatigue, needs.hunger, needs.thirst) = (0.0, 0.0, 0.0);
+            (needs.glucose, needs.hydration) = (1.0, 1.0);
+            (needs.company, needs.outings) = (0.0, 0.0);
+        }
         life.advance(60).unwrap();
         minutes += 1;
     }
@@ -681,7 +790,6 @@ fn friends_come_and_help_somebody_build() {
     assert_eq!(restored.state_digest(), life.state_digest());
 
     // They go home again.
-    let town = life.town_cell.unwrap();
     for _ in 0..3 * 36 {
         life.advance(HOUR).unwrap();
     }
@@ -689,7 +797,7 @@ fn friends_come_and_help_somebody_build() {
     for _ in 0..36 {
         life.advance(HOUR).unwrap();
         let human = life.humans.registry.get_human(&friend).unwrap();
-        home |= (human.position.row as usize, human.position.col as usize) == town;
+        home |= (human.position.row, human.position.col) == lived_at[&friend];
     }
     assert!(home, "{friend} never went home");
 }

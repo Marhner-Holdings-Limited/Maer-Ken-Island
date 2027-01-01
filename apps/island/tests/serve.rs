@@ -1714,7 +1714,9 @@ async fn properties_economy_and_timeline_serve_what_the_island_really_holds() {
     assert_eq!(status, 200, "{response}");
     let body: serde_json::Value = serde_json::from_str(body_of(&response)).unwrap();
     let food = &body["food"];
-    assert!(food["plant_food_kg"].as_f64().unwrap() >= 0.0, "{body}");
+    for stored in ["plant_food_kg", "vegetables_kg", "meat_kg", "milk_kg"] {
+        assert!(food[stored].as_f64().unwrap() >= 0.0, "{stored}: {body}");
+    }
     if let (Some(stored), Some(capacity)) = (
         food["tank_stored_kg"].as_f64(),
         food["tank_capacity_kg"].as_f64(),

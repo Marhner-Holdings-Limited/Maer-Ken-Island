@@ -22,7 +22,7 @@
 //!   write-up to do it from. The home stays empty and the debt stays theirs:
 //!   once they have paid it off, and are being paid again, they rent it back.
 //!
-//! Drinking water is still fetched, so there is no water bill.
+//! Water is piped to them from the river ([`super::town_water`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,6 +31,7 @@ use mk_island::DomainLevel;
 use serde::{Deserialize, Serialize};
 
 use super::bottled_gas::HomeGas;
+use super::economy::enterprise::PAY_PERIOD_S;
 use super::economy::island::Tenancy;
 use super::economy::market::Meters;
 use super::economy::money::{annuity_instalment, BillingAccount, Cents, Holder, CENTS_PER_DOLLAR};
@@ -38,6 +39,7 @@ use super::embodiment::{CognitionProvider, MINIMUM_ADULT_CONSENT_AGE_YEARS};
 use super::energy::HydroSupply;
 use super::hydrology::{discharge_m3_s, Diversion};
 use super::industry::grid::Line;
+use super::industry::hydro_sites::{site_for_powerhouse, site_on_same_river, HydroSite};
 use super::labour::LabourError;
 use super::life::{answers_the_body, IslandLife, IslandLifeError, EMPTY_POT_KG};
 use super::materials::{composition, Material};
@@ -47,6 +49,10 @@ use crate::validation::{ReferenceDomain, ReferenceLibrary};
 
 pub(super) const SECONDS_PER_YEAR: f64 = 365.25 * 86_400.0;
 const SECONDS_PER_WEEK: f64 = 7.0 * 86_400.0;
+
+/// How much more than its homes draw a new plant for the town is built for. A
+/// choice, as for the farm's food.
+const POWER_TO_SPARE: f64 = 1.25;
 
 /// The plant is throttled by halves, never below a sixteenth of its flow. A
 /// choice; what is left over goes to its ballast load.
@@ -109,7 +115,10 @@ impl HousingModels {
 /// Buying a home, and what the bank asks of whoever does.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HomeSaleModels {
-    pub price_cents: Cents,
+    /// What a home sells for on the market: the most anybody is asked for.
+    pub market_price_cents: Cents,
+    /// What one sells for here, in years of the middle household's pay.
+    pub years_of_pay: f64,
     /// The most the bank lends of the price, 0 to 1.
     pub max_loan_to_value: f64,
     /// The most it lends of a year's gross pay.
@@ -128,19 +137,37 @@ impl HomeSaleModels {
                 .ok_or_else(|| format!("industry/{key} is missing"))
         };
         Ok(Self {
-            price_cents: (point("median_house_price_nz_2025_12")? * CENTS_PER_DOLLAR as f64).round()
-                as Cents,
+            market_price_cents: (point("median_house_price_nz_2025_12")? * CENTS_PER_DOLLAR as f64)
+                .round() as Cents,
+            years_of_pay: point("affordable_median_multiple")?,
             max_loan_to_value: point("owner_occupier_loan_to_value_limit_2025")?,
             max_debt_to_income: point("owner_occupier_debt_to_income_limit_2024")?,
         })
     }
 
+    /// What a home sells for where households are paid `yearly_pay`, each.
+    /// Nobody having been paid, it is what the market asks.
+    pub fn price_cents(&self, mut yearly_pay: Vec<f64>) -> Cents {
+        yearly_pay.retain(|pay| *pay > 0.0);
+        if yearly_pay.is_empty() {
+            return self.market_price_cents;
+        }
+        yearly_pay.sort_by(f64::total_cmp);
+        let half = yearly_pay.len() / 2;
+        let middle = if yearly_pay.len() % 2 == 1 {
+            yearly_pay[half]
+        } else {
+            (yearly_pay[half - 1] + yearly_pay[half]) / 2.0
+        };
+        ((middle * self.years_of_pay).round() as Cents).min(self.market_price_cents)
+    }
+
     /// What somebody holding `held` and earning `yearly_pay` would have to
-    /// borrow to buy, or None if the bank would refuse them.
-    pub fn loan_cents(&self, held: Cents, yearly_pay: f64) -> Option<Cents> {
-        let loan = (self.price_cents - held.max(0)).max(0);
-        let allowed = (self.price_cents as f64 * self.max_loan_to_value)
-            .min(yearly_pay * self.max_debt_to_income);
+    /// borrow to buy at `price`, or None if the bank would refuse them.
+    pub fn loan_cents(&self, price: Cents, held: Cents, yearly_pay: f64) -> Option<Cents> {
+        let loan = (price - held.max(0)).max(0);
+        let allowed =
+            (price as f64 * self.max_loan_to_value).min(yearly_pay * self.max_debt_to_income);
         (loan as f64 <= allowed).then_some(loan)
     }
 }
@@ -154,6 +181,8 @@ pub struct TownHome {
     pub tenancy: Tenancy,
     pub meters: Meters,
     pub power_bill: BillingAccount,
+    /// Water and wastewater.
+    pub water_bill: BillingAccount,
     pub school_bill: BillingAccount,
     /// Consultations with the doctor its people have come to need.
     pub care_due: f64,
@@ -166,6 +195,10 @@ pub struct TownHome {
     /// Who bought it from the founders, if anybody has: it pays no rent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// A cottage on the founders' estate, which goes with the job: no rent,
+    /// and not for sale (owner, 2026-10-13 and 2026-12-31).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_estate: bool,
 }
 
 impl TownHome {
@@ -179,6 +212,7 @@ impl TownHome {
     pub(super) fn let_afresh(&mut self, tenant: &str) {
         self.tenancy = Tenancy::new(self.tenancy.house_label.clone(), tenant, 0);
         self.power_bill = BillingAccount::new();
+        self.water_bill = BillingAccount::new();
         self.school_bill = BillingAccount::new();
         self.care_due = 0.0;
     }
@@ -220,6 +254,8 @@ pub struct TownPower {
     pub line_loss_kwh: f64,
     pub ballast_kwh: f64,
     pub unmet_kwh: f64,
+    /// How worn the turbine is.
+    pub wear: super::industry::hydro::HydroPlantState,
 }
 
 /// Every home in the town.
@@ -237,6 +273,19 @@ pub struct TownHousing {
     /// born into, by the household whose home it was (D93).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub moved: BTreeMap<String, String>,
+    /// Cleaning and washing waiting to be done at the founders' house (s).
+    #[serde(default, skip_serializing_if = "nothing_waiting")]
+    pub(super) founders_housework_s: f64,
+    /// Work waiting for the town's own staff (s), by the business it is at.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) work_waiting_s: BTreeMap<String, f64>,
+    /// Hours put into the home the forester is building.
+    #[serde(default, skip_serializing_if = "nothing_waiting")]
+    pub home_built_h: f64,
+}
+
+fn nothing_waiting(s: &f64) -> bool {
+    *s == 0.0
 }
 
 impl TownHousing {
@@ -257,7 +306,7 @@ impl TownHousing {
 }
 
 impl TownPower {
-    fn new(supply: HydroSupply) -> Self {
+    fn new(supply: HydroSupply, wear: super::industry::hydro::HydroPlantState) -> Self {
         Self {
             supply,
             taken_m3_s: 0.0,
@@ -266,6 +315,7 @@ impl TownPower {
             line_loss_kwh: 0.0,
             ballast_kwh: 0.0,
             unmet_kwh: 0.0,
+            wear,
         }
     }
 
@@ -293,6 +343,9 @@ impl TownPower {
             .sent_for_kw(demand_kw)
             .map_or(generated_kw, |kw| kw.min(generated_kw));
         let arrived_kw = self.supply.line.delivered_kw(sent_kw).min(demand_kw);
+        if generated_kw > 0.0 {
+            self.wear.runs_for(hours);
+        }
         self.taken_m3_s = if generated_kw > 0.0 { flow } else { 0.0 };
         self.generated_kwh += generated_kw * hours;
         self.sold_kwh += arrived_kw * hours;
@@ -323,12 +376,63 @@ impl IslandLife {
         HousingModels::from_reference(self.labour.library()).map_err(missing)
     }
 
+    /// Where a plant of `target_kw` would go on the river `near` is on: with
+    /// the same powerhouse if that will do.
+    fn site_for_the_town(&self, near: &HydroSite, target_kw: f64) -> Option<HydroSite> {
+        let (land, domain) = (&self.physical, &self.domain);
+        site_for_powerhouse(land, domain, near.powerhouse_cell, target_kw)
+            .or_else(|| site_on_same_river(land, domain, near, target_kw))
+    }
+
+    /// The plant at `site` and a line from it to the town at `cell`.
+    fn supply_from(&self, site: HydroSite, cell: (usize, usize)) -> HydroSupply {
+        let medium = DomainLevel::Medium;
+        let (r, c) = site.powerhouse_cell;
+        let (px, py) = self.domain.cell_center_m(medium, r, c);
+        let (tx, ty) = self.domain.cell_center_m(medium, cell.0, cell.1);
+        let length_km = (px - tx).hypot(py - ty) / 1_000.0;
+        HydroSupply {
+            line: Line::design(0, 1, site.design.rated_kw, length_km),
+            site,
+            river_m3_s: 0.0,
+        }
+    }
+
+    /// The plant the town has outgrown its own for: one on the same river
+    /// with a quarter more than its homes would draw. None while the one it
+    /// has is enough, or if the river will not carry a bigger one.
+    pub(super) fn bigger_plant_wanted(&self) -> Result<Option<HydroSupply>, IslandLifeError> {
+        let Some((housing, cell)) = self.housing.as_ref().zip(self.town_cell) else {
+            return Ok(None);
+        };
+        let Some(power) = housing.power.as_ref() else {
+            return Ok(None);
+        };
+        let lived_in = self.town_households();
+        let homes = housing
+            .homes
+            .iter()
+            .filter(|h| lived_in.contains_key(&h.household))
+            .count();
+        let drawn_kw = homes as f64 * self.housing_models()?.home_kw;
+        let now = &power.supply;
+        if now.line.delivered_kw(now.site.design.rated_kw) >= drawn_kw {
+            return Ok(None);
+        }
+        let target_kw = POWER_TO_SPARE * drawn_kw;
+        Ok(self
+            .site_for_the_town(&now.site, target_kw)
+            .map(|site| self.supply_from(site, cell))
+            .filter(|new| new.line.delivered_kw(new.site.design.rated_kw) > drawn_kw))
+    }
+
     /// Let a home to each of the town's founding households and connect the
     /// town's plant, on an island that has a town and no homes yet.
     pub(super) fn install_housing(&mut self) -> Result<(), IslandLifeError> {
         let Some(cell) = self.town_cell.filter(|_| self.housing.is_none()) else {
             return Ok(());
         };
+        let staff = self.estate_households();
         let Some(money) = self.money.as_mut() else {
             return Ok(());
         };
@@ -342,16 +446,30 @@ impl IslandLife {
                 households.entry(n).or_default().push(id.clone());
             }
         }
-        let homes = households
+        let homes: Vec<TownHome> = households
             .into_iter()
             .map(|(n, members)| TownHome {
                 household: format!("town-{n}"),
-                bedrooms: town::bedrooms_for(members.len()),
+                on_estate: staff.contains(&n),
+                bedrooms: if staff.contains(&n) {
+                    town::cottage_bedrooms_for(members.len())
+                } else {
+                    town::bedrooms_for(members.len())
+                },
                 // The household's worker was settled first.
                 // Nobody has been paid yet; the first month's end sets the rent.
-                tenancy: Tenancy::new(format!("Town House {n}"), format!("town-{n}-0"), 0),
+                tenancy: Tenancy::new(
+                    if staff.contains(&n) {
+                        town::cottage_label(n)
+                    } else {
+                        format!("Town House {n}")
+                    },
+                    format!("town-{n}-0"),
+                    0,
+                ),
                 meters: Meters::default(),
                 power_bill: BillingAccount::new(),
+                water_bill: BillingAccount::new(),
                 school_bill: BillingAccount::new(),
                 care_due: 0.0,
                 gas: HomeGas::default(),
@@ -359,20 +477,15 @@ impl IslandLife {
                 owner: None,
             })
             .collect();
-        let site = self.placed.hydro.as_ref().and_then(|h| h.town.clone());
-        let power = site.map(|site| {
-            let medium = DomainLevel::Medium;
-            let (r, c) = site.powerhouse_cell;
-            let (px, py) = self.domain.cell_center_m(medium, r, c);
-            let (tx, ty) = self.domain.cell_center_m(medium, cell.0, cell.1);
-            let length_km = (px - tx).hypot(py - ty) / 1_000.0;
-            let line = Line::design(0, 1, site.design.rated_kw, length_km);
-            TownPower::new(HydroSupply {
-                site,
-                line,
-                river_m3_s: 0.0,
-            })
+        // Just big enough for the town there is (owner, 2026-11-28).
+        let target_kw = POWER_TO_SPARE * homes.len() as f64 * self.housing_models()?.home_kw;
+        let site = self.placed.hydro.as_ref().and_then(|h| h.town.as_ref());
+        let site = site.map(|site| {
+            self.site_for_the_town(site, target_kw)
+                .unwrap_or_else(|| site.clone())
         });
+        let wear = self.new_plant_wear()?;
+        let power = site.map(|site| TownPower::new(self.supply_from(site, cell), wear));
         if let Some(money) = self.money.as_mut().filter(|_| power.is_some()) {
             money.register_enterprise(town::POWER);
         }
@@ -382,6 +495,9 @@ impl IslandLife {
             taught_h: 0.0,
             guests: BTreeMap::new(),
             moved: BTreeMap::new(),
+            founders_housework_s: 0.0,
+            work_waiting_s: BTreeMap::new(),
+            home_built_h: 0.0,
         });
         Ok(())
     }
@@ -488,10 +604,11 @@ impl IslandLife {
         households
     }
 
-    /// Everyone living who has a home in the town.
-    pub(super) fn housed_in_town(&self) -> BTreeSet<String> {
+    /// Everyone living who has a home in the town or a cottage on the estate,
+    /// and the cell it stands on.
+    pub(super) fn housed_in_town(&self) -> BTreeMap<String, (usize, usize)> {
         let Some(housing) = self.housing.as_ref() else {
-            return BTreeSet::new();
+            return BTreeMap::new();
         };
         let let_to: BTreeSet<&str> = housing
             .homes
@@ -502,8 +619,71 @@ impl IslandLife {
         self.town_households()
             .into_iter()
             .filter(|(household, _)| let_to.contains(housing.under_whose_roof(household)))
-            .flat_map(|(_, members)| members)
+            .filter_map(|(household, members)| Some((self.household_cell(&household)?, members)))
+            .flat_map(|(cell, members)| members.into_iter().map(move |id| (id, cell)))
             .collect()
+    }
+
+    /// The cell `household` lives on: the farm's for those in the estate's
+    /// cottages, the town's for everybody else.
+    pub(super) fn household_cell(&self, household: &str) -> Option<(usize, usize)> {
+        let in_a_cottage = self.housing.as_ref().is_some_and(|housing| {
+            let roof = housing.under_whose_roof(household);
+            housing
+                .homes
+                .iter()
+                .any(|h| h.household == roof && h.on_estate)
+        });
+        if in_a_cottage {
+            self.farm_cell()
+        } else {
+            self.town_cell
+        }
+    }
+
+    /// The cell `id` lives on; none for the founders' household, whose house
+    /// stands on four ([`IslandLife::at_home`]).
+    pub(super) fn home_cell(&self, id: &str) -> Option<(usize, usize)> {
+        if !self.townsfolk.contains(id) {
+            return None;
+        }
+        match self.town_household(id) {
+            Some(household) => self.household_cell(&household),
+            None => self.town_cell,
+        }
+    }
+
+    /// Where the estate's farm is: the cell its staff's cottages stand on.
+    pub fn farm_cell(&self) -> Option<(usize, usize)> {
+        let at = self.staff_cottages.first()?.rect_m;
+        let size = self.domain.cell_size_m(DomainLevel::Medium);
+        let index = |low: f64, high: f64| (0.5 * (low + high) / size) as usize;
+        Some((index(at.y0, at.y1), index(at.x0, at.x1)))
+    }
+
+    /// The founding households whose worker has a job on the estate.
+    fn estate_households(&self) -> BTreeSet<u32> {
+        self.money
+            .iter()
+            .flat_map(|m| &m.enterprises)
+            .filter(|e| town::is_on_the_estate(&e.name))
+            .flat_map(|e| &e.staff)
+            .filter_map(|s| {
+                town::household_of(&s.person)?
+                    .strip_prefix("town-")?
+                    .parse()
+                    .ok()
+            })
+            .collect()
+    }
+
+    /// Where `enterprise`'s staff do their work.
+    pub(super) fn workplace_of(&self, enterprise: &str) -> Option<(usize, usize)> {
+        if town::is_on_the_estate(enterprise) {
+            self.farm_cell()
+        } else {
+            self.town_cell
+        }
     }
 
     /// How warm electric heating keeps a home (°C). Its power is in the
@@ -622,7 +802,7 @@ impl IslandLife {
         let mut members = household
             .and_then(|h| self.town_households().remove(&h))
             .unwrap_or_default();
-        members.retain(|m| Some(self.standing_cell(m, rows, cols)) == self.town_cell);
+        members.retain(|m| Some(self.standing_cell(m, rows, cols)) == self.home_cell(m));
         let (mut owed_kgc, mut days, mut day_kgc) = (0.0, 0.0, 0.0);
         for member in &members {
             let owed = self.respired_since_meal.get(member).copied().unwrap_or(0.0);
@@ -655,6 +835,8 @@ impl IslandLife {
             }
         };
         let lived_in = self.town_households();
+        // Nobody has been round it for a week: it has shut itself down.
+        let shut_down = self.is_neglected(town::POWER);
         let cols = self.domain.cols(DomainLevel::Medium);
         let Some(housing) = self.housing.as_mut() else {
             return Ok(());
@@ -663,7 +845,9 @@ impl IslandLife {
             return Ok(());
         };
         let (r, c) = power.supply.site.intake_cell;
-        let river = if r * cols + c < self.physical.hydrology.runoff.data().len() {
+        let river = if shut_down {
+            0.0
+        } else if r * cols + c < self.physical.hydrology.runoff.data().len() {
             discharge_m3_s(&self.physical.hydrology, &self.domain, r, c)
         } else {
             0.0
@@ -746,7 +930,12 @@ impl IslandLife {
                 .count();
             let tuition = services.tuition_cents(pupils, month_s, taught);
             let earned = self.paid_since(members, at_s.saturating_sub(month_s));
-            let rent = models.rent_cents_per_month(month_s, earned);
+            // Nobody has been round for it.
+            let rent = if self.is_neglected(town::HOMES) {
+                0
+            } else {
+                models.rent_cents_per_month(month_s, earned)
+            };
             bills.push((household.clone(), payers, food, tuition, rent, earned));
         }
         let (Some(housing), Some(money), Some(tariffs)) = (
@@ -757,7 +946,7 @@ impl IslandLife {
             return Ok(());
         };
         housing.taught_h = 0.0;
-        let mut power_changed: Vec<(String, bool)> = Vec::new();
+        let mut cut_off: Vec<(String, bool)> = Vec::new();
         let mut back_home: Vec<String> = Vec::new();
         for (household, payers, food, tuition, rent, earned) in bills {
             let Some(home) = housing.homes.iter_mut().find(|h| h.household == household) else {
@@ -791,15 +980,17 @@ impl IslandLife {
             if !payers.contains(&home.tenancy.tenant) {
                 home.tenancy.tenant = first.clone();
             }
-            if home.owner.is_none() {
+            if home.owner.is_none() && !home.on_estate {
                 home.tenancy.rent_cents_per_month = rent;
                 home.tenancy
                     .rent_billing
                     .bill(at_s, home.tenancy.rent_cents_per_month);
             }
             let had_power = home.power_bill.connected;
-            home.power_bill
-                .bill(at_s, home.meters.read(tariffs).electricity);
+            let had_water = home.water_bill.connected;
+            let used = home.meters.read(tariffs);
+            home.power_bill.bill(at_s, used.electricity);
+            home.water_bill.bill(at_s, used.water);
             // The school stops teaching those who have paid nothing for a month.
             if home.school_bill.connected {
                 home.school_bill.bill(at_s, tuition);
@@ -808,6 +999,7 @@ impl IslandLife {
                 for (account, supplier) in [
                     (&mut home.tenancy.rent_billing, town::HOMES),
                     (&mut home.power_bill, town::POWER),
+                    (&mut home.water_bill, town::HOMES),
                     (&mut home.school_bill, town::SCHOOL),
                 ] {
                     budget -= money
@@ -818,7 +1010,11 @@ impl IslandLife {
             home.tenancy.rent_billing.review(at_s, month_s);
             let on = home.power_bill.review(at_s, month_s);
             if on != had_power {
-                power_changed.push((household.clone(), on));
+                cut_off.push((household.clone(), on));
+            }
+            let on = home.water_bill.review(at_s, month_s);
+            if on != had_water {
+                cut_off.push((household.clone(), on));
             }
             home.school_bill.review(at_s, month_s);
             if home.tenancy.rent_billing.owed == 0 {
@@ -830,7 +1026,7 @@ impl IslandLife {
                 self.moves(id, feelings::HOME_AGAIN);
             }
         }
-        for (household, on) in power_changed {
+        for (household, on) in cut_off {
             let felt = if on {
                 feelings::POWER_RESTORED
             } else {
@@ -845,6 +1041,34 @@ impl IslandLife {
 
     pub(super) fn home_sale_models(&self) -> Result<HomeSaleModels, IslandLifeError> {
         HomeSaleModels::from_reference(self.labour.library()).map_err(missing)
+    }
+
+    /// What the founders ask for a town home: so many years of what the
+    /// town's middle household is paid before tax, from the payslips of the
+    /// last year, or of as much of one as there has been.
+    pub fn home_price_cents(&self) -> Result<Cents, IslandLifeError> {
+        let models = self.home_sale_models()?;
+        let since = self.sim_time_s.saturating_sub(SECONDS_PER_YEAR as u64);
+        let mut household_of = BTreeMap::new();
+        for (household, members) in self.town_households() {
+            household_of.extend(members.into_iter().map(|id| (id, household.clone())));
+        }
+        let mut pay: BTreeMap<&str, f64> = BTreeMap::new();
+        let mut first_s = self.sim_time_s;
+        let slips = self.money.iter().flat_map(|m| &m.enterprises);
+        for slip in slips.flat_map(|e| &e.payslips) {
+            if slip.period_end_s <= since {
+                continue;
+            }
+            first_s = first_s.min(slip.period_end_s);
+            if let Some(household) = household_of.get(&slip.person) {
+                *pay.entry(household).or_default() += slip.gross as f64;
+            }
+        }
+        // The first payslip is for the fortnight before it.
+        let covered_s = (self.sim_time_s - first_s + PAY_PERIOD_S).min(SECONDS_PER_YEAR as u64);
+        let yearly = SECONDS_PER_YEAR / covered_s as f64;
+        Ok(models.price_cents(pay.into_values().map(|paid| paid * yearly).collect()))
     }
 
     /// What reached `people` in wages after `since`.
@@ -878,6 +1102,10 @@ impl IslandLife {
     /// household owes rent or already owns it, or the bank would refuse them.
     /// A month's food for the household is never spent on the deposit.
     pub(super) fn home_loan_for(&self, id: &str) -> Result<Option<Cents>, IslandLifeError> {
+        self.home_loan_at(id, self.home_price_cents()?)
+    }
+
+    fn home_loan_at(&self, id: &str, price: Cents) -> Result<Option<Cents>, IslandLifeError> {
         let (Some(household), Some(housing), Some(money)) = (
             self.town_household(id),
             self.housing.as_ref(),
@@ -893,6 +1121,7 @@ impl IslandLife {
         let for_sale = housing.homes.iter().any(|h| {
             h.household == household
                 && h.owner.is_none()
+                && !h.on_estate
                 && !h.tenancy.evicted
                 && h.tenancy.rent_billing.owed == 0
         });
@@ -907,7 +1136,7 @@ impl IslandLife {
         let held = money.ledger.balance(&Holder::Person(id.to_string())) - food;
         Ok(self
             .home_sale_models()?
-            .loan_cents(held, self.yearly_pay_cents(id)))
+            .loan_cents(price, held, self.yearly_pay_cents(id)))
     }
 
     /// Whoever of the town decides to buy the home they rent: they do when
@@ -918,6 +1147,7 @@ impl IslandLife {
             return Ok(());
         }
         let finance = self.finance_reference()?;
+        let price = self.home_price_cents()?;
         for (_, members) in self.town_households() {
             for id in &members {
                 let willing = matches!(self.cognition_provider(id), CognitionProvider::Native)
@@ -929,7 +1159,7 @@ impl IslandLife {
                 if !willing {
                     continue;
                 }
-                let Some(loan) = self.home_loan_for(id)? else {
+                let Some(loan) = self.home_loan_at(id, price)? else {
                     continue;
                 };
                 let month_s = self.money.as_ref().map_or(0, |m| m.month_s);
@@ -959,7 +1189,7 @@ impl IslandLife {
         let Some(loan) = self.home_loan_for(id)? else {
             return Ok(0);
         };
-        let price = self.home_sale_models()?.price_cents;
+        let price = self.home_price_cents()?;
         let household = self.town_household(id);
         let finance = self.finance_reference()?;
         let now_s = self.sim_time_s;
@@ -1010,7 +1240,7 @@ impl IslandLife {
                         "",
                         &h.tenancy,
                         &h.power_bill,
-                        &BillingAccount::new(),
+                        &h.water_bill,
                     )
                     .is_some()
             })
@@ -1037,7 +1267,7 @@ impl IslandLife {
                 accountant,
                 &home.tenancy,
                 &home.power_bill,
-                &BillingAccount::new(),
+                &home.water_bill,
             );
             written += usize::from(home.tenancy.arrears_notice.is_some());
         }

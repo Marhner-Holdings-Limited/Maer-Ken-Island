@@ -1,5 +1,53 @@
 # Handoff
 
+## The estate, its farm and the people who run the town — 2026-12-31
+
+- The estate's staff live on it, each in a cottage of their own: a supervisor
+  and his wife, the growers, the stock hands, a maid and two kitchen staff
+  (owner, 2026-10-13 and 2026-12-31). The town starts at the edge of the
+  founders' land.
+- The farm grows enough for everybody alive and a quarter more, and takes on
+  another grower when there are more mouths (`regional/stall.rs`, D69). It keeps
+  sheep, cattle and pigs, sells milk and meat, and grows the pigs' barley with
+  the estate's tractor and diesel (D99).
+- The town has a plant operator, a housing manager, an accountant and a
+  forester who builds homes (D100, D101). The accountant does every business's
+  pay runs and writes up arrears; only the housing manager can put a tenant out.
+- Homes have metered water from the river (D102).
+- People born on the island do not know what can be done until they have seen it
+  or hit on it (D103).
+- The first full year with everybody in it starved two of five babies born within
+  weeks of each other. Siblings now come at least a pregnancy and its infertile
+  months apart, a mother makes milk for each of her babies, and a baby the milk
+  does not reach is given other food (D85).
+- The second stopped on day 72: one fight of 18 blows killed somebody. An attack
+  now injures as often as unarmed attacks were counted to, and a fight is one
+  attack however many blows it has (D77). With nobody dying of it, one feud then
+  came to 6,700 blows in six days and nine dead by day 72: whoever wanted to hit
+  somebody settled it afresh every minute. It is now settled once an episode of
+  anger, and comes to blows in one of ten. Nobody is kept from hitting anybody.
+- The founders' wages bill took them from $529,000 each to $193,000 in a year,
+  because nobody could buy a home at the national price. Homes now sell for three
+  years of the middle household's pay (D76).
+- `crates/mk_engine/tests/island_owner_decisions.rs` starts a fresh island and
+  checks that what the owner decided is there. Add to it with every decision.
+- The week's digest is
+  `21f5411589753cf338f5dbe268a4992ea22b257f1ab86a497ab81f6e2f576bc1`.
+- Potatoes are planted from August to December and dug up from December to
+  March, by where the sun is. The ground is dug over by hand in between. The
+  island starts late in March with a full harvest in store (D69).
+- Whoever takes a job on the estate later moves into a cottage there, which the
+  forester builds (D101). Only the founders' household works the founders' trees
+  and woodpile, besides the staff paid to.
+- The estate grows onions and pumpkins by season as well, and the town buys them
+  (D105). The sea holds the fish of a surveyed New Zealand shelf (D104); nobody
+  is paid to fish.
+- The town's power plant is built for the homes there are and a quarter more:
+  22 kW for 21 homes, where it was 2,000 kW. When the town outgrows it the
+  operator puts in a bigger one (`town_works.rs`, D100).
+- Cows without grass give no milk, and calves and pigs without feed do not grow
+  (D99).
+
 ## The founders cover the farm's pay — 2026-12-31
 
 - On payday Gem-D and Gem-K make up what the estate farm is short of, by share,
@@ -10,8 +58,6 @@
   year, it ended with no grower and an empty stall without the cover, and with a
   grower, 2,828 kg of potatoes and 483 kg of lamb with it. It cost the founders
   about $12,700 between them.
-- Next, before any seasons: the garden is one hectare, sized for about nine, and
-  the farm is to feed everybody on the island (owner, 2026-12-31).
 - `crates/mk_engine/tests/island_long_run.rs` runs several years and reports
   each month. It is run by hand: about an hour a year.
 
@@ -26,8 +72,6 @@
 - Women go to the doctor for cystitis. The clinic opened with one course of the
   medicine, the most a New Zealand supply order allows, and nothing on the
   island makes more.
-- The week's digest is
-  `f4a9975f1582b0ed641715201f39bc91742c16341412e97daf9c48b1cd2c8a1e`.
 
 ## People fall when they are out walking — 2026-12-31
 
@@ -1232,7 +1276,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`f4a9975f1582b0ed641715201f39bc91742c16341412e97daf9c48b1cd2c8a1e`) pins one simulated week. Any change to what the founders or their world do
+  (`21f5411589753cf338f5dbe268a4992ea22b257f1ab86a497ab81f6e2f576bc1`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

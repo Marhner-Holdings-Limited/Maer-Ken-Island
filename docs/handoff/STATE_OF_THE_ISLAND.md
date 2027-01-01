@@ -62,7 +62,9 @@ patch, 4 km at 5 m (800 x 800). `regional/levels.rs` moves fields between them.
 | `grid.rs` | Overhead lines (BS 215 ACSR, IEC 60038 voltages, AS/NZS 3000 5% drop), I²R losses, and a radial `Grid` that dispatches in merit order and sheds the lowest-priority loads. |
 
 The default island: a 25 kW Francis on 138 m of head beside the estate, an 11 kV line to the
-house, and a 2 MW town site 129 m lower on the same river.
+house, and a town site 129 m lower on the same river, chosen with room for 2 MW. What is built
+there is a quarter more than the homes need, 22.4 kW for the first 21, and it is made bigger as
+the town grows (D70).
 
 ## Persistence, determinism, the outside world
 
@@ -101,7 +103,7 @@ Every number the model uses that describes the real world lives in a cited pack,
 
 | Pin | Where | Current value |
 |---|---|---|
-| The founders' week | `crates/mk_engine/tests/island_life_acceptance.rs` `WEEK_DIGEST` | `f4a9975f1582b0ed641715201f39bc91742c16341412e97daf9c48b1cd2c8a1e` (every other check of the release week passed on 2026-12-31 with this digest) |
+| The founders' week | `crates/mk_engine/tests/island_life_acceptance.rs` `WEEK_DIGEST` | `21f5411589753cf338f5dbe268a4992ea22b257f1ab86a497ab81f6e2f576bc1` (every other check of the release week passed on 2027-01-01 with this digest) |
 | The planetary topology | `crates/mk_engine/tests/topology_hash_baseline.rs` | `441cd55f…14ece` (last moved 2026-12-22 by the engine's own maths functions; history in the test) |
 
 `WORKING_PRACTICES.md` says how and when to re-pin.

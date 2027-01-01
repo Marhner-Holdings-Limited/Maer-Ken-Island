@@ -77,22 +77,26 @@ fn the_town_s_people_live_on_the_town_cell_and_its_staff_are_employed() {
         return;
     };
     assert!(!l.townsfolk.is_empty());
+    let mut on_the_estate = 0;
     for id in &l.townsfolk {
         let h = l
             .humans
             .registry
             .get_human(id)
             .expect("a townsperson lives");
-        assert_eq!(
-            (h.position.row as usize, h.position.col as usize),
-            cell,
-            "{id} stands in the town"
+        // The estate's staff live on it, and everyone else in the town.
+        let here = (h.position.row as usize, h.position.col as usize);
+        assert!(
+            here == cell || Some(here) == l.farm_cell(),
+            "{id} is at home at {here:?}"
         );
+        on_the_estate += usize::from(here != cell);
         assert!(
             !l.positions.0.contains_key(id),
             "{id} lives outside the estate"
         );
     }
+    assert!(on_the_estate > 0 && on_the_estate < l.townsfolk.len());
     let money = l.money.as_ref().expect("the books are open");
     let staff: Vec<&str> = money
         .enterprises

@@ -26,8 +26,9 @@ impl IslandLife {
         }
     }
 
-    /// The living townspeople standing in the town.
-    fn about_town(&self) -> Vec<&HumanBeing> {
+    /// The living townspeople standing in the town, or among the cottages on
+    /// the estate: whoever could be handed something at a neighbour's door.
+    fn about(&self, place: Option<(usize, usize)>) -> Vec<&HumanBeing> {
         let (rows, cols) = (
             self.domain.rows(DomainLevel::Medium),
             self.domain.cols(DomainLevel::Medium),
@@ -37,7 +38,7 @@ impl IslandLife {
             .iter()
             .filter(|h| matches!(h.profile.status, HumanStatus::Alive))
             .filter(|h| self.town_household(h.agent_id()).is_some())
-            .filter(|h| Some(self.standing_cell(h.agent_id(), rows, cols)) == self.town_cell)
+            .filter(|h| Some(self.standing_cell(h.agent_id(), rows, cols)) == place)
             .filter(|h| !self.actions.afloat(h.agent_id()))
             .collect()
     }
@@ -64,7 +65,13 @@ impl IslandLife {
     /// How hungry the friend is whom each person with food at home could
     /// feed, for those who have one: they see it, and it weighs with them.
     pub(super) fn hungry_friends(&self) -> BTreeMap<String, f64> {
-        let about = self.about_town();
+        let mut all = self.hungry_friends_in(self.town_cell);
+        all.extend(self.hungry_friends_in(self.farm_cell()));
+        all
+    }
+
+    fn hungry_friends_in(&self, place: Option<(usize, usize)>) -> BTreeMap<String, f64> {
+        let about = self.about(place);
         let hungry: Vec<&HumanBeing> = about
             .iter()
             .filter(|h| self.goes_hungry(h))
@@ -87,15 +94,20 @@ impl IslandLife {
     /// closest friend there who has none and no money for any a meal's worth.
     /// The food changes hands in the larders; nothing is made.
     pub(super) fn share_food(&mut self) -> Result<(), IslandLifeError> {
+        self.share_food_in(self.town_cell)?;
+        self.share_food_in(self.farm_cell())
+    }
+
+    fn share_food_in(&mut self, place: Option<(usize, usize)>) -> Result<(), IslandLifeError> {
         let givers: Vec<String> = self
-            .about_town()
+            .about(place)
             .iter()
             .filter(|h| h.economy_action.kind == ActionKind::Transfer && !h.circadian.asleep)
             .map(|h| h.agent_id().to_string())
             .collect();
         for giver in &givers {
             // Afresh for each: somebody may just have been given a meal.
-            let mut hungry = self.about_town();
+            let mut hungry = self.about(place);
             hungry.retain(|h| self.goes_hungry(h));
             let friend = self
                 .humans
@@ -143,8 +155,8 @@ mod tests {
         IslandLife::bootstrap(scenario, canon).unwrap()
     }
 
-    /// Two grown townspeople of different households: the first has 10 kg of
-    /// potatoes and means to give, the second nothing to eat or to pay with.
+    /// Two grown townspeople of different households who live in one place:
+    /// the first has 10 kg of potatoes and means to give, the second nothing to eat or to pay with.
     fn one_with_and_one_without(life: &mut IslandLife) -> (String, String) {
         // Nobody can buy anything.
         life.stall_models = None;
@@ -159,7 +171,8 @@ mod tests {
         let giver = grown[0].clone();
         let friend = grown
             .iter()
-            .find(|id| life.town_household(id) != life.town_household(&giver))
+            .filter(|id| life.town_household(id) != life.town_household(&giver))
+            .find(|id| life.home_cell(id) == life.home_cell(&giver))
             .unwrap()
             .clone();
         for id in life.townsfolk.clone() {
