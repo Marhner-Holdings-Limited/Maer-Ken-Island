@@ -647,6 +647,7 @@ fn nobody_is_made_an_administrator_who_is_not_free_and_willing() {
     // Gem-K stands in for a townsperson who wants for nothing: beside their
     // savings the wage is no reason to give up their rest.
     life.townsfolk = std::iter::once("Gem-K".to_string()).collect();
+    move_money(&mut life, &person("Gem-D"), &person("Gem-K"), 50_000_000);
     let gem_k = life.humans.registry.get_human_mut("Gem-K").unwrap();
     gem_k.needs.fatigue = 0.5;
     let digest = life.state_digest();
