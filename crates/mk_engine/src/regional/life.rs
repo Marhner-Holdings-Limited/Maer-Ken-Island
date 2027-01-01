@@ -10238,6 +10238,8 @@ mod tests {
         scenario.estate_patch.tree_cap = 200;
         let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
         let mut life = IslandLife::bootstrap(scenario, canon).expect("the island bootstraps");
+        // With the farm's shop open they would buy their food.
+        life.stall_models = None;
         // The packs' rates are a practised hand's (R11).
         practise_everyone(&mut life, Task::Foraging);
         let (rows, cols) = (
@@ -10264,7 +10266,7 @@ mod tests {
         };
         eat(&mut life, "Gem-D", crate::humans::ActionKind::SeekFood);
         eat(&mut life, "Gem-K", crate::humans::ActionKind::Rest);
-        assert_eq!(life.materials.stock_kg(Material::PlantFood), 0.0);
+        assert_eq!(life.pantry_kg(), 0.0);
         life.meals(60.0).unwrap();
         let trip = life.foraging.get("Gem-D").expect("Gem-D goes out").clone();
         let day = life.household_day_kgc(rows, cols).unwrap();
@@ -10287,7 +10289,7 @@ mod tests {
         while life.foraging.contains_key("Gem-D") {
             life.foraging_step(600.0).unwrap();
         }
-        let stored = life.materials.stock_kg(Material::PlantFood);
+        let stored = life.pantry_kg();
         assert!(
             (stored - trip.kgc / carbon_per_kg).abs() < 1e-9,
             "the store holds what was brought: {stored} kg"
@@ -10302,7 +10304,7 @@ mod tests {
         assert!(life.respired_since_meal["Gem-D"] < 1e-9, "Gem-D ate");
         assert_eq!(life.shortfalls.food, shortfalls);
         assert!(life.foraging.is_empty(), "there is food in the house");
-        let left = life.materials.stock_kg(Material::PlantFood) * carbon_per_kg;
+        let left = life.pantry_kg() * carbon_per_kg;
         assert!((left - day).abs() < 1e-9, "a day's food left");
 
         // When it runs low, whoever saw it finishes their meal and then goes
