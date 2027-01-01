@@ -372,8 +372,9 @@ jobs:
     name: slow tests (nightly)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    # The industry replay and release build together exceeded two hours locally.
-    timeout-minutes: 240
+    # The industry replay alone takes about three hours with the 60 people an
+    # island now starts with. Six hours is the most a hosted runner allows.
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned toolchain
