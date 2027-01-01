@@ -16,7 +16,7 @@
 
 /// What is missing, and said rather than substituted.
 ///
-/// Three kinds of thing on this estate have no model upstream either.
+/// Four kinds of thing on this estate have no model upstream either.
 /// They are drawn at their real size -- the island serves every building's
 /// footprint and height and every item's length, width and height, each
 /// with its source -- and carry no model on top. A renderer that silently
@@ -26,7 +26,7 @@
 /// named a file that did not exist and was filtered out before anything
 /// loaded it, so it was never drawn: it was a fake value standing in for
 /// "nothing", which is what `None` is for.
-pub const WITHOUT_MODELS: [&str; 3] = ["Garage", "ShedTool", "VehicleAttachment"];
+pub const WITHOUT_MODELS: [&str; 4] = ["Garage", "Cottage", "ShedTool", "VehicleAttachment"];
 
 /// A model, and whether it is really that thing or a stand-in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

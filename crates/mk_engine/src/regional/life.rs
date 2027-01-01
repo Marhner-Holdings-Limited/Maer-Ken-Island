@@ -4731,6 +4731,13 @@ impl IslandLife {
         Ok(())
     }
 
+    /// Whether `space` is a room of one of the staff's cottages.
+    pub fn is_somebodys_home(&self, space: super::estate_layout::SpaceId) -> bool {
+        self.staff_cottages
+            .iter()
+            .any(|c| c.spaces.contains(&space))
+    }
+
     /// Opt into wear, overhaul, and flood-intake tracking for each hydro plant
     /// currently installed on the island.
     pub fn enable_hydro_plant_states(
@@ -10120,6 +10127,8 @@ mod tests {
         scenario.estate_patch.tree_cap = 200;
         let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
         let mut life = IslandLife::bootstrap(scenario, canon).expect("the island bootstraps");
+        // With the farm's shop open they would buy their food.
+        life.stall_models = None;
         // The packs' rates are a practised hand's (R11).
         practise_everyone(&mut life, Task::Foraging);
         life.humans

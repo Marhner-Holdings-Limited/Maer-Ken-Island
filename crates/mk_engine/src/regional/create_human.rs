@@ -331,9 +331,16 @@ impl IslandLife {
                 if self.placed.layout.is_house_space(*id) {
                     return Err(format!(
                         "location: {} is in the founders' house, which is only for the two \
-                         founders and the children they have. Estate staff will each have a \
-                         cottage and everyone else will live in the town; neither is built \
-                         yet, so choose another estate space or a cell of the island.",
+                         founders and the children they have. Estate staff have a cottage \
+                         each and everyone else lives in the town, so choose another estate \
+                         space or a cell of the island.",
+                        space.label
+                    ));
+                }
+                if self.is_somebodys_home(*id) {
+                    return Err(format!(
+                        "location: {} is in a cottage that belongs to the estate's staff. Choose \
+                         another estate space or a cell of the island.",
                         space.label
                     ));
                 }
