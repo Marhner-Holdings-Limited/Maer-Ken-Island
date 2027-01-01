@@ -340,6 +340,39 @@ fn there_are_fish_in_the_sea_to_be_caught() {
     assert_eq!(stock.landed_t, 0.0);
 }
 
+/// Homes start with a log burner and wetback, and gas only for whoever buys
+/// it (owner, 2026-10-23).
+#[test]
+fn every_home_starts_with_a_log_burner_and_firewood_and_no_gas() {
+    let mut life = started();
+    let homes = life.housing.as_ref().expect("homes").homes.clone();
+    assert!(homes.iter().any(|h| h.on_estate) && homes.iter().any(|h| !h.on_estate));
+    let stacked = |life: &IslandLife, i: usize| life.home_firewood_kg(&homes[i].household);
+    let before: Vec<f64> = (0..homes.len()).map(|i| stacked(&life, i)).collect();
+    for (home, kg) in homes.iter().zip(&before) {
+        assert!(*kg > 50.0, "{}: {kg} kg", home.tenancy.house_label);
+        assert_eq!(home.gas.kg, 0.0);
+    }
+    life.advance(12 * 3_600).expect("half a day");
+    for (i, home) in life.housing.as_ref().unwrap().homes.iter().enumerate() {
+        let burned = home.fire.burned_kg;
+        assert!(burned > 0.0, "{} never lit", home.tenancy.house_label);
+        assert!(stacked(&life, i) < before[i] || burned < 50.0);
+    }
+    life.audit_society().unwrap();
+}
+
+/// Everything is Gem-D's, and a couple keep house together: Gem-K eats out
+/// of Gem-D's purse (owner, 2027-01-01).
+#[test]
+fn gem_k_has_no_money_of_their_own_and_shares_gem_ds_purse() {
+    let life = started();
+    let ledger = &life.money.as_ref().unwrap().ledger;
+    assert_eq!(ledger.balance(&Holder::Person("Gem-K".into())), 0);
+    assert_eq!(life.purse_of("Gem-K"), "Gem-D");
+    assert_eq!(life.purse_of("Gem-D"), "Gem-D");
+}
+
 /// The utilities start tiny, just big enough for the town (owner,
 /// 2026-11-28).
 #[test]
@@ -350,6 +383,7 @@ fn the_power_plant_is_just_big_enough_for_the_town() {
     let kw = supply.site.design.rated_kw;
     let per_home = kw / housing.homes.len() as f64;
     println!("{kw:.1} kW for {} homes", housing.homes.len());
-    // A home draws 0.85 kW on average (MBIE 2024).
-    assert!((0.85..1.5).contains(&per_home), "{per_home} kW a home");
+    // A home draws 0.85 kW on average (MBIE 2024), 45% of it for lights and
+    // appliances (HEEP): the log burner does the rest.
+    assert!((0.38..0.68).contains(&per_home), "{per_home} kW a home");
 }

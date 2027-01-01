@@ -1,10 +1,9 @@
 //! Bottled gas for the town's homes (Phase 4b Tasks 5 and 7).
 //!
 //! The gas plant's LPG is a product for sale: nobody is sent any. A home
-//! cooks on electricity until one of its adults decides to fetch a 45 kg
-//! bottle from the founders' petroleum business. They do so when it is
-//! cheaper to cook on than the grid, or their power has been cut off, and
-//! they can pay for it and still eat for a month. The bottle's rental for as
+//! cooks on its log burner until one of its adults decides to fetch a 45 kg
+//! bottle from Gem-D's petroleum business. They do so when they have no
+//! firewood left to cook on, and they can pay for it and still eat for a month. The bottle's rental for as
 //! long as it lasts is paid with it.
 //!
 //! The gas then does the home's cooking (`household_cooking_energy`) until
@@ -167,18 +166,9 @@ impl IslandLife {
                 ));
             }
         })?;
-        let cheaper = self
-            .tariffs
-            .as_ref()
-            .is_some_and(|t| models.cents_per_kwh() < t.electricity_cents_per_kwh);
+        let spec = self.burner_spec()?;
         for (household, members) in &households {
-            let wants = self.housing.as_ref().is_some_and(|housing| {
-                housing
-                    .homes
-                    .iter()
-                    .any(|h| &h.household == household && (cheaper || !h.power_bill.connected))
-            });
-            if !wants {
+            if self.home_firewood_kg(household) >= spec.cooking_kg(members.len() as f64) {
                 continue;
             }
             for id in members {

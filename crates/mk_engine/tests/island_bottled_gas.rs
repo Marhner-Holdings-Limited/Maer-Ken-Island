@@ -14,6 +14,7 @@ use mk_engine::regional::energy::FuelKind;
 use mk_engine::regional::industry::chain::ChainModels;
 use mk_engine::regional::industry::petroleum::PetroleumField;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
+use mk_engine::regional::materials::Material;
 use mk_engine::validation::ReferenceLibrary;
 use mk_island::{IslandProfile, IslandScenario};
 
@@ -130,6 +131,24 @@ fn a_bottle_is_cheaper_than_the_grid_at_the_cited_prices() {
     );
 }
 
+/// Somebody takes all the firewood from every home.
+fn no_firewood(life: &mut IslandLife) {
+    let homes: Vec<String> = life
+        .housing
+        .as_ref()
+        .unwrap()
+        .homes
+        .iter()
+        .map(|h| h.household.clone())
+        .collect();
+    for home in homes {
+        let wood = life.home_firewood_kg(&home);
+        life.society
+            .debit_holding(&home, Material::Wood, wood)
+            .unwrap();
+    }
+}
+
 #[test]
 fn nobody_is_sent_gas_and_whoever_fetches_it_pays() {
     let mut life = island();
@@ -159,21 +178,37 @@ fn nobody_is_sent_gas_and_whoever_fetches_it_pays() {
     let gas = life.housing.as_ref().unwrap().homes[0].gas;
     assert!(gas.kg > 44.0 && gas.kg <= 45.0, "{gas:?}");
 
-    // It cooks, and the meter turns more slowly than next door's.
-    let before = life.snapshot();
+    // It cooks, and the log burner has that much less to do.
     life.advance(6 * HOUR).unwrap();
-    let after = life.housing.as_ref().unwrap();
-    assert!(after.homes[0].gas.kg < gas.kg);
-    let used = |i: usize| {
-        after.homes[i].meters.kwh_total - before.housing.as_ref().unwrap().homes[i].meters.kwh_total
-    };
-    let next_door = (1..after.homes.len())
-        .find(|i| after.homes[*i].gas.kg == 0.0)
-        .expect("a home without gas");
-    assert!(used(0) < used(next_door) || used(next_door) == 0.0);
+    let homes = &life.housing.as_ref().unwrap().homes;
+    assert!(homes[0].gas.kg < gas.kg);
 
     let twin = IslandLife::restore(canon(), life.snapshot()).unwrap();
     assert_eq!(twin.state_digest(), life.state_digest());
+}
+
+/// Gas costs money and the firewood goes with the home, so it is when the
+/// wood has run out that somebody goes for a bottle.
+#[test]
+fn a_household_with_no_firewood_buys_gas_if_it_can_pay() {
+    let mut life = island();
+    fill_the_depot(&mut life);
+    let id = tenant(&mut life);
+    give(&mut life, &id, 1_000_000);
+    life.advance(HOUR).unwrap();
+    let gas = |life: &IslandLife| life.housing.as_ref().unwrap().homes[0].gas.kg;
+    let mut stocked = IslandLife::restore(canon(), life.snapshot()).unwrap();
+    no_firewood(&mut life);
+    tenant(&mut life);
+    for _ in 0..6 {
+        life.advance(HOUR).unwrap();
+        stocked.advance(HOUR).unwrap();
+        if gas(&life) > 0.0 {
+            break;
+        }
+    }
+    assert!(gas(&life) > 0.0, "nobody went");
+    assert_eq!(gas(&stocked), 0.0, "they had wood to cook on");
 }
 
 #[test]

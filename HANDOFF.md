@@ -1,5 +1,19 @@
 # Handoff
 
+## Everything is Gem-D's, and every home has a log burner — 2027-01-01
+
+- Gem-D owns every business and every town home and starts with $20 million
+  (owner, 2027-01-01; `economy/money.rs`). Gem-K has nothing of their own and
+  buys food and sees the doctor from Gem-D's purse (`IslandLife::purse_of`).
+  The founders' house and its contents are still recorded as both of theirs.
+- Every town home and estate cottage starts with a log burner and wetback and a
+  full woodstore (`regional/home_fires.rs`, D106; owner, 2026-10-23). Until now
+  only the founders' house had one, and the rest cooked and kept warm on
+  electricity. Gem Forestry keeps the stores filled. Gas is for a household
+  that has run out of wood.
+- Homes draw less than half the electricity they did, so the power plant the
+  town starts with is smaller (D70).
+
 ## The estate, its farm and the people who run the town — 2026-12-31
 
 - The estate's staff live on it, each in a cottage of their own: a supervisor

@@ -236,8 +236,10 @@ impl IslandLife {
         } else {
             housing.hours_waiting(&business.name)
         };
-        if business.name == town::FORESTRY && self.woodstore_is_low() {
-            // Not many hours' work, but the founders cook on it.
+        if business.name == town::FORESTRY
+            && (self.woodstore_is_low() || self.a_home_is_low_on_firewood())
+        {
+            // Not many hours' work, but people cook on it.
             return false;
         }
         if at_it {

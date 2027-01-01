@@ -1,5 +1,5 @@
 //! Gem Forestry: one worker who fells the town's trees, keeps the founders'
-//! woodstore stocked and builds the town another home when somebody needs
+//! woodstore and every home's stocked with firewood, and builds the town another home when somebody needs
 //! one (owner, 2026-10-13; D101).
 //!
 //! Each tree takes its real time with an axe and leaves the living biomass
@@ -14,6 +14,7 @@ use super::bottled_gas::HomeGas;
 use super::economy::island::Tenancy;
 use super::economy::market::Meters;
 use super::economy::money::BillingAccount;
+use super::home_fires::HomeFire;
 use super::housing::{TownHome, TownKitchen};
 use super::industry::construction::HouseModel;
 use super::labour::{LabourError, LabourTool};
@@ -72,6 +73,12 @@ impl IslandLife {
         Ok(tree.duration_s / 3_600.0 / REFERENCE_30CM_TREE_WOOD_KG)
     }
 
+    /// Hours it takes to split a kilogram of firewood.
+    fn splitting_h_per_kg(&self) -> Result<f64, IslandLifeError> {
+        let (h_per_m3, density) = self.splitting_h_per_m3_and_density()?;
+        Ok(h_per_m3 / density)
+    }
+
     /// Firewood the founders' woodstore holds when it is full (kg).
     fn full_woodstore_kg(&self) -> f64 {
         let household = self.founders_household().len() as f64;
@@ -88,9 +95,7 @@ impl IslandLife {
     /// Firewood the founders' woodstore is short of (kg). Nobody else's wood
     /// is in it.
     fn woodstore_short_kg(&self) -> f64 {
-        let has_kg = self.materials.stock_kg(Material::Wood)
-            - self.society.total_attributed_kg(Material::Wood);
-        (self.full_woodstore_kg() - has_kg.max(0.0)).max(0.0)
+        (self.full_woodstore_kg() - self.founders_wood_kg()).max(0.0)
     }
 
     /// Whether the town is short of a home: none stands empty, and a home is
@@ -118,7 +123,8 @@ impl IslandLife {
             return Ok(0.0);
         };
         let per_kg = self.felling_h_per_kg()?;
-        let mut hours = self.woodstore_short_kg() * per_kg;
+        let mut hours = self.woodstore_short_kg() * per_kg
+            + self.homes_short_of_firewood_kg()? * (per_kg + self.splitting_h_per_kg()?);
         if housing.home_built_h > 0.0 || self.a_home_is_wanted() {
             let has_kg = self.society.holding(town::FORESTRY, Material::Wood);
             let timber = self.timber_for_a_home()?;
@@ -140,6 +146,10 @@ impl IslandLife {
             self.fell_for(id, None, short_kg, hours)?;
             return Ok(hours);
         }
+        if let Some((home, room_kg)) = self.next_for_firewood()? {
+            self.firewood_for(id, &home, room_kg, hours)?;
+            return Ok(hours);
+        }
         let timber = self.timber_for_a_home()?;
         let has_kg = self.society.holding(town::FORESTRY, Material::Wood);
         let started = self.housing.as_ref().is_some_and(|h| h.home_built_h > 0.0);
@@ -151,17 +161,46 @@ impl IslandLife {
         Ok(hours)
     }
 
+    /// `id` fells and splits up to `kg` of firewood for `home` in `hours`.
+    fn firewood_for(
+        &mut self,
+        id: &str,
+        home: &str,
+        kg: f64,
+        hours: f64,
+    ) -> Result<(), IslandLifeError> {
+        let now_s = self.sim_time_s as f64;
+        let slower = |task| self.skills.time_factor(&self.learning, id, task, now_s);
+        let felling = self.felling_h_per_kg()? * slower(Task::Felling);
+        let splitting = self.splitting_h_per_kg()? * slower(Task::Splitting);
+        let (_, density) = self.splitting_h_per_m3_and_density()?;
+        let kg = kg.min(hours / (felling + splitting));
+        let felled_kg = self.fell_for(id, Some(home), kg, kg * felling)?;
+        self.skills.practise(
+            &self.learning,
+            id,
+            Task::Splitting,
+            felled_kg / density,
+            now_s,
+        );
+        let met = self
+            .labour
+            .met("chopping_splitting_wood")
+            .map_err(IslandLifeError::Labour)?;
+        self.works_hard(id, met, felled_kg * splitting)
+    }
+
     /// `id` fells up to `kg` of wood for `hours`: `owner`'s, or for the
-    /// founders' woodstore.
+    /// founders' woodstore. Returns how much (kg).
     fn fell_for(
         &mut self,
         id: &str,
         owner: Option<&str>,
         kg: f64,
         hours: f64,
-    ) -> Result<(), IslandLifeError> {
+    ) -> Result<f64, IslandLifeError> {
         let Some(cell) = self.town_cell else {
-            return Ok(());
+            return Ok(0.0);
         };
         let now_s = self.sim_time_s as f64;
         let slower = self
@@ -199,7 +238,8 @@ impl IslandLife {
             .fell_tree(LabourTool::SteelAxe, 30.0)
             .map_err(IslandLifeError::Labour)?
             .met;
-        self.works_hard(id, met, hours)
+        self.works_hard(id, met, hours)?;
+        Ok(felled_kg)
     }
 
     /// `id` puts `hours` into the home being built, and lets it be lived in
@@ -272,6 +312,7 @@ fn new_home(homes: &[TownHome], on_estate: bool) -> TownHome {
         school_bill: BillingAccount::new(),
         care_due: 0.0,
         gas: HomeGas::default(),
+        fire: HomeFire::default(),
         kitchen: TownKitchen::default(),
         owner: None,
     }

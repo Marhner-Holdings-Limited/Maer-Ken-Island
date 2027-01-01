@@ -34,6 +34,7 @@ pub mod genome;
 pub mod geology;
 pub mod geophysics;
 pub mod helping;
+pub mod home_fires;
 pub mod house_staff;
 pub mod household_water;
 pub mod housing;

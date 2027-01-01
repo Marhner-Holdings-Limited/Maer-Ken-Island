@@ -529,13 +529,16 @@ fn a_town_household_cooks_before_it_eats() {
     let at = at.homes.iter().position(|h| h.household == home).unwrap();
     let kitchen = |l: &IslandLife| l.housing.as_ref().unwrap().homes[at].kitchen.clone();
 
-    // With the power cut and no gas, they eat it as it is.
+    // With no firewood and no gas, they eat it as it is.
     let mut cold = IslandLife::restore(canon(), life.snapshot()).unwrap();
     {
         let home = &mut cold.housing.as_mut().unwrap().homes[at];
-        home.power_bill.connected = false;
         home.gas = Default::default();
     }
+    let wood = cold.home_firewood_kg(&home);
+    cold.society
+        .debit_holding(&home, Material::Wood, wood)
+        .unwrap();
     let raw_s = advance_until(&mut cold, DAY, |l| {
         l.society.holding(&id, Material::PlantFood) < larder
     });

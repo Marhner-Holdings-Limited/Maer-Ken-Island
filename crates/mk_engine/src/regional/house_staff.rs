@@ -107,7 +107,7 @@ impl IslandLife {
     /// Whose money pays for what `id` buys: their own, or for the partner or
     /// child of whoever owns the estate, the owner's. An external agent's is
     /// spent only when it chooses.
-    pub(super) fn purse_of(&self, id: &str) -> String {
+    pub fn purse_of(&self, id: &str) -> String {
         let own = id.to_string();
         let Some(money) = self.money.as_ref().filter(|m| !m.owns_a_share(id)) else {
             return own;

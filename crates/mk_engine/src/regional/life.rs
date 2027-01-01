@@ -1530,6 +1530,7 @@ impl IslandLife {
         life.load_stall_models()?;
         // Saved before the town had homes, or newly built.
         life.install_housing()?;
+        life.stock_the_first_woodstores()?;
         life.install_wear()?;
         if life.food_timber.is_some() {
             let models = super::industry::food_timber_estate::EnterpriseModels::from_reference(
@@ -1923,6 +1924,7 @@ impl IslandLife {
         }
         self.town_power_step(dt_physical as f64)?;
         self.home_gas_step(dt_physical as f64)?;
+        self.home_fires_step(dt_physical as f64)?;
         self.illness_step(dt_physical as f64)?;
         self.town_care_step(dt_physical as f64)?;
         self.home_buying_step()?;
@@ -4856,7 +4858,11 @@ impl IslandLife {
 
     /// Air temperature outside the founders' house (°C).
     pub fn outdoors_at_home_c(&self) -> f64 {
-        let (r, c) = self.placed.location;
+        self.outdoors_c_at(self.placed.location)
+    }
+
+    /// Air temperature on a medium cell (°C).
+    pub(super) fn outdoors_c_at(&self, (r, c): (usize, usize)) -> f64 {
         let at = |grid: &mk_core::grid::Grid2<f64>| {
             super::levels::sample_coarse_at_medium(|a, b| *grid.get(a, b), &self.domain, r, c)
         };
@@ -4864,22 +4870,21 @@ impl IslandLife {
             - crate::perception::KELVIN_TO_CELSIUS_OFFSET
     }
 
-    /// Relative humidity outside the founders' house (0-1).
-    fn humidity_at_home(&self) -> f64 {
-        let (r, c) = self.placed.location;
+    /// Relative humidity outdoors on a medium cell (0-1).
+    fn humidity_at(&self, (r, c): (usize, usize)) -> f64 {
         let (cr, cc) = super::levels::coarse_of_medium(&self.domain, r, c);
         super::weather::relative_humidity_at(
             &self.canon,
             &self.physical.weather,
             self.physical.vapour_remaining.as_ref(),
-            self.outdoors_at_home_c() + crate::perception::KELVIN_TO_CELSIUS_OFFSET,
+            self.outdoors_c_at((r, c)) + crate::perception::KELVIN_TO_CELSIUS_OFFSET,
             cr,
             cc,
         )
     }
 
     /// Floor of the room with the burner in it (m²).
-    fn fire_room_m2(&self) -> f64 {
+    pub(super) fn fire_room_m2(&self) -> f64 {
         self.placed
             .layout
             .spaces
@@ -4889,14 +4894,14 @@ impl IslandLife {
             .sum()
     }
 
-    /// Whether somebody is up at home and would feel cold sitting there with
-    /// no fire, in the warmest clothes they have.
-    fn somebody_at_home_is_cold(&self) -> bool {
+    /// Whether somebody sitting in an unheated room on `cell` would feel cold
+    /// in the warmest clothes they have.
+    pub(super) fn a_cold_room_at(&self, cell: (usize, usize)) -> bool {
         use crate::humans::warmth::{Air, Warmth};
         let air = Air {
-            temperature_c: self.outdoors_at_home_c(),
+            temperature_c: self.outdoors_c_at(cell),
             wind_m_s: 0.0,
-            humidity: self.humidity_at_home(),
+            humidity: self.humidity_at(cell),
             roofed: true,
             at_the_fire: true,
             sun_w_m2: 0.0,
@@ -4904,7 +4909,12 @@ impl IslandLife {
         };
         let sitting = crate::humans::lifecycle::SITTING_MET;
         let core_c = crate::humans::body::CORE_SET_POINT_C;
-        if Warmth::feel(air, sitting, 0.0, core_c, false).cold <= 0.0 {
+        Warmth::feel(air, sitting, 0.0, core_c, false).cold > 0.0
+    }
+
+    /// Whether somebody is up at home and would be cold there with no fire.
+    fn somebody_at_home_is_cold(&self) -> bool {
+        if !self.a_cold_room_at(self.placed.location) {
             return false;
         }
         let (rows, cols) = (
@@ -4920,8 +4930,12 @@ impl IslandLife {
 
     /// Split wood there is to burn (kg): logs nobody has split will not (D63).
     fn wood_to_burn_kg(&self) -> f64 {
-        self.split_wood_kg
-            .min(self.materials.stock_kg(Material::Wood))
+        self.split_wood_kg.min(self.founders_wood_kg()).max(0.0)
+    }
+
+    /// Wood in the store that is not a business's or another home's (kg).
+    pub(super) fn founders_wood_kg(&self) -> f64 {
+        (self.materials.stock_kg(Material::Wood) - self.society.total_attributed_kg(Material::Wood))
             .max(0.0)
     }
 
@@ -6465,19 +6479,11 @@ impl IslandLife {
 
     /// Wood in the store nobody has split yet (kg).
     pub(super) fn unsplit_wood_kg(&self) -> f64 {
-        (self.materials.stock_kg(Material::Wood) - self.split_wood_kg).max(0.0)
+        (self.founders_wood_kg() - self.split_wood_kg).max(0.0)
     }
 
-    /// `builders` split the store's wood for `dt_s`.
-    pub(super) fn split_wood_by(
-        &mut self,
-        builders: Vec<(String, LabourBody)>,
-        dt_s: f64,
-    ) -> Result<(), IslandLifeError> {
-        let unsplit = self.unsplit_wood_kg();
-        if unsplit <= 0.0 || builders.is_empty() {
-            return Ok(());
-        }
+    /// Hours to split a solid cubic metre of firewood, and its weight (kg).
+    pub(super) fn splitting_h_per_m3_and_density(&self) -> Result<(f64, f64), IslandLifeError> {
         let missing =
             |key: &str| IslandLifeError::Labour(LabourError::MissingReference(key.to_string()));
         let library = self.labour.library();
@@ -6496,6 +6502,20 @@ impl IslandLife {
             .and_then(|i| i.table())
             .and_then(|t| t.get("wood", "density_kg_m3"))
             .ok_or_else(|| missing("material_density_intrinsic/wood"))?;
+        Ok((h_per_m3, density))
+    }
+
+    /// `builders` split the store's wood for `dt_s`.
+    pub(super) fn split_wood_by(
+        &mut self,
+        builders: Vec<(String, LabourBody)>,
+        dt_s: f64,
+    ) -> Result<(), IslandLifeError> {
+        let unsplit = self.unsplit_wood_kg();
+        if unsplit <= 0.0 || builders.is_empty() {
+            return Ok(());
+        }
+        let (h_per_m3, density) = self.splitting_h_per_m3_and_density()?;
         let kg_per_s = density / (h_per_m3 * 3600.0);
         let awake_met = self
             .labour
@@ -7157,7 +7177,8 @@ impl IslandLife {
                 let hungry_friends = self.hungry_friends();
                 self.tell_the_household_where_home_is();
                 let powered = self.town_homes_with_power();
-                let electric_c = self.electric_home_c()?;
+                let warm = self.those_whose_home(|h| h.fire.heating);
+                let fireside_c = self.burner_spec()?.room_c;
                 let laden = self.carrying_children()?;
                 let work_pull = self.work_pulls();
                 let roofs = self.built_roofs();
@@ -7173,7 +7194,8 @@ impl IslandLife {
                             .as_ref()
                             .filter(|b| b.heating)
                             .map(|b| b.spec.room_c),
-                        town: Some((electric_c, &powered)),
+                        town: Some((fireside_c, &warm)),
+                        town_lit: Some(&powered),
                     },
                     jobs: &jobs,
                     town_homes: Some(&housed),
@@ -9804,10 +9826,10 @@ mod tests {
         assert!(hot.2 < mild.2, "hydration {} and {}", mild.2, hot.2);
     }
 
-    /// D52: on a freezing night the homes with power are warm, and one cut off
-    /// is as cold as outdoors.
+    /// D52, D106: on a freezing evening a home with firewood is warm, and one
+    /// that has run out is as cold as outdoors.
     #[test]
-    fn a_town_home_without_power_is_cold() {
+    fn a_town_home_without_firewood_is_cold() {
         let mut scenario =
             IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
         scenario.estate_patch.tree_cap = 200;
@@ -9817,18 +9839,28 @@ mod tests {
         for offset in life.physical.diurnal_offset_k.data_mut() {
             *offset -= too_warm_c;
         }
-        let homes = &mut life.housing.as_mut().unwrap().homes;
-        homes[0].power_bill.connected = false;
+        let homes = &life.housing.as_ref().unwrap().homes;
         let (cut_off, lit) = (homes[0].household.clone(), homes[1].household.clone());
+        let stacked = life.home_firewood_kg(&lit);
+        assert!(stacked > 50.0, "{stacked} kg");
+        let gone = life.home_firewood_kg(&cut_off);
+        life.burn_home_firewood(&cut_off, gone).unwrap();
         let households = life.town_households();
-        let asleep = |life: &mut IslandLife, household: &str| {
+        let sits_up = |life: &mut IslandLife, household: &str| {
             let id = households[household][0].clone();
             let human = life.humans.registry.get_human_mut(&id).unwrap();
-            human.circadian.asleep = true;
-            human.needs.fatigue = 0.9;
+            human.circadian.asleep = false;
+            human.needs.fatigue = 0.0;
             id
         };
-        let (without, with) = (asleep(&mut life, &cut_off), asleep(&mut life, &lit));
+        let (without, with) = (sits_up(&mut life, &cut_off), sits_up(&mut life, &lit));
+        life.home_fires_step(3_600.0).unwrap();
+        let fire =
+            |life: &IslandLife, i: usize| life.housing.as_ref().unwrap().homes[i].fire.clone();
+        assert!(fire(&life, 1).heating && fire(&life, 1).burned_kg > 0.0);
+        assert!(!fire(&life, 0).heating && fire(&life, 0).cold_s > 0.0);
+        let left = life.home_firewood_kg(&lit);
+        assert!((left + fire(&life, 1).burned_kg - stacked).abs() < 1e-6);
         life.advance(60).unwrap();
         let clo = |id: &str| {
             let human = life.humans.registry.get_human(id).unwrap();
@@ -9836,7 +9868,7 @@ mod tests {
         };
         assert!(
             clo(&without) > clo(&with) + 1.0,
-            "{} clo without power, {} with",
+            "{} clo without a fire, {} with",
             clo(&without),
             clo(&with)
         );
