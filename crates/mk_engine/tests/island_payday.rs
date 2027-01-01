@@ -220,19 +220,15 @@ fn fund(life: &mut IslandLife, cents: i64) -> Result<Applied, String> {
     .map_err(|e| e.to_string())
 }
 
-/// Put every cent the founders have in the bank, or give it back.
-fn bank_the_founders_money(life: &mut IslandLife) -> [i64; 2] {
-    ["Gem-D", "Gem-K"].map(|founder| {
-        let held = balance(life, &person(founder));
-        move_money(life, &person(founder), &Holder::Bank, held);
-        held
-    })
+/// Put every cent the owner has in the bank, or give it back.
+fn bank_the_founders_money(life: &mut IslandLife) -> i64 {
+    let held = balance(life, &person("Gem-D"));
+    move_money(life, &person("Gem-D"), &Holder::Bank, held);
+    held
 }
 
-fn give_it_back(life: &mut IslandLife, held: [i64; 2]) {
-    for (founder, cents) in ["Gem-D", "Gem-K"].into_iter().zip(held) {
-        move_money(life, &Holder::Bank, &person(founder), cents);
-    }
+fn give_it_back(life: &mut IslandLife, held: i64) {
+    move_money(life, &Holder::Bank, &person("Gem-D"), held);
 }
 
 fn move_money(life: &mut IslandLife, from: &Holder, to: &Holder, cents: i64) {
@@ -292,17 +288,13 @@ fn a_business_that_is_short_owes_its_staff_until_the_founders_fund_it() {
     assert_eq!(owed(&life, &nurse), Some(10 * RATE));
 
     give_it_back(&mut life, savings);
-    let (d, k) = (
-        balance(&life, &person("Gem-D")),
-        balance(&life, &person("Gem-K")),
-    );
+    let d = balance(&life, &person("Gem-D"));
     let applied = fund(&mut life, 100_001).unwrap();
     assert!(matches!(
         applied,
         Applied::EnterpriseFunded { cents: 100_001, .. }
     ));
-    assert_eq!(d - balance(&life, &person("Gem-D")), 50_001);
-    assert_eq!(k - balance(&life, &person("Gem-K")), 50_000);
+    assert_eq!(d - balance(&life, &person("Gem-D")), 100_001);
 
     reach_payday(&mut life);
     assert_eq!(balance(&life, &person(&nurse)) - before, 10 * RATE);
@@ -313,7 +305,7 @@ fn a_business_that_is_short_owes_its_staff_until_the_founders_fund_it() {
 #[test]
 fn founders_money_is_refused_where_it_may_not_go() {
     let (mut life, nurse) = clinic_with_a_nurse();
-    let everything = 2 * balance(&life, &person("Gem-D")) + 2;
+    let everything = balance(&life, &person("Gem-D")) + 1;
     life.money
         .as_mut()
         .unwrap()
@@ -335,8 +327,8 @@ fn founders_money_is_refused_where_it_may_not_go() {
     }
     assert_eq!(life.state_digest(), digest, "a refusal changes nothing");
 
-    // A dead founder's money is their estate's, not the business's.
-    kill(&mut life, "Gem-K");
+    // A dead owner's money is their estate's, not the business's.
+    kill(&mut life, "Gem-D");
     assert!(fund(&mut life, 100).is_err());
 }
 
@@ -451,10 +443,7 @@ fn an_owner_processes_the_pay_and_it_takes_their_time() {
     let before = balance(&life, &person(&nurse));
     call_payday(&mut life);
     assert!(pay_waiting(&life));
-    assert_eq!(
-        life.payroll_processors(town::HEALTH),
-        ["Gem-D".to_string(), "Gem-K".to_string()]
-    );
+    assert_eq!(life.payroll_processors(town::HEALTH), ["Gem-D".to_string()]);
 
     let started_s = life.sim_time_s;
     until_paid(&mut life);
@@ -463,7 +452,7 @@ fn an_owner_processes_the_pay_and_it_takes_their_time() {
     assert!(hours >= pay().pay_run_hours, "took {hours} h");
     assert!(balance(&life, &person(&nurse)) > before);
     let by = processed_by(&life).unwrap();
-    assert!(by == "Gem-D" || by == "Gem-K", "{by}");
+    assert_eq!(by, "Gem-D");
 }
 
 /// The bank's accountant does it for every business of the founders'.
@@ -488,15 +477,10 @@ fn the_accountant_processes_the_pay_of_every_business() {
 }
 
 #[test]
-fn the_founders_make_up_the_clinics_pay_while_they_have_the_money() {
+fn gem_d_makes_up_the_clinics_pay_while_they_have_the_money() {
     let (mut life, nurse) = clinic_with_a_nurse();
     let had = balance(&life, &person(&nurse));
-    let founders =
-        |life: &IslandLife| ["Gem-D", "Gem-K"].map(|founder| balance(life, &person(founder)));
-    // Gem-K has less than half of what is due, so Gem-D makes up the rest.
-    let spare = founders(&life)[1] - 1_000;
-    move_money(&mut life, &person("Gem-K"), &Holder::Bank, spare);
-    let [d, k] = founders(&life);
+    let d = balance(&life, &person("Gem-D"));
     // The farm has takings of its own, so what it is short of is not its bill.
     let books = life.money.as_mut().unwrap();
     books.register_enterprise(town::ESTATE_FARM).staff.clear();
@@ -505,7 +489,7 @@ fn the_founders_make_up_the_clinics_pay_while_they_have_the_money() {
 
     assert_eq!(balance(&life, &person(&nurse)) - had, 10 * RATE);
     assert_eq!(owed(&life, &nurse), Some(0));
-    let [d_after, k_after] = founders(&life);
+    let d_after = balance(&life, &person("Gem-D"));
     // The school's teacher may have been paid the same way meanwhile.
     let businesses = &life.money.as_ref().unwrap().enterprises;
     let bill: i64 = businesses
@@ -514,12 +498,7 @@ fn the_founders_make_up_the_clinics_pay_while_they_have_the_money() {
         .flat_map(|e| &e.payslips)
         .map(|s| s.paid + s.kiwisaver_paid)
         .sum();
-    assert_eq!(k_after, 0);
-    assert_eq!(
-        (d + k) - (d_after + k_after),
-        bill,
-        "exactly what was short"
-    );
+    assert_eq!(d - d_after, bill, "exactly what was short");
     assert_eq!(clinic(&life).month_income, 0, "their money is not takings");
     life.audit_society().unwrap();
 }
@@ -527,21 +506,21 @@ fn the_founders_make_up_the_clinics_pay_while_they_have_the_money() {
 #[test]
 fn a_dead_founders_businesses_and_money_pass_to_their_partner() {
     let (mut life, nurse) = clinic_with_a_nurse();
-    let savings = balance(&life, &person("Gem-K"));
-    let before = balance(&life, &person("Gem-D"));
-    kill(&mut life, "Gem-K");
+    let savings = balance(&life, &person("Gem-D"));
+    let before = balance(&life, &person("Gem-K"));
+    kill(&mut life, "Gem-D");
     life.advance(STEP).unwrap();
 
     let money = life.money.as_ref().unwrap();
-    let all_theirs = vec![(person("Gem-D"), 1.0)];
+    let all_theirs = vec![(person("Gem-K"), 1.0)];
     assert_eq!(money.owners, all_theirs);
     assert!(money
         .enterprises
         .iter()
         .all(|e| e.shareholders == all_theirs));
-    assert!(balance(&life, &person("Gem-D")) >= before + savings - 100_000);
-    assert_eq!(balance(&life, &person("Gem-K")), 0);
-    assert_eq!(life.payroll_processors(town::HEALTH), ["Gem-D".to_string()]);
+    assert!(balance(&life, &person("Gem-K")) >= before + savings - 100_000);
+    assert_eq!(balance(&life, &person("Gem-D")), 0);
+    assert_eq!(life.payroll_processors(town::HEALTH), ["Gem-K".to_string()]);
 
     // Life goes on: wages are met, and the owner may still put money in.
     let had = balance(&life, &person(&nurse));
@@ -553,8 +532,8 @@ fn a_dead_founders_businesses_and_money_pass_to_their_partner() {
     // The dead stay dead in a save.
     let restored = IslandLife::restore(canon(), life.snapshot()).unwrap();
     assert_eq!(restored.state_digest(), life.state_digest());
-    let gem_k = restored.humans.registry.get_human("Gem-K").unwrap();
-    assert_eq!(gem_k.profile.status, HumanStatus::Dead);
+    let gem_d = restored.humans.registry.get_human("Gem-D").unwrap();
+    assert_eq!(gem_d.profile.status, HumanStatus::Dead);
 }
 
 #[test]
@@ -655,10 +634,7 @@ fn an_administrator_takes_the_pay_over_from_the_owners() {
 
     // An administrator who dies leaves it to the owners again.
     kill(&mut life, &admin);
-    assert_eq!(
-        life.payroll_processors(town::HEALTH),
-        ["Gem-D".to_string(), "Gem-K".to_string()]
-    );
+    assert_eq!(life.payroll_processors(town::HEALTH), ["Gem-D".to_string()]);
 }
 
 #[test]
@@ -671,6 +647,7 @@ fn nobody_is_made_an_administrator_who_is_not_free_and_willing() {
     // Gem-K stands in for a townsperson who wants for nothing: beside their
     // savings the wage is no reason to give up their rest.
     life.townsfolk = std::iter::once("Gem-K".to_string()).collect();
+    move_money(&mut life, &person("Gem-D"), &person("Gem-K"), 50_000_000);
     let gem_k = life.humans.registry.get_human_mut("Gem-K").unwrap();
     gem_k.needs.fatigue = 0.5;
     let digest = life.state_digest();
@@ -1044,23 +1021,20 @@ fn the_founders_make_up_the_farms_pay_and_the_grower_stays() {
         "{slip:?}"
     );
     assert!(farm(&life).staff.iter().any(|s| s.person == grower));
-    // It came through the farm's account, from both founders alike.
+    // It came through the farm's account, from its owner.
     let ledger = &life.money.as_ref().unwrap().ledger;
-    let put_in = |founder: &str| -> i64 {
-        let to = Holder::Enterprise(town::ESTATE_FARM.into());
-        let from = Movement::Paid {
-            from: person(founder),
-        };
-        ledger
-            .log()
-            .iter()
-            .filter(|t| t.memo == "owners cover wages" && t.to == to && t.movement == from)
-            .map(|t| t.cents)
-            .sum()
+    let to = Holder::Enterprise(town::ESTATE_FARM.into());
+    let from = Movement::Paid {
+        from: person("Gem-D"),
     };
-    let (d, k) = (put_in("Gem-D"), put_in("Gem-K"));
-    assert!(d > 0 && (d - k).abs() <= 1, "{d} and {k} cents");
+    let put_in: i64 = ledger
+        .log()
+        .iter()
+        .filter(|t| t.memo == "owners cover wages" && t.to == to && t.movement == from)
+        .map(|t| t.cents)
+        .sum();
+    assert!(put_in > 0);
     let sold = farm(&life).month_income - takings;
-    assert!(sold < d + k, "their money is not takings");
+    assert!(sold < put_in, "their money is not takings");
     life.audit_society().unwrap();
 }

@@ -59,10 +59,9 @@ fn run_months(life: &mut IslandLife, seconds: u64) {
             "a month ended at {} s without closing",
             money.next_month_s
         );
-        let founders =
-            ["Gem-D", "Gem-K"].map(|id| money.ledger.balance(&Holder::Person(id.into())) / 100);
+        let gem_d = money.ledger.balance(&Holder::Person("Gem-D".into())) / 100;
         eprintln!(
-            "day {}: founders ${founders:?}, in the shop {:.0} kg potatoes, {:.0} kg vegetables, \
+            "day {}: Gem-D ${gem_d}, in the shop {:.0} kg potatoes, {:.0} kg vegetables, \
              {:.0} kg milk, {:.0} kg meat, dead {:?}",
             life.sim_time_s / 86_400,
             life.stall_kg(),

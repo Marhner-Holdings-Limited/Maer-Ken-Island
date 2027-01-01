@@ -222,7 +222,7 @@ impl From<MoneyError> for EstateError {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EstateMarketSettlement {
     pub enterprise_name: String,
-    /// Optional individual buyer; when `None`, the founders' household pays 50/50.
+    /// Optional individual buyer; when `None`, the estate's owners pay.
     pub buyer_id: Option<String>,
     pub plant_food_cents_per_kg: f64,
     pub meat_cents_per_kg: f64,

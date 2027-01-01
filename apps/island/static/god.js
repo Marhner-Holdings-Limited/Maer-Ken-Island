@@ -559,7 +559,7 @@ fundForm.addEventListener("submit", async (event) => {
     showBanner(fundResultEl, built.error, "is-warn");
     return;
   }
-  await runQueuedPost("/api/world/enterprises/fund", built.body, fundResultEl, "Moving the founders' money…");
+  await runQueuedPost("/api/world/enterprises/fund", built.body, fundResultEl, "Moving Gem-D's money…");
 });
 
 adminForm.addEventListener("submit", async (event) => {

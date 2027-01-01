@@ -1,7 +1,7 @@
 //! Enterprises and payroll (Phase 4b Task 7, second part).
 //!
 //! An [`Enterprise`] is a business with an account in the [`MoneyLedger`],
-//! shareholders (Gem-D and Gem-K, half each, by default), staff and a
+//! shareholders (Gem-D, by default), staff and a
 //! month's takings and costs. It pays its staff **every 14 roster days**
 //! (the plan; a roster day is 24 hours, not the island's 36-hour sun), once
 //! somebody has processed the pay: its administration team, or its owners
@@ -782,13 +782,9 @@ mod tests {
             .unwrap();
         assert_eq!(close.costs, costs);
         assert_eq!(close.profit, 1_000_000 - costs);
-        let half_each = (close.profit / 2) / 2;
         assert_eq!(
             close.dividends,
-            vec![
-                (Holder::Person("Gem-D".into()), half_each),
-                (Holder::Person("Gem-K".into()), half_each)
-            ]
+            vec![(Holder::Person("Gem-D".into()), close.profit / 2)]
         );
         assert_eq!(hydro.month_income, 0);
         ledger.audit().unwrap();

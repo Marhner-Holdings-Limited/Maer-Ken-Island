@@ -1,6 +1,6 @@
 //! The founders' house staff: a maid, and kitchen staff who also wait on
-//! the house (owner, 2026-10-13). Gem-D and Gem-K employ them, house them on
-//! the estate and pay them out of their own money (D98).
+//! the house (owner, 2026-10-13). Gem-D employs them, houses them on the
+//! estate and pays them out of their own money (D98).
 //!
 //! Kitchen staff cook the household's meals before anybody has to; the maid,
 //! and whoever is not needed at the stove, split firewood when it runs low,
@@ -10,6 +10,8 @@
 
 use mk_core::human::HumanStatus;
 
+use super::economy::money::Holder;
+use super::embodiment::CognitionProvider;
 use super::housing::TownHousing;
 use super::labour::LabourBody;
 use super::life::{IslandLife, IslandLifeError, EMPTY_POT_KG};
@@ -100,6 +102,37 @@ impl IslandLife {
             .filter(|id| !self.townsfolk.contains(*id))
             .map(str::to_string)
             .collect()
+    }
+
+    /// Whose money pays for what `id` buys: their own, or for the partner or
+    /// child of whoever owns the estate, the owner's. An external agent's is
+    /// spent only when it chooses.
+    pub fn purse_of(&self, id: &str) -> String {
+        let own = id.to_string();
+        let Some(money) = self.money.as_ref().filter(|m| !m.owns_a_share(id)) else {
+            return own;
+        };
+        if self.townsfolk.contains(id) {
+            return own;
+        }
+        let parents = self
+            .humans
+            .registry
+            .get_human(id)
+            .and_then(|h| h.parent_agent_ids());
+        let family = parents
+            .into_iter()
+            .flat_map(|(father, mother)| [father, mother])
+            .chain(self.partner_of(id));
+        family
+            .into_iter()
+            .find(|who| {
+                let holder = Holder::Person(who.clone());
+                money.owners.iter().any(|(owner, _)| *owner == holder)
+                    && self.is_alive(who)
+                    && matches!(self.cognition_provider(who), CognitionProvider::Native)
+            })
+            .unwrap_or(own)
     }
 
     /// `id`, who holds the post `place` in the house and is at work, does

@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock};
 use mk_core::canon::CanonLocked;
 use mk_core::flux::Ledger;
 use mk_core::human::BiologicalSex;
+use mk_engine::regional::economy::money::Holder;
 use mk_engine::regional::energy::FuelKind;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::materials::{composition, Material};
@@ -114,6 +115,41 @@ fn the_estates_staff_live_in_their_own_cottages_on_the_estate_rent_free() {
             assert_eq!(stands(&life, &id), lives, "{id}");
         }
     }
+}
+
+/// Gem-D owns every business and, since nobody has bought one yet, every home,
+/// and starts with twenty million dollars.
+#[test]
+fn gem_d_owns_every_business_and_every_home_and_has_twenty_million() {
+    let life = started();
+    let money = life.money.as_ref().unwrap();
+    assert!(!money.enterprises.is_empty());
+    let gem_d = [(Holder::Person("Gem-D".into()), 1.0)];
+    for business in &money.enterprises {
+        assert_eq!(business.shareholders, gem_d, "{}", business.name);
+    }
+    assert_eq!(money.owners, gem_d);
+    assert_eq!(money.ledger.issued(), 2_000_000_000);
+    assert_eq!(money.ledger.balance(&gem_d[0].0), 2_000_000_000);
+    let homes = &life.housing.as_ref().expect("homes").homes;
+    assert!(homes.iter().all(|h| h.owner.is_none()));
+}
+
+/// Only the founders and their children live in the founders' house: everybody
+/// else has a home in the town or a cottage of their own.
+#[test]
+fn nobody_but_the_founders_lives_in_their_house() {
+    let life = started();
+    let households = life.town_households();
+    let housed: BTreeSet<&String> = households.values().flatten().collect();
+    let in_the_house: BTreeSet<String> = life
+        .humans
+        .registry
+        .iter()
+        .map(|h| h.agent_id().to_string())
+        .filter(|id| !housed.contains(id))
+        .collect();
+    assert_eq!(in_the_house, ["Gem-D", "Gem-K"].map(String::from).into());
 }
 
 #[test]
@@ -304,6 +340,39 @@ fn there_are_fish_in_the_sea_to_be_caught() {
     assert_eq!(stock.landed_t, 0.0);
 }
 
+/// Homes start with a log burner and wetback, and gas only for whoever buys
+/// it (owner, 2026-10-23).
+#[test]
+fn every_home_starts_with_a_log_burner_and_firewood_and_no_gas() {
+    let mut life = started();
+    let homes = life.housing.as_ref().expect("homes").homes.clone();
+    assert!(homes.iter().any(|h| h.on_estate) && homes.iter().any(|h| !h.on_estate));
+    let stacked = |life: &IslandLife, i: usize| life.home_firewood_kg(&homes[i].household);
+    let before: Vec<f64> = (0..homes.len()).map(|i| stacked(&life, i)).collect();
+    for (home, kg) in homes.iter().zip(&before) {
+        assert!(*kg > 50.0, "{}: {kg} kg", home.tenancy.house_label);
+        assert_eq!(home.gas.kg, 0.0);
+    }
+    life.advance(12 * 3_600).expect("half a day");
+    for (i, home) in life.housing.as_ref().unwrap().homes.iter().enumerate() {
+        let burned = home.fire.burned_kg;
+        assert!(burned > 0.0, "{} never lit", home.tenancy.house_label);
+        assert!(stacked(&life, i) < before[i] || burned < 50.0);
+    }
+    life.audit_society().unwrap();
+}
+
+/// Everything is Gem-D's, and a couple keep house together: Gem-K eats out
+/// of Gem-D's purse (owner, 2027-01-01).
+#[test]
+fn gem_k_has_no_money_of_their_own_and_shares_gem_ds_purse() {
+    let life = started();
+    let ledger = &life.money.as_ref().unwrap().ledger;
+    assert_eq!(ledger.balance(&Holder::Person("Gem-K".into())), 0);
+    assert_eq!(life.purse_of("Gem-K"), "Gem-D");
+    assert_eq!(life.purse_of("Gem-D"), "Gem-D");
+}
+
 /// The utilities start tiny, just big enough for the town (owner,
 /// 2026-11-28).
 #[test]
@@ -314,6 +383,7 @@ fn the_power_plant_is_just_big_enough_for_the_town() {
     let kw = supply.site.design.rated_kw;
     let per_home = kw / housing.homes.len() as f64;
     println!("{kw:.1} kW for {} homes", housing.homes.len());
-    // A home draws 0.85 kW on average (MBIE 2024).
-    assert!((0.85..1.5).contains(&per_home), "{per_home} kW a home");
+    // A home draws 0.85 kW on average (MBIE 2024), 45% of it for lights and
+    // appliances (HEEP): the log burner does the rest.
+    assert!((0.38..0.68).contains(&per_home), "{per_home} kW a home");
 }

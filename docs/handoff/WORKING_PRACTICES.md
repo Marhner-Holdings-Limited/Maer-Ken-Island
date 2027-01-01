@@ -111,9 +111,10 @@ Keep all three when adding tests.
 | 2026-12-24 | **No work, no pay; no food, no life:** whoever chooses not to work is not paid, even if they are at work, and without a way to provide food they starve and die. Working stays a choice. Gathering wild food is their own labour and still open to them. |
 | 2026-12-24 | **They feel their bodies dying:** people sense starvation, thirst, cold, heat and wounds killing them as real people do, with pain, fear and weakness, and act to stay alive. |
 | 2026-12-26 | **This repository only:** work stays in `Marhner-Holdings-Limited/Maer-Ken-Island`. Human behaviour and biology are changed here; nothing goes to or comes from `dylmarriner/Maer-Ken`. This ends the upstream-first rule. |
-| 2026-12-31 | **Founders pay the staff:** Gem-D and Gem-K cover wages their businesses cannot meet, the farm's included, out of their own money or by putting money into the business. |
+| 2026-12-31 | **Founders pay the staff:** Gem-D (until 2027-01-01, Gem-D and Gem-K) covers wages their businesses cannot meet, the farm's included, out of their own money or by putting money into the business. |
 | 2026-12-31 | **The farm feeds the island:** it must produce enough food for everybody on it to survive. |
 | 2026-12-31 | **Where the farm is:** on the founders' own land, which is thousands of acres; the town starts at the edge of it. |
 | 2026-12-31 | **Farm staff live on the estate**, in houses Gem-D provides. |
 | 2026-12-31 | **There is no current world:** the island is still being built, so nothing has to keep an old layout or an old save working. A new world must still save and restore. |
 | 2027-01-01 | **Town homes sell for three years of the middle household's pay** (a default, not yet confirmed by the owner). At the national price nobody could buy, and in one simulated year the founders' wages bill took them from $529,000 each to $193,000 while the town saved $502,000. |
+| 2027-01-01 | **Everything is Gem-D's, and they start with $20 million.** Every business and every town home belongs to Gem-D alone. This replaces the 50/50 split of 2026-10-15 and the $529,000 each. Gem-K has no money of their own and lives from Gem-D's purse (a default, not yet confirmed by the owner). |

@@ -10,7 +10,8 @@ use mk_core::canon::CanonLocked;
 use mk_engine::regional::economy::enterprise::{Enterprise, PayReference, PAY_PERIOD_S};
 use mk_engine::regional::economy::market::{Meters, Tariffs};
 use mk_engine::regional::economy::money::{
-    founders_shares, BillingAccount, FinanceReference, Holder, MoneyLedger, PAYOUT_SHARE,
+    founders_shares, BillingAccount, FinanceReference, Holder, MoneyLedger, OPENING_CENTS,
+    PAYOUT_SHARE,
 };
 use mk_engine::validation::{default_reference_dir, ReferenceLibrary};
 
@@ -37,13 +38,11 @@ fn island_economy_runs_fortnightly_payroll_and_bills_household_utilities() {
     use mk_engine::regional::town;
 
     let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
-    let finance = FinanceReference::from_reference(&library).unwrap();
     let pay = PayReference::from_reference(&library).unwrap();
     let tariffs = Tariffs::from_reference(&library).unwrap();
     let year_s = local_year_s();
 
-    let mut economy =
-        IslandEconomy::open(&finance, year_s, 0, &[town::POWER, town::STORE]).unwrap();
+    let mut economy = IslandEconomy::open(year_s, 0, &[town::POWER, town::STORE]).unwrap();
     economy.enable_payroll(0);
     economy
         .fund_capital_expansion(0, town::POWER, 5_000_000, "power float")
@@ -112,7 +111,7 @@ fn island_economy_runs_fortnightly_payroll_and_bills_household_utilities() {
 
 #[test]
 fn founders_can_sell_homes_and_enterprises_with_optional_mortgages() {
-    use mk_engine::regional::economy::island::{IslandEconomy, FOUNDERS};
+    use mk_engine::regional::economy::island::IslandEconomy;
     use mk_engine::regional::town;
 
     let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
@@ -120,7 +119,7 @@ fn founders_can_sell_homes_and_enterprises_with_optional_mortgages() {
     let pay = PayReference::from_reference(&library).unwrap();
     let year_s = local_year_s();
 
-    let mut economy = IslandEconomy::open(&finance, year_s, 0, &[town::STORE]).unwrap();
+    let mut economy = IslandEconomy::open(year_s, 0, &[town::STORE]).unwrap();
     economy
         .ledger
         .issue(0, Holder::Person("villager-1".into()), 200_000, "savings")
@@ -135,8 +134,8 @@ fn founders_can_sell_homes_and_enterprises_with_optional_mortgages() {
         200_000
     );
 
-    // Mortgage-backed home sale lends the 300,000-cent shortfall and pays founders 50/50.
-    let d_before = economy.ledger.balance(&Holder::Person(FOUNDERS[0].into()));
+    // Mortgage-backed home sale lends the 300,000-cent shortfall and pays Gem-D.
+    let d_before = economy.ledger.balance(&Holder::Person("Gem-D".into()));
     economy
         .sell_home_to_villager(
             10,
@@ -152,8 +151,8 @@ fn founders_can_sell_homes_and_enterprises_with_optional_mortgages() {
         0
     );
     assert_eq!(
-        economy.ledger.balance(&Holder::Person(FOUNDERS[0].into())),
-        d_before + 250_000
+        economy.ledger.balance(&Holder::Person("Gem-D".into())),
+        d_before + 500_000
     );
 
     // Sale of an enterprise transfers 100% of future monthly dividends to the buyer.
@@ -199,30 +198,16 @@ fn a_year_of_the_town_s_money_is_conserved_and_pays_out_by_the_owner_s_rules() {
     assert!(month_s > PAY_PERIOD_S, "a local month spans a pay period");
 
     let mut ledger = MoneyLedger::default();
-    for founder in ["Gem-D", "Gem-K"] {
-        ledger
-            .issue(
-                0,
-                Holder::Person(founder.into()),
-                finance.founder_opening_cents,
-                "opening net worth",
-            )
-            .unwrap();
-    }
+    let gem_d = Holder::Person("Gem-D".into());
+    ledger
+        .issue(0, gem_d.clone(), OPENING_CENTS, "opening deposit")
+        .unwrap();
 
-    // The founders capitalise the utility out of their own deposits.
+    // Gem-D capitalises the utility out of their own deposit.
     let mut utility = Enterprise::new("Gem Utilities", founders_shares());
-    for founder in ["Gem-D", "Gem-K"] {
-        ledger
-            .transfer(
-                0,
-                &Holder::Person(founder.into()),
-                &utility.holder(),
-                20_000_000,
-                "capital",
-            )
-            .unwrap();
-    }
+    ledger
+        .transfer(0, &gem_d, &utility.holder(), 40_000_000, "capital")
+        .unwrap();
     let lines_rate = pay
         .industry_rate("Electricity, Gas, Water and Waste Services")
         .unwrap();
@@ -323,8 +308,8 @@ fn a_year_of_the_town_s_money_is_conserved_and_pays_out_by_the_owner_s_rules() {
             let close = utility.close_month(&mut ledger, &pay, t).unwrap();
             let paid_d = ledger.balance(&gem_d) - before;
             if close.profit > 0 {
-                let expected = ((close.profit as f64 * PAYOUT_SHARE).floor() * 0.5).floor() as i64;
-                assert_eq!(paid_d, expected, "dividend = profit x payout x share");
+                let expected = (close.profit as f64 * PAYOUT_SHARE).floor() as i64;
+                assert_eq!(paid_d, expected, "dividend = profit x payout");
             } else {
                 assert_eq!(paid_d, 0, "a loss pays nothing");
             }
@@ -362,14 +347,12 @@ fn multi_enterprise_local_year_conserves_money_food_timber_and_hydro() {
     use mk_engine::regional::town;
 
     let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
-    let finance = FinanceReference::from_reference(&library).unwrap();
     let pay = PayReference::from_reference(&library).unwrap();
     let tariffs = Tariffs::from_reference(&library).unwrap();
     let estate_models = EnterpriseModels::from_reference(&library).unwrap();
     let year_s = local_year_s();
 
     let mut economy = IslandEconomy::open(
-        &finance,
         year_s,
         0,
         &[
@@ -466,11 +449,10 @@ fn nonpaying_tenant_is_evicted_while_paying_tenant_keeps_house() {
     use mk_engine::regional::town;
 
     let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
-    let finance = FinanceReference::from_reference(&library).unwrap();
     let tariffs = Tariffs::from_reference(&library).unwrap();
     let year_s = local_year_s();
 
-    let mut economy = IslandEconomy::open(&finance, year_s, 0, &[town::POWER]).unwrap();
+    let mut economy = IslandEconomy::open(year_s, 0, &[town::POWER]).unwrap();
     economy.register_enterprise("housing");
     economy
         .ledger

@@ -133,8 +133,11 @@ pub struct RegionalHumanContext<'a> {
 pub struct Heating<'a> {
     /// How warm the fire keeps the founders' lounge (°C), while it is lit.
     pub lounge_c: Option<f64>,
-    /// How warm the town's homes with power are (°C), and who lives in them.
+    /// How warm the town's homes with a fire lit are (°C), and who lives in
+    /// them.
     pub town: Option<(f64, &'a std::collections::BTreeSet<String>)>,
+    /// Who lives in a town home with power for its lamps.
+    pub town_lit: Option<&'a std::collections::BTreeSet<String>>,
 }
 
 /// The room in the founders' house with the log burner in it.
@@ -524,8 +527,8 @@ fn observe_under(
             && town_shelter > 0.0
             && ctx
                 .heating
-                .town
-                .is_some_and(|(_, homes)| homes.contains(agent_id))
+                .town_lit
+                .is_some_and(|homes| homes.contains(agent_id))
     };
     let lamp_lux = if lit { ROOM_LIGHT_LUX } else { 0.0 };
     let daylight_factor = match house_room {

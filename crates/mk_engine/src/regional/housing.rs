@@ -37,6 +37,7 @@ use super::economy::market::Meters;
 use super::economy::money::{annuity_instalment, BillingAccount, Cents, Holder, CENTS_PER_DOLLAR};
 use super::embodiment::{CognitionProvider, MINIMUM_ADULT_CONSENT_AGE_YEARS};
 use super::energy::HydroSupply;
+use super::home_fires::HomeFire;
 use super::hydrology::{discharge_m3_s, Diversion};
 use super::industry::grid::Line;
 use super::industry::hydro_sites::{site_for_powerhouse, site_on_same_river, HydroSite};
@@ -65,10 +66,9 @@ pub struct HousingModels {
     pub market_rent_cents_per_week: f64,
     /// The share of a household's pay that goes on rent.
     pub rent_share_of_pay: f64,
-    /// Average draw of an occupied, connected home (kW).
+    /// Average draw of an occupied, connected home (kW): its lights and
+    /// appliances, since the log burner cooks, heats and warms the water.
     pub home_kw: f64,
-    /// How warm electric heating keeps a home's living room (°C).
-    pub electric_home_c: f64,
     /// Time it takes to prepare a person's food for a day (s), and the
     /// effort (MET).
     pub cooking_s_per_person_day: f64,
@@ -87,12 +87,10 @@ impl HousingModels {
             market_rent_cents_per_week: point("median_weekly_rent_nz_2026_09")?
                 * CENTS_PER_DOLLAR as f64,
             rent_share_of_pay: point("income_related_rent_share_nz_2026")?,
-            home_kw: point("household_electricity_kwh_per_icp_2024")? * 3_600.0 / SECONDS_PER_YEAR,
-            electric_home_c: library
-                .item(ReferenceDomain::Industry, "house_heating")
-                .and_then(|i| i.table())
-                .and_then(|t| t.get("electric_room_c", "value"))
-                .ok_or("industry/house_heating/electric_room_c is missing")?,
+            home_kw: point("household_electricity_kwh_per_icp_2024")?
+                * Self::lights_and_appliances(library)?
+                * 3_600.0
+                / SECONDS_PER_YEAR,
             cooking_s_per_person_day: library
                 .item(ReferenceDomain::Industry, "food_preparation")
                 .and_then(|i| i.table())
@@ -101,6 +99,26 @@ impl HousingModels {
                 * 3_600.0,
             cooking_met: point("cooking_met")?,
         })
+    }
+
+    /// The share of a house's electricity that is not for heating, hot water
+    /// or cooking (HEEP), taking all the cooking HEEP measured as electric.
+    fn lights_and_appliances(library: &ReferenceLibrary) -> Result<f64, String> {
+        let share = |key: &str, row: &str, column: &str| {
+            library
+                .item(ReferenceDomain::Industry, key)
+                .and_then(|i| i.table())
+                .and_then(|t| t.get(row, column))
+                .map(|percent| percent / 100.0)
+                .ok_or_else(|| format!("industry/{key}/{row} is missing"))
+        };
+        let of_all = |row: &str| share("heep_end_use_split", row, "Share (%)");
+        let kept = of_all("Lighting")? + of_all("Refrigeration")? + of_all("Other appliances")?;
+        let on_wood = of_all("Range (cooking)")?
+            + of_all("Space heating")?
+                * share("heep_space_heating_fuel", "Electricity", "Share (%)")?
+            + of_all("Hot water")? * share("heep_water_heating_fuel", "Electricity", "Share (%)")?;
+        Ok(kept / (kept + on_wood))
     }
 
     /// The month's rent for a household paid `earned` in it.
@@ -189,6 +207,9 @@ pub struct TownHome {
     /// What is left in the bottle of gas its people bought to cook on.
     #[serde(default)]
     pub gas: HomeGas,
+    /// Its log burner, which every home starts with.
+    #[serde(default)]
+    pub fire: HomeFire,
     /// What is on the cooker, or cooked and not yet eaten.
     #[serde(default, skip_serializing_if = "TownKitchen::is_bare")]
     pub kitchen: TownKitchen,
@@ -202,12 +223,6 @@ pub struct TownHome {
 }
 
 impl TownHome {
-    /// Whether there is anything to cook with. What it uses is in the home's
-    /// steady draw of power, or of gas where they have a bottle.
-    fn can_cook(&self) -> bool {
-        !self.tenancy.evicted && (self.power_bill.connected || self.gas.kg > 0.0)
-    }
-
     /// Let it to `tenant`, who starts with nothing owed.
     pub(super) fn let_afresh(&mut self, tenant: &str) {
         self.tenancy = Tenancy::new(self.tenancy.house_label.clone(), tenant, 0);
@@ -473,6 +488,7 @@ impl IslandLife {
                 school_bill: BillingAccount::new(),
                 care_due: 0.0,
                 gas: HomeGas::default(),
+                fire: HomeFire::default(),
                 kitchen: TownKitchen::default(),
                 owner: None,
             })
@@ -686,28 +702,10 @@ impl IslandLife {
         }
     }
 
-    /// How warm electric heating keeps a home (°C). Its power is in the
-    /// average the meters already charge.
-    pub(super) fn electric_home_c(&self) -> Result<f64, IslandLifeError> {
-        Ok(self.housing_models()?.electric_home_c)
-    }
-
     /// Those whose home in the town has power.
     pub(super) fn town_homes_with_power(&self) -> BTreeSet<String> {
-        let Some(housing) = self.housing.as_ref().filter(|h| h.power.is_some()) else {
-            return BTreeSet::new();
-        };
-        let powered: BTreeSet<&str> = housing
-            .homes
-            .iter()
-            .filter(|h| h.power_bill.connected && !h.tenancy.evicted)
-            .map(|h| h.household.as_str())
-            .collect();
-        self.town_households()
-            .into_iter()
-            .filter(|(household, _)| powered.contains(housing.under_whose_roof(household)))
-            .flat_map(|(_, members)| members)
-            .collect()
+        let plant = self.housing.as_ref().is_some_and(|h| h.power.is_some());
+        self.those_whose_home(|h| plant && h.power_bill.connected)
     }
 
     /// What `id`, sitting down at home in the town, can eat now of what is in
@@ -721,14 +719,15 @@ impl IslandLife {
         dt_s: f64,
     ) -> Result<f64, IslandLifeError> {
         let household = self.town_household(id);
-        let Some(index) = self.housing.as_ref().and_then(|housing| {
+        let Some((index, roof, has_gas)) = self.housing.as_ref().and_then(|housing| {
             let household = household.as_deref()?;
             let roof = housing.under_whose_roof(household);
-            let mut homes = housing.homes.iter();
-            homes
-                .any(|h| h.household == roof && h.can_cook())
-                .then(|| housing.homes.iter().position(|h| h.household == household))
-                .flatten()
+            let home = housing.homes.iter().find(|h| h.household == roof)?;
+            let index = housing
+                .homes
+                .iter()
+                .position(|h| h.household == household)?;
+            (!home.tenancy.evicted).then(|| (index, roof.to_string(), home.gas.kg > 0.0))
         }) else {
             return Ok(f64::INFINITY);
         };
@@ -750,6 +749,13 @@ impl IslandLife {
             Some(dish) => dish,
             None => {
                 let (food_kgc, days) = self.a_meal_in_town(id, models.cooking_s_per_person_day)?;
+                if !has_gas {
+                    let wood_kg = self.burner_spec()?.cooking_kg(days);
+                    if self.home_firewood_kg(&roof) < wood_kg {
+                        return Ok(f64::INFINITY);
+                    }
+                    self.burn_home_firewood(&roof, wood_kg)?;
+                }
                 TownDish {
                     food_kgc,
                     left_s: days * models.cooking_s_per_person_day,
@@ -825,15 +831,6 @@ impl IslandLife {
             return Ok(());
         }
         let home_kw = self.housing_models()?.home_kw;
-        let cooking_kw = self.bottled_gas_models()?.cooking_kw;
-        // A home with gas cooks on it.
-        let draw_kw = |home: &TownHome| {
-            if home.gas.kg > 0.0 {
-                (home_kw - cooking_kw).max(0.0)
-            } else {
-                home_kw
-            }
-        };
         let lived_in = self.town_households();
         // Nobody has been round it for a week: it has shut itself down.
         let shut_down = self.is_neglected(town::POWER);
@@ -860,10 +857,10 @@ impl IslandLife {
                 h.power_bill.connected && !h.tenancy.evicted && lived_in.contains_key(&h.household)
             })
             .collect();
-        let demand_kw = drawing.iter().map(|h| draw_kw(h)).sum();
+        let demand_kw = drawing.len() as f64 * home_kw;
         let served = power.run(river, demand_kw, hours);
         for home in &mut drawing {
-            let kwh = draw_kw(home) * served * hours;
+            let kwh = home_kw * served * hours;
             home.meters.record_electricity(kwh);
         }
         Ok(())

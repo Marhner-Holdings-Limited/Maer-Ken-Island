@@ -200,7 +200,7 @@ fn townspeople_at_home_have_curtains_and_a_lamp() {
             town_homes: Some(&homes),
             settled,
             heating: mk_engine::regional::humans::Heating {
-                town: Some((18.0, powered)),
+                town_lit: Some(powered),
                 ..Default::default()
             },
             ..ctx(b, &b.energy)

@@ -36,6 +36,12 @@ fn island_biomass_starts_at_its_equilibrium_and_does_not_drift_over_centuries() 
         + life.stall_vegetables_kg() * composition(Material::Vegetables).carbon_per_kg;
     *life.ecology.biomass_kgc_m2.get_mut(row, col) +=
         dug_kgc / life.domain.cell_area_m2(mk_island::DomainLevel::Medium);
+    // So has the homes' first firewood, out of the town's trees.
+    let (row, col) = life.town_cell.expect("the island has a town");
+    let felled_kgc =
+        life.materials.stock_kg(Material::Wood) * composition(Material::Wood).carbon_per_kg;
+    *life.ecology.biomass_kgc_m2.get_mut(row, col) +=
+        felled_kgc / life.domain.cell_area_m2(mk_island::DomainLevel::Medium);
     let start = life.ecology.biomass_kgc_m2.data().to_vec();
     let total = |v: &[f64]| v.iter().sum::<f64>();
     assert!(total(&start) > 0.0, "the island has producers");

@@ -10,6 +10,9 @@
 - **Release, Slow, Render, Benchmark & Audit Verification (2026-12-03, `48c1798` + `WEEK_DIGEST` re-pin):**
   - `--release` `slow_a_year_of_island_weather_matches_the_reference_packs`: **1/1 passed** (`62.78s`).
   - `--release` `slow_a_week_on_the_island_matches_the_reference_packs`: **1/1 passed** (`92.70s`), owner-approved re-pin to `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5` (`28,563` audits, `0` shortfalls, `108` economy events, `200,000` trees, `471 g C/m²/yr`).
+  - Re-pinned 2027-01-01 to `94f7936440695670b8482d72bc094fbf2c3c3057cff54a09c516b9c14b0f601a`:
+    everything is Gem-D's, and every home has a log burner and firewood (D61, D106). 199,046 audits
+    closed, no food or water shortfalls.
   - Re-pinned 2027-01-01 to `21f5411589753cf338f5dbe268a4992ea22b257f1ab86a497ab81f6e2f576bc1`:
     the town's families are founded with brothers and sisters at least a pregnancy and its
     infertile months apart, and mothers make milk for each of their babies. 195,565 audits
@@ -577,7 +580,7 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
   themselves** whether to offer homes and businesses for sale to villagers, and a villager who
   can afford one decides whether to buy (upstream first: buying and selling in the human mind).
   Wages come with benefits appropriate to the job and workplace, from a cited source.
-- **Decided (owner, 2026-10-15):** every enterprise is owned **50/50** by Gem-D and Gem-K;
+- **Decided (owner, 2026-10-15):** every enterprise is owned **50/50** by Gem-D and Gem-K (replaced 2027-01-01: everything is Gem-D's, who starts with $20 million);
   **50%** of each month's profit is paid out and the other half kept by the business to grow;
   the **bank takes deposits and lends** (to villagers buying homes or businesses, at a sourced NZ
   rate); each founder starts with **NZ median household net worth** (sourced, from Stats NZ).
@@ -599,7 +602,7 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
   that stops paying is cut off.
 - **Done 2026-10-22:** `IslandLife` carries `IslandEconomy` (`regional/economy/island.rs`) in its
   state, snapshot and digest. The books open with each founder's sourced deposit and a Gem
-  Petroleum business, owned 50/50, when the island has oil. Each local month the bank takes its
+  Petroleum business, owned 50/50 (Gem-D's alone since 2027-01-01), when the island has oil. Each local month the bank takes its
   instalments, every business closes its month and pays dividends, and the money audit must close.
   The estate pays Gem Petroleum for each depot delivery at MBIE's weekly adjusted retail diesel
   price (16 October 2026, 321.7 c/L, `industry/prices.json`), the founders half each; the depot
@@ -682,7 +685,7 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
   its premises, so the town's size is an outcome, not a setting.
 - **Residence (owner, 2026-10-13):** everyone who is not a founder, a founder's child or estate
   staff lives in the town. The town's homes and businesses, its doctors and hospital, its bank
-  and its power company all belong to Gem-D and Gem-K.
+  and its power company all belong to Gem-D (since 2027-01-01).
 - **A growing country, not built towns (owner, 2026-10-13):** the simulation founds no further
   towns. People have free will: they may quit their jobs, leave their rented home, travel the
   island and live where they choose -- in a stick hut they build themselves if that is what they
@@ -827,7 +830,7 @@ Ordered by what most changes the founders' daily life:
 | R1 | Water at home: a rainwater tank filled by simulated rain on the house roof, sized from the estate's own climate (ESR 2021 use, Harrison Grierson 2011 inflow model); people away from home drink where they find water; a dry tank means fetching by hand | work §3.2 | Tank done (PR #10, D42); R1b fetching by hand with two 20 L jerrycans when dry done (PR #12) |
 | R2 | Mass-based carrying and real containers: load limits by body mass, pace and energy by load | work §3.1, §2.2 | In part (2026-10-14): load limits by body mass; pace under load from measured self-selected speeds; energy by load from Pandolf's equation for water fetched by hand. Open: a general mass inventory of what each person holds, and baskets, sacks and packs |
 | R3 | An edible food base: edible fractions, foraging with a food store at home, seasonal and soil-limited plant production (D31) | earth Steps 1-2, work §3.3 | Started (#42, D57): people eat only a forest's fruit and seed, grown at NPP times Ward et al. 2025's reproductive allocation, not its wood. A meal is now gathered before it is eaten: the walk to the food and back, and the meal's energy over Kelly's (2013, Table 3-4) acorn return rate, 821 kcal/h, at the Compendium's foraging MET. At home the household keeps a food store: one trip gathers what everyone at home owes, carried back within the forager's sustainable load (R2), and the others eat from the store (2026-10-15). Search time on top of Kelly's post-encounter rate: 0.5 h per hour of handling, from O'Connell and Hawkes's (1984) Alyawara fruit trips (2026-10-22). That search now slows as the cell is picked over: Holling's (1959) disc equation finds food in proportion to how much there is, so search is the measured 0.5 h times a year's crop over what is left (2026-10-23). Left: spoilage, bracken and raupo once their extent per cell is sourced, seasonality, soil limits (D31) |
-| R4 | Firewood, drying (D40), fire and cooking | work §3.4, §2.5-2.6 | In part: logs dry (D40); splitting done 2026-10-23 (D63), only split wood burns; the house's log burner with a wetback cooks and warms the water at HEEP's solid-fuel rates (942 and 908 kWh a year, D59, 2026-10-23; the owner ruled out the gas stove), and heats the lounge when somebody there is cold (2026-12-29, D52). Meals are cooked for whoever is at home, when somebody sits down to one, by whoever sits down first, in the town's homes too (2026-12-30, D59). Open: the wetback as a hot-water store, fire tending and fetching time; buying a gas or electric stove (upstream `ActionKind::Buy`) |
+| R4 | Firewood, drying (D40), fire and cooking | work §3.4, §2.5-2.6 | In part: logs dry (D40); splitting done 2026-10-23 (D63), only split wood burns; the house's log burner with a wetback cooks and warms the water at HEEP's solid-fuel rates (942 and 908 kWh a year, D59, 2026-10-23; the owner ruled out the gas stove), and heats the lounge when somebody there is cold (2026-12-29, D52). Meals are cooked for whoever is at home, when somebody sits down to one, by whoever sits down first, in the town's homes too (2026-12-30, D59). Every town home and cottage has had its own log burner and wetback since 2027-01-01, with firewood from Gem Forestry (`regional/home_fires.rs`, D106). Open: the wetback as a hot-water store, fire tending and fetching time; buying a gas or electric stove (upstream `ActionKind::Buy`) |
 | R5 | Every action takes its real time (D9): gather, mine, build with delivered materials and visible progress, craft chains; skill improves with practice (power law) | work §3.5-3.8 | Started (2026-10-14): mining a placer is timed (D9); the first building, a 10 m² firewood shed, takes its timber from the store's seasoned wood and the packs' timber-frame hours with the powered saw (D60); the starting estate counts as pre-built (D60, the owner's ruling). Breaking out building stone is timed, and a stone house takes 62 t of it (2026-12-29, D87). Open: gathering clay, sand and gravel, hauling, a covered stack's drying, craft chains, skill |
 | R6 | Senses and perception as things (sight, hearing, smell, taste, touch and pain from injury), memory of places, and choices that use memory, emotion, goals and personality | humans ranks 1, 3 | Started 2026-12-29: in the dark, from the end of dusk, people see only the ground they stand on (D86), and people talk to and touch only those who are with them, not somebody 2 km off (D89). Memory of places done (D47). Open: hearing anything but talk, smell, taste, weather and eyesight; the rest of the choices, personality among them (tried and taken out on 2026-12-30, D47) |
 | R7 | Emotion by appraisal with mood; per-person bonds and cooperation (bonds from time spent talking, and telling each other of food and water: done 2026-12-26, D49; giving a hungry friend a meal: done 2026-12-29; two sharing a job of felling or building, and a household building its hut together: done 2026-12-30; friends joining in at a hut: done 2026-12-30, D92; trust: not); teaching (tasks: done 2026-12-29, D64; techniques: building in stone comes from building and from lessons, done 2026-12-29, D46; the hand-made recipes: not); dependent children (fed by their carers: done 2026-12-29, D85; learning to move and to speak: done 2026-12-30, D50); invention from experience, not a timer | humans ranks 2, 4-6 | Open |

@@ -13,6 +13,7 @@ use mk_engine::regional::actions::{
 use mk_engine::regional::economy::enterprise::Payslip;
 use mk_engine::regional::economy::money::Holder;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
+use mk_engine::regional::materials::Material;
 use mk_engine::regional::town::{HOMES, POWER};
 use mk_island::{IslandProfile, IslandScenario};
 
@@ -333,7 +334,13 @@ fn homes_and_bills_survive_a_save() {
 #[test]
 fn a_town_saved_before_it_had_homes_is_given_them() {
     let mut old = snapshot();
-    old.housing = None;
+    // No homes, so no home has firewood.
+    for home in old.housing.take().unwrap().homes {
+        let wood = old.society.holding(&home.household, Material::Wood);
+        old.society
+            .debit_holding(&home.household, Material::Wood, wood)
+            .unwrap();
+    }
     let life = IslandLife::restore(canon(), old).expect("an old save loads");
     assert!(!life.housing.as_ref().unwrap().homes.is_empty());
 }

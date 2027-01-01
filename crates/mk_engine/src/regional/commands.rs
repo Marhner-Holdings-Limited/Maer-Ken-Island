@@ -64,7 +64,7 @@ pub enum IslandCommand {
     /// Call payday now. The pay still has to be processed by each business's
     /// administration team, or its owners until it has one.
     RunEnterprisePayroll,
-    /// The owner approves moving `cents` from the founders, half each, into a
+    /// The owner approves moving `cents` from the estate's owners into a
     /// business the founders own, so that it can pay its staff.
     FundEnterprise { enterprise: String, cents: i64 },
     /// The owner approves the founders offering an administrator's job at a

@@ -47,6 +47,10 @@ pub struct WoodBurnerSpec {
     /// Effort of doing so (MET).
     #[serde(default)]
     pub cooking_met: f64,
+    /// Gross wood energy a year a house heated by wood burns to keep warm
+    /// (kWh): what a woodstore is filled by, not what a cold room takes.
+    #[serde(default)]
+    pub heating_kwh_per_year: f64,
     /// Gross wood energy a year for the wetback (kWh).
     pub wetback_kwh_per_year: f64,
     /// Net calorific value of air-dry wood (kWh/kg).
@@ -104,6 +108,7 @@ impl WoodBurnerSpec {
                 .item(d, "cooking_met")
                 .and_then(|i| i.point())
                 .ok_or("cooking_met")?,
+            heating_kwh_per_year: use_kwh("heating")?,
             wetback_kwh_per_year: use_kwh("wetback")?,
             wood_kwh_per_kg,
             loss_w_m2_k: heating("heat_loss_w_per_m2_k")?,
@@ -131,6 +136,11 @@ impl WoodBurnerSpec {
     /// home (kg/s).
     pub fn burn_kg_per_s(&self) -> f64 {
         self.wetback_kwh_per_year / self.wood_kwh_per_kg.max(f64::MIN_POSITIVE) / EARTH_YEAR_S
+    }
+
+    /// Wood a house burns to keep warm, averaged over the year (kg/s).
+    pub fn heating_kg_per_s(&self) -> f64 {
+        self.heating_kwh_per_year / self.wood_kwh_per_kg.max(f64::MIN_POSITIVE) / EARTH_YEAR_S
     }
 
     /// Wetback thermal energy delivered to the hot-water cylinder (kWh) over

@@ -48,11 +48,10 @@ fn the_town_founds_the_same_way_from_the_same_seed() {
 #[test]
 fn all_founder_enterprises_staff_house_pay_and_audit_cleanly() {
     use mk_engine::regional::economy::enterprise::PayReference;
-    use mk_engine::regional::economy::island::{IslandEconomy, FOUNDERS, PETROLEUM};
-    use mk_engine::regional::economy::money::{FinanceReference, Holder};
+    use mk_engine::regional::economy::island::{IslandEconomy, PETROLEUM};
+    use mk_engine::regional::economy::money::Holder;
 
     let lib = library();
-    let finance = FinanceReference::from_reference(&lib).unwrap();
     let pay = PayReference::from_reference(&lib).unwrap();
     let demography = town::Demography::from_reference(&lib).unwrap();
 
@@ -76,7 +75,7 @@ fn all_founder_enterprises_staff_house_pay_and_audit_cleanly() {
     assert_eq!(houses.len(), founded.households.len());
     assert!(houses.iter().all(|h| h.bedrooms >= 1));
 
-    let mut economy = IslandEconomy::open(&finance, 12 * 1_000, 0, &[PETROLEUM]).unwrap();
+    let mut economy = IslandEconomy::open(12 * 1_000, 0, &[PETROLEUM]).unwrap();
     for name in [
         town::HEALTH,
         town::SCHOOL,
@@ -134,12 +133,10 @@ fn all_founder_enterprises_staff_house_pay_and_audit_cleanly() {
         );
     }
 
-    // Monthly close & 50/50 founder dividends still audit cleanly.
+    // The month closes and its dividends still audit cleanly.
     let closes = economy.advance(1_000, &pay).unwrap();
     assert_eq!(closes.len(), enterprise_names.len());
-    for f in FOUNDERS {
-        assert!(economy.ledger.balance(&Holder::Person(f.into())) > 0);
-    }
+    assert!(economy.ledger.balance(&Holder::Person("Gem-D".into())) > 0);
     economy.ledger.audit().unwrap();
 
     // Business expansion grows the town and house count deterministically.

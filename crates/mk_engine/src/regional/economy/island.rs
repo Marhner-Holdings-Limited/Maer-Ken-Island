@@ -1,5 +1,5 @@
 //! The island's money as `IslandLife` runs it (Phase 4b Task 7, D61, D62):
-//! the founders' deposits, the bank, the businesses the island has, and the
+//! Gem-D's opening deposit, the bank, the businesses the island has, and the
 //! monthly round of loan instalments, month closes and dividends, with the
 //! money audit closed after each month.
 
@@ -11,11 +11,8 @@ use super::enterprise::{
 use super::market::{MeteredBill, Meters, Tariffs};
 use super::money::{
     founders_shares, pass_share_on, split_by_share, BillingAccount, Cents, FinanceReference,
-    Holder, MoneyError, MoneyLedger,
+    Holder, MoneyError, MoneyLedger, OPENING_CENTS,
 };
-
-/// The founders, who own every business (the owner, 2026-10-15).
-pub const FOUNDERS: [&str; 2] = ["Gem-D", "Gem-K"];
 
 /// The business that runs the oil fields and the refinery (Task 4, D58).
 pub const PETROLEUM: &str = "Gem Petroleum";
@@ -51,12 +48,12 @@ pub struct IslandEconomy {
     #[serde(default)]
     pub next_payroll_s: Option<u64>,
     /// Who owns the founders' estate, its homes and any business opened from
-    /// it, by share: the founders, then their heirs.
-    #[serde(default = "founders_shares", skip_serializing_if = "are_the_founders")]
+    /// it, by share: Gem-D, then their heirs.
+    #[serde(default = "founders_shares", skip_serializing_if = "is_gem_d")]
     pub owners: Vec<(Holder, f64)>,
 }
 
-fn are_the_founders(owners: &[(Holder, f64)]) -> bool {
+fn is_gem_d(owners: &[(Holder, f64)]) -> bool {
     owners == founders_shares()
 }
 
@@ -128,22 +125,12 @@ pub struct RentSettlement {
 }
 
 impl IslandEconomy {
-    /// Open the books at `now_s`: each founder's sourced opening deposit, and
-    /// the named businesses, owned 50/50 by the founders.
-    pub fn open(
-        finance: &FinanceReference,
-        year_s: u64,
-        now_s: u64,
-        enterprises: &[&str],
-    ) -> Result<Self, IslandEconomyError> {
+    /// Open the books at `now_s`: what Gem-D starts with, and the named
+    /// businesses, all theirs.
+    pub fn open(year_s: u64, now_s: u64, enterprises: &[&str]) -> Result<Self, IslandEconomyError> {
         let mut ledger = MoneyLedger::default();
-        for founder in FOUNDERS {
-            ledger.issue(
-                now_s,
-                Holder::Person(founder.to_string()),
-                finance.founder_opening_cents,
-                "opening net worth",
-            )?;
+        for (owner, cents) in split_by_share(OPENING_CENTS, &founders_shares()) {
+            ledger.issue(now_s, owner, cents, "opening deposit")?;
         }
         let month_s = (year_s / 12).max(1);
         Ok(Self {
@@ -556,7 +543,7 @@ impl IslandEconomy {
         true
     }
 
-    /// Sell a town home from the founders (50/50) to `buyer`. If `buyer` lacks
+    /// Sell a town home from the estate's owners to `buyer`. If `buyer` lacks
     /// the full `price_cents` and `mortgage_months` is `Some(months)` with
     /// `months > 0`, the bank lends the shortfall at `finance.lending_rate`.
     pub fn sell_home_to_villager(
@@ -582,7 +569,7 @@ impl IslandEconomy {
         Ok(())
     }
 
-    /// Sell `enterprise_name` from the founders (50/50) to `buyer`, optionally
+    /// Sell `enterprise_name` from the estate's owners to `buyer`, optionally
     /// financing any shortfall via a bank loan, and transfer 100% of future
     /// shareholder dividends to `buyer`.
     pub fn sell_enterprise_to_villager(
@@ -687,8 +674,7 @@ impl IslandEconomy {
     }
 
     /// The estate buys `cents` of diesel from the petroleum business, the
-    /// founders paying half each (their household is both of theirs). Both
-    /// shares are paid or neither: a household that cannot pay the whole
+    /// owners paying by share. All the shares are paid or none: a household that cannot pay the whole
     /// price is refused, and nothing moves.
     pub fn sell_diesel(&mut self, at_s: u64, cents: Cents) -> Result<(), IslandEconomyError> {
         self.sell_fuel(at_s, cents, "diesel")
@@ -726,8 +712,8 @@ impl IslandEconomy {
         Ok(())
     }
 
-    /// Founders fund a capital expansion or renovation for `enterprise_name`,
-    /// paying half each (`Gem-D` pays the larger half of an odd cent).
+    /// The estate's owners fund a capital expansion or renovation for
+    /// `enterprise_name`, each by their share.
     /// Checked atomically before any transfer; booked directly to the
     /// enterprise's account rather than operating income.
     pub fn fund_capital_expansion(
@@ -791,25 +777,19 @@ mod tests {
     use super::*;
     use crate::validation::{default_reference_dir, ReferenceLibrary};
 
-    fn finance() -> FinanceReference {
-        let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
-        FinanceReference::from_reference(&library).unwrap()
-    }
-
     #[test]
     fn the_books_open_with_the_founders_deposits_and_close_each_month() {
-        let finance = finance();
         let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
         let pay = PayReference::from_reference(&library).unwrap();
         let year_s = 12 * 1_000;
-        let mut economy = IslandEconomy::open(&finance, year_s, 0, &[PETROLEUM]).unwrap();
-        assert_eq!(economy.ledger.issued(), 2 * finance.founder_opening_cents);
+        let mut economy = IslandEconomy::open(year_s, 0, &[PETROLEUM]).unwrap();
+        assert_eq!(economy.ledger.issued(), OPENING_CENTS);
         assert!(
             economy.advance(999, &pay).unwrap().is_empty(),
             "the month runs on"
         );
 
-        // A month of takings: half the profit goes to the founders.
+        // A month of takings: half the profit goes to Gem-D.
         let company = economy.enterprise(PETROLEUM).unwrap().holder();
         economy
             .ledger
@@ -821,20 +801,17 @@ mod tests {
         assert_eq!(closes[0].profit, 10_000);
         assert_eq!(
             closes[0].dividends,
-            vec![
-                (Holder::Person("Gem-D".into()), 2_500),
-                (Holder::Person("Gem-K".into()), 2_500)
-            ]
+            vec![(Holder::Person("Gem-D".into()), 5_000)]
         );
         assert_eq!(closes[1].profit, 0);
 
-        // The estate's diesel: half from each founder, takings for the month.
+        // The estate's diesel: Gem-D pays, takings for the month.
         let before = economy.ledger.balance(&Holder::Person("Gem-D".into()));
-        assert_eq!(economy.diesel_budget(), Some(2 * before));
+        assert_eq!(economy.diesel_budget(), Some(before));
         economy.sell_diesel(2_600, 1_001).unwrap();
         assert_eq!(
             economy.ledger.balance(&Holder::Person("Gem-D".into())),
-            before - 501
+            before - 1_001
         );
         assert_eq!(economy.enterprise(PETROLEUM).unwrap().month_income, 1_001);
 
@@ -848,22 +825,16 @@ mod tests {
     }
 
     #[test]
-    fn founders_can_fund_capital_expansion_atomically_without_distorting_profit() {
-        let finance = finance();
-        let mut economy = IslandEconomy::open(&finance, 12 * 1_000, 0, &[PETROLEUM]).unwrap();
+    fn owners_can_fund_capital_expansion_atomically_without_distorting_profit() {
+        let mut economy = IslandEconomy::open(12 * 1_000, 0, &[PETROLEUM]).unwrap();
         let d_before = economy.ledger.balance(&Holder::Person("Gem-D".into()));
-        let k_before = economy.ledger.balance(&Holder::Person("Gem-K".into()));
 
         economy
             .fund_capital_expansion(100, PETROLEUM, 1_001, "expand refinery")
             .unwrap();
         assert_eq!(
             economy.ledger.balance(&Holder::Person("Gem-D".into())),
-            d_before - 501
-        );
-        assert_eq!(
-            economy.ledger.balance(&Holder::Person("Gem-K".into())),
-            k_before - 500
+            d_before - 1_001
         );
         assert_eq!(
             economy
@@ -875,7 +846,7 @@ mod tests {
         assert_eq!(economy.enterprise(PETROLEUM).unwrap().month_income, 0);
 
         // Insufficient funds or unknown enterprise or non-positive amount fail atomically.
-        let too_much = 2 * d_before + 10;
+        let too_much = d_before + 10;
         assert!(matches!(
             economy.fund_capital_expansion(200, PETROLEUM, too_much, "too big"),
             Err(IslandEconomyError::Money(MoneyError::Insufficient { .. }))

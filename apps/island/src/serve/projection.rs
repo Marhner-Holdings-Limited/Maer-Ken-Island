@@ -1396,6 +1396,10 @@ pub struct TownHomeView {
     pub arrears_written_up: bool,
     /// Cooking gas left in its bottle (kg).
     pub gas_kg: f64,
+    /// Firewood stacked for its log burner (kg), and whether the living room
+    /// is being heated.
+    pub firewood_kg: f64,
+    pub fire_lit: bool,
 }
 
 /// Totals since the town's plant was switched on.
@@ -1513,6 +1517,8 @@ fn town(life: &IslandLife) -> TownView {
                 school_owed_cents: h.school_bill.owed,
                 arrears_written_up: h.tenancy.arrears_notice.is_some(),
                 gas_kg: h.gas.kg,
+                firewood_kg: life.home_firewood_kg(&h.household),
+                fire_lit: h.fire.heating,
             })
             .collect()
     });

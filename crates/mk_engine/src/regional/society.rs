@@ -22,6 +22,7 @@ use super::embodiment::{
     valid_identifier, CognitionProvider, EmbodimentError, MINIMUM_ADULT_CONSENT_AGE_YEARS,
 };
 use super::geophysics::RegionalGeophysics;
+use super::housing::TownHousing;
 use super::life::{IslandLife, IslandLifeError, WORK_DONE};
 use super::materials::{Material, MaterialLedger, ALL_MATERIALS};
 use super::town;
@@ -696,11 +697,17 @@ impl SocietyState {
         humans: &HumanSystem,
         materials: &MaterialLedger,
         money: Option<&IslandEconomy>,
+        housing: Option<&TownHousing>,
         domain: &IslandDomain,
         geophysics: &RegionalGeophysics,
     ) -> Result<(), SocietyError> {
+        // A person, a business, or a home with its firewood.
+        let is_a_home = |owner: &str| {
+            housing.is_some_and(|town| town.homes.iter().any(|h| h.household == owner))
+        };
         for (owner, map) in &self.holdings {
             if humans.registry.get_human(owner).is_none()
+                && !is_a_home(owner)
                 && money.is_none_or(|m| m.enterprise(owner).is_none())
             {
                 return Err(SocietyError::InvalidSnapshot(format!(
