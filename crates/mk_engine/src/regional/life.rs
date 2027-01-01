@@ -5143,11 +5143,9 @@ impl IslandLife {
             money.enable_payroll(self.sim_time_s);
             return Ok(());
         }
-        let finance = self.finance_reference()?;
         let has_oil = self.industry.as_ref().is_some_and(|c| !c.fields.is_empty());
         let enterprises: &[&str] = if has_oil { &[PETROLEUM] } else { &[] };
         let mut money = IslandEconomy::open(
-            &finance,
             self.canon.orbital_period_s.round() as u64,
             self.sim_time_s,
             enterprises,
@@ -9494,8 +9492,8 @@ mod tests {
         assert_eq!(looks(&old), before);
     }
 
-    /// The island keeps the founders' money (Task 7, D61): their sourced
-    /// deposits open the books, the oil business is theirs 50/50, each
+    /// The island keeps Gem-D's money (Task 7, D61): their deposit
+    /// opens the books, the oil business is theirs, each
     /// month closes and the money balances, and a restored island carries
     /// the books on.
     #[test]
@@ -9505,14 +9503,16 @@ mod tests {
         scenario.estate_patch.tree_cap = 200;
         let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
         let mut life = IslandLife::bootstrap(scenario, canon).expect("the island bootstraps");
-        let finance = FinanceReference::from_reference(life.labour.library()).unwrap();
         let economy = life.money.clone().expect("the books are open");
         // Town residents exist before the first simulation tick and must
         // already have physiques, including in the first saved snapshot.
         assert!(life.townsfolk.iter().all(|id| {
             life.physiques.genomes.contains_key(id) && life.physiques.fitness.contains_key(id)
         }));
-        assert_eq!(economy.ledger.issued(), 2 * finance.founder_opening_cents);
+        assert_eq!(
+            economy.ledger.issued(),
+            crate::regional::economy::money::OPENING_CENTS
+        );
         assert!(
             economy.enterprise(PETROLEUM).is_some(),
             "the island has oil"

@@ -139,7 +139,7 @@ impl IslandLife {
             return Ok(false);
         };
         let food = self.month_of_food_cents(&self.at_home_with(id), money.month_s)?;
-        let held = money.ledger.balance(&Holder::Person(id.to_string()));
+        let held = money.ledger.balance(&Holder::Person(self.purse_of(id)));
         Ok(held - food >= self.service_models()?.consultation_cents)
     }
 
@@ -216,6 +216,7 @@ impl IslandLife {
         if let Some(patient) = self.patient_of(id) {
             self.doctor_sees(&patient);
         }
+        let purse = self.purse_of(id);
         let (Some(housing), Some(money)) = (self.housing.as_mut(), self.money.as_mut()) else {
             return Ok(0);
         };
@@ -229,7 +230,7 @@ impl IslandLife {
         let mut account = BillingAccount::new();
         account.bill(now_s, fee);
         money
-            .pay_bill(now_s, id, &mut account, town::HEALTH, fee)
+            .pay_bill(now_s, &purse, &mut account, town::HEALTH, fee)
             .map_err(IslandLifeError::Economy)
     }
 }

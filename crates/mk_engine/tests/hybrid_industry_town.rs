@@ -23,9 +23,7 @@ use mk_engine::regional::ecology::RegionalEcologyState;
 use mk_engine::regional::economy::enterprise::PayReference;
 use mk_engine::regional::economy::island::{IslandEconomy, Tenancy, PETROLEUM};
 use mk_engine::regional::economy::market::{Meters, Tariffs};
-use mk_engine::regional::economy::money::{
-    BillingAccount, FinanceReference, Holder, MoneyError, Movement,
-};
+use mk_engine::regional::economy::money::{BillingAccount, Holder, MoneyError, Movement};
 use mk_engine::regional::embodiment::{AdmitExternalAccountRequest, DisconnectFallbackPolicy};
 use mk_engine::regional::geophysics::is_buildable_cell;
 use mk_engine::regional::industry::chain::{ChainModels, IndustryChain};
@@ -186,8 +184,6 @@ fn synthetic_field(model: &PetroleumModel) -> PetroleumField {
 #[test]
 fn petroleum_refinery_gas_plant_delivery_closes_carbon_oxygen_energy_and_money() {
     let models = ChainModels::load_default().expect("chain models load");
-    let library = ReferenceLibrary::load(&default_reference_dir()).expect("reference library");
-    let finance = FinanceReference::from_reference(&library).expect("finance");
 
     let mut chain = IndustryChain {
         fields: vec![synthetic_field(&models.petroleum)],
@@ -200,7 +196,7 @@ fn petroleum_refinery_gas_plant_delivery_closes_carbon_oxygen_energy_and_money()
     assert!(chain.gas.sales_gj > 0.0 && chain.gas.lpg_t > 0.0);
 
     let mut economy =
-        IslandEconomy::open(&finance, 288 * 36 * 3_600, 0, &[PETROLEUM]).expect("economy opens");
+        IslandEconomy::open(288 * 36 * 3_600, 0, &[PETROLEUM]).expect("economy opens");
     economy
         .ledger
         .issue(0, Holder::Person("ext-buyer".into()), 500_000, "wallet")
@@ -292,7 +288,6 @@ fn petroleum_refinery_gas_plant_delivery_closes_carbon_oxygen_energy_and_money()
 fn food_timber_estate_and_soil_nutrients_settle_into_material_ledger_and_economy() {
     let library = ReferenceLibrary::load(&default_reference_dir()).expect("reference library");
     let models = EnterpriseModels::from_reference(&library).expect("estate models");
-    let finance = FinanceReference::from_reference(&library).expect("finance");
 
     // Derive a depleted soil nutrient modifier (< 1.0) from SoilNutrientState.
     let mut life = island();
@@ -352,8 +347,8 @@ fn food_timber_estate_and_soil_nutrients_settle_into_material_ledger_and_economy
 
     let mut healthy_materials = MaterialLedger::new();
     let mut healthy_ledger = Ledger::new();
-    let mut economy = IslandEconomy::open(&finance, YEAR_S as u64, 0, &["food_timber_estate"])
-        .expect("economy opens");
+    let mut economy =
+        IslandEconomy::open(YEAR_S as u64, 0, &["food_timber_estate"]).expect("economy opens");
     let market = EstateMarketSettlement {
         enterprise_name: "food_timber_estate".to_string(),
         buyer_id: None,

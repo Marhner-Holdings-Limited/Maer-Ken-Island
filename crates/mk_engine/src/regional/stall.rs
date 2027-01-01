@@ -1,6 +1,6 @@
 //! The estate farm's shop: potatoes, meat and milk for wages.
 //!
-//! Gem-D and Gem-K's Gem Estate Farm grows potatoes by hand on their own
+//! Gem-D's Gem Estate Farm grows potatoes by hand on their own
 //! land and sells them from a stall with an honesty box, so nobody has to
 //! stand behind it. Potatoes come first because the island counts plant
 //! food at 75% water, close to a potato; a kilogram of flour is not.
@@ -995,7 +995,10 @@ impl IslandLife {
         let (Some(models), Some(money)) = (self.stall_models.as_ref(), self.money.as_ref()) else {
             return Ok([0.0; 4]);
         };
-        let cents = money.ledger.balance(&Holder::Person(id.to_string())).max(0) as f64;
+        let cents = money
+            .ledger
+            .balance(&Holder::Person(self.purse_of(id)))
+            .max(0) as f64;
         let [milk_kgc, meat_kgc, vegetable_kgc, potato_kgc] =
             FOODS.map(|food| composition(food).carbon_per_kg);
         let (milk_stock, meat_stock) = (self.stall_milk_kg(), self.stall_meat_kg());
@@ -1068,7 +1071,7 @@ impl IslandLife {
         let (Some(models), Some(money)) = (self.stall_models.as_ref(), self.money.as_ref()) else {
             return false;
         };
-        let cents = money.ledger.balance(&Holder::Person(id.to_string())) as f64;
+        let cents = money.ledger.balance(&Holder::Person(self.purse_of(id))) as f64;
         let least = |stock_kg: f64, cents_per_kg: f64| {
             stock_kg >= SMALLEST_SALE_KG && cents >= SMALLEST_SALE_KG * cents_per_kg
         };
@@ -1185,6 +1188,7 @@ impl IslandLife {
     pub(super) fn buy_food(&mut self, id: &str, wanted_kgc: f64) -> Result<(), IslandLifeError> {
         let basket = self.basket_kg(id, wanted_kgc)?;
         let now_s = self.sim_time_s;
+        let buyer = Holder::Person(self.purse_of(id));
         let mut bought = false;
         for (food, kg) in FOODS.into_iter().zip(basket) {
             let (Some(models), Some(money)) = (self.stall_models.as_ref(), self.money.as_mut())
@@ -1197,7 +1201,6 @@ impl IslandLife {
                 Material::Vegetables => (models.vegetable_cents_per_kg, "vegetables"),
                 _ => (models.cents_per_kg, "potatoes"),
             };
-            let buyer = Holder::Person(id.to_string());
             let cents = ((kg * cents_per_kg).round() as Cents).min(money.ledger.balance(&buyer));
             if kg < CRUMBS_KG || cents <= 0 {
                 continue;

@@ -26,8 +26,8 @@
 //! gone a month unpaid loses its power and water, unless it is still
 //! making regular payments and trying to keep up. See [`BillingAccount`].
 //!
-//! **Dividends** (the owner, 2026-10-15): every enterprise is owned 50/50 by
-//! Gem-D and Gem-K, and half of each month's profit is paid out; the rest
+//! **Dividends** (the owner, 2026-10-15): every enterprise is owned by
+//! Gem-D (2027-01-01), and half of each month's profit is paid out; the rest
 //! stays with the business. See [`pay_dividends`].
 //!
 //! Amounts are whole cents in `i64`: money is counted, never rounded away.
@@ -369,8 +369,6 @@ pub fn annuity_instalment(principal: Cents, annual_rate: f64, months: u32) -> Ce
 /// The island's sourced money figures (`industry/finance.json`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FinanceReference {
-    /// Each founder's opening deposit, in cents.
-    pub founder_opening_cents: Cents,
     /// The bank's lending rate, per year.
     pub lending_rate: f64,
 }
@@ -384,9 +382,6 @@ impl FinanceReference {
                 .ok_or_else(|| MoneyError::Reference(format!("industry/finance.json: {key}")))
         };
         Ok(Self {
-            founder_opening_cents: (point("median_household_net_worth_2024")?
-                * CENTS_PER_DOLLAR as f64)
-                .round() as Cents,
             lending_rate: point("new_mortgage_rate_2y_fixed_2026_04")?,
         })
     }
@@ -523,13 +518,13 @@ pub fn pay_dividends(
     Ok(paid)
 }
 
-/// The owner's default ownership of every enterprise: Gem-D and Gem-K,
-/// half each (2026-10-15).
+/// What Gem-D starts with: twenty million dollars (the owner, 2027-01-01).
+pub const OPENING_CENTS: Cents = 20_000_000 * CENTS_PER_DOLLAR;
+
+/// Who owns the estate, its homes and every business: Gem-D (the owner,
+/// 2027-01-01).
 pub fn founders_shares() -> Vec<(Holder, f64)> {
-    vec![
-        (Holder::Person("Gem-D".to_string()), 0.5),
-        (Holder::Person("Gem-K".to_string()), 0.5),
-    ]
+    vec![(Holder::Person("Gem-D".to_string()), 1.0)]
 }
 
 /// `cents` divided among `owners` by share: whole cents, with whatever
@@ -587,14 +582,14 @@ mod tests {
             assert_eq!(parts.iter().map(|(_, c)| c).sum::<Cents>(), cents);
         }
         assert_eq!(
-            split_by_share(100_001, &founders_shares()),
+            split_by_share(100_001, &halves()),
             vec![(person("Gem-D"), 50_001), (person("Gem-K"), 50_000)]
         );
     }
 
     #[test]
     fn a_dead_owners_share_goes_to_heirs_then_survivors_then_the_bank() {
-        let mut owners = founders_shares();
+        let mut owners = halves();
         pass_share_on(&mut owners, "Gem-D", &["Gem-K".into(), "child".into()]);
         assert_eq!(
             owners,
@@ -605,6 +600,10 @@ mod tests {
         assert_eq!(owners, vec![(person("child"), 1.0)]);
         pass_share_on(&mut owners, "child", &[]);
         assert_eq!(owners, vec![(Holder::Bank, 1.0)]);
+    }
+
+    fn halves() -> Vec<(Holder, f64)> {
+        vec![(person("Gem-D"), 0.5), (person("Gem-K"), 0.5)]
     }
 
     fn person(id: &str) -> Holder {
@@ -733,15 +732,7 @@ mod tests {
         ledger
             .issue(0, hydro.clone(), 1_000_000, "takings")
             .unwrap();
-        let paid = pay_dividends(
-            &mut ledger,
-            1,
-            &hydro,
-            400_001,
-            1_000_000,
-            &founders_shares(),
-        )
-        .unwrap();
+        let paid = pay_dividends(&mut ledger, 1, &hydro, 400_001, 1_000_000, &halves()).unwrap();
         // Half of 400,001 is 200,000 (the odd cent stays); each founder 100,000.
         assert_eq!(
             paid,
@@ -749,7 +740,7 @@ mod tests {
         );
         assert_eq!(ledger.balance(&hydro), 800_000);
         assert!(
-            pay_dividends(&mut ledger, 2, &hydro, -5, 800_000, &founders_shares())
+            pay_dividends(&mut ledger, 2, &hydro, -5, 800_000, &halves())
                 .unwrap()
                 .is_empty()
         );
@@ -757,10 +748,9 @@ mod tests {
     }
 
     #[test]
-    fn the_founders_open_with_the_sourced_net_worth_and_the_bank_lends_at_the_sourced_rate() {
+    fn the_bank_lends_at_the_sourced_rate() {
         let library = ReferenceLibrary::load(&crate::validation::default_reference_dir()).unwrap();
         let finance = FinanceReference::from_reference(&library).unwrap();
-        assert_eq!(finance.founder_opening_cents, 52_900_000);
         assert_eq!(finance.lending_rate, 0.0482);
     }
 

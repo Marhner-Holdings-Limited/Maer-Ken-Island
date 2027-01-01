@@ -117,17 +117,20 @@ fn the_estates_staff_live_in_their_own_cottages_on_the_estate_rent_free() {
     }
 }
 
-/// Gem-D and Gem-K own every business between them, half each, and nobody
-/// has bought a home from them yet.
+/// Gem-D owns every business and, since nobody has bought one yet, every home,
+/// and starts with twenty million dollars.
 #[test]
-fn the_founders_own_every_business_and_every_home() {
+fn gem_d_owns_every_business_and_every_home_and_has_twenty_million() {
     let life = started();
     let money = life.money.as_ref().unwrap();
     assert!(!money.enterprises.is_empty());
-    let halves = ["Gem-D", "Gem-K"].map(|id| (Holder::Person(id.into()), 0.5));
+    let gem_d = [(Holder::Person("Gem-D".into()), 1.0)];
     for business in &money.enterprises {
-        assert_eq!(business.shareholders, halves, "{}", business.name);
+        assert_eq!(business.shareholders, gem_d, "{}", business.name);
     }
+    assert_eq!(money.owners, gem_d);
+    assert_eq!(money.ledger.issued(), 2_000_000_000);
+    assert_eq!(money.ledger.balance(&gem_d[0].0), 2_000_000_000);
     let homes = &life.housing.as_ref().expect("homes").homes;
     assert!(homes.iter().all(|h| h.owner.is_none()));
 }
