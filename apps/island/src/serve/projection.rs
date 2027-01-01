@@ -811,6 +811,21 @@ impl IslandProjection {
                     height_m: dimensions::building_height(b.kind).height_m,
                     height_source: dimensions::building_height(b.kind).source.to_string(),
                 })
+                // The staff's cottages are houses too, though not on the
+                // founders' inventory.
+                .chain(life.staff_cottages.iter().map(|c| {
+                    let height = dimensions::building_height(
+                        mk_engine::organisms::property::PropertyBuildingKind::House,
+                    );
+                    mk_island_api::BuildingFootprint {
+                        name: c.label.clone(),
+                        kind: "Cottage".to_string(),
+                        rect_m: rect(&c.rect_m),
+                        rotation_deg: 0.0,
+                        height_m: height.height_m,
+                        height_source: height.source.to_string(),
+                    }
+                }))
                 .collect(),
             spaces: layout
                 .spaces
@@ -1098,11 +1113,12 @@ fn estate(life: &IslandLife) -> Estate {
         battery_capacity_kwh: energy.batteries.iter().map(|b| b.capacity_kwh).sum(),
         fuel_litres: energy.fuel_stores.iter().map(|s| s.litres).sum(),
         // Only where a created person may stand: the house is the
-        // founders' and their children's (`EstateLayout::is_house_space`).
+        // founders' and their children's, and a cottage its staff's.
         spaces: life
             .placed
             .layout
             .spaces_outside_house()
+            .filter(|s| !life.is_somebodys_home(s.id))
             .map(|s| SpaceChoice {
                 id: s.id.0,
                 label: s.label.clone(),

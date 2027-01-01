@@ -358,6 +358,16 @@ fn nobody_created_may_be_put_in_the_founders_house() {
         "a refused creation added somebody anyway"
     );
 
+    // Nor is anybody put in a cottage of the staff's.
+    let bedroom = life.staff_cottages[0].bedroom_spaces[0];
+    match life.create_human(somebody("Lodger", CreateLocation::EstateSpace(bedroom))) {
+        Err(CreateHumanError::Invalid(problems)) => assert!(
+            problems.iter().any(|p| p.contains("estate's staff")),
+            "{problems:?}"
+        ),
+        other => panic!("a cottage accepted a lodger: {other:?}"),
+    }
+
     // Anywhere else on the estate is fine.
     let (space, _) = a_space(&life);
     assert!(life

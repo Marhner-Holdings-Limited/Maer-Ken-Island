@@ -648,7 +648,7 @@ fn island_ui_model(kind: &str) -> Option<&'static str> {
 }
 
 /// Building kinds `island_ui` draws at their real size with no model on
-/// top (its `property::WITHOUT_MODELS`): there is no model of a garage, and
+/// top (its `property::WITHOUT_MODELS`): there is no model of a garage or a cottage, and
 /// drawing some other building's in its place would be a lie nobody could
 /// see.
-const WITHOUT_MODELS: [&str; 1] = ["Garage"];
+const WITHOUT_MODELS: [&str; 2] = ["Garage", "Cottage"];
