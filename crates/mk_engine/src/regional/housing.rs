@@ -31,6 +31,7 @@ use mk_island::DomainLevel;
 use serde::{Deserialize, Serialize};
 
 use super::bottled_gas::HomeGas;
+use super::economy::enterprise::PAY_PERIOD_S;
 use super::economy::island::Tenancy;
 use super::economy::market::Meters;
 use super::economy::money::{annuity_instalment, BillingAccount, Cents, Holder, CENTS_PER_DOLLAR};
@@ -114,7 +115,10 @@ impl HousingModels {
 /// Buying a home, and what the bank asks of whoever does.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HomeSaleModels {
-    pub price_cents: Cents,
+    /// What a home sells for on the market: the most anybody is asked for.
+    pub market_price_cents: Cents,
+    /// What one sells for here, in years of the middle household's pay.
+    pub years_of_pay: f64,
     /// The most the bank lends of the price, 0 to 1.
     pub max_loan_to_value: f64,
     /// The most it lends of a year's gross pay.
@@ -133,19 +137,37 @@ impl HomeSaleModels {
                 .ok_or_else(|| format!("industry/{key} is missing"))
         };
         Ok(Self {
-            price_cents: (point("median_house_price_nz_2025_12")? * CENTS_PER_DOLLAR as f64).round()
-                as Cents,
+            market_price_cents: (point("median_house_price_nz_2025_12")? * CENTS_PER_DOLLAR as f64)
+                .round() as Cents,
+            years_of_pay: point("affordable_median_multiple")?,
             max_loan_to_value: point("owner_occupier_loan_to_value_limit_2025")?,
             max_debt_to_income: point("owner_occupier_debt_to_income_limit_2024")?,
         })
     }
 
+    /// What a home sells for where households are paid `yearly_pay`, each.
+    /// Nobody having been paid, it is what the market asks.
+    pub fn price_cents(&self, mut yearly_pay: Vec<f64>) -> Cents {
+        yearly_pay.retain(|pay| *pay > 0.0);
+        if yearly_pay.is_empty() {
+            return self.market_price_cents;
+        }
+        yearly_pay.sort_by(f64::total_cmp);
+        let half = yearly_pay.len() / 2;
+        let middle = if yearly_pay.len() % 2 == 1 {
+            yearly_pay[half]
+        } else {
+            (yearly_pay[half - 1] + yearly_pay[half]) / 2.0
+        };
+        ((middle * self.years_of_pay).round() as Cents).min(self.market_price_cents)
+    }
+
     /// What somebody holding `held` and earning `yearly_pay` would have to
-    /// borrow to buy, or None if the bank would refuse them.
-    pub fn loan_cents(&self, held: Cents, yearly_pay: f64) -> Option<Cents> {
-        let loan = (self.price_cents - held.max(0)).max(0);
-        let allowed = (self.price_cents as f64 * self.max_loan_to_value)
-            .min(yearly_pay * self.max_debt_to_income);
+    /// borrow to buy at `price`, or None if the bank would refuse them.
+    pub fn loan_cents(&self, price: Cents, held: Cents, yearly_pay: f64) -> Option<Cents> {
+        let loan = (price - held.max(0)).max(0);
+        let allowed =
+            (price as f64 * self.max_loan_to_value).min(yearly_pay * self.max_debt_to_income);
         (loan as f64 <= allowed).then_some(loan)
     }
 }
@@ -1021,6 +1043,34 @@ impl IslandLife {
         HomeSaleModels::from_reference(self.labour.library()).map_err(missing)
     }
 
+    /// What the founders ask for a town home: so many years of what the
+    /// town's middle household is paid before tax, from the payslips of the
+    /// last year, or of as much of one as there has been.
+    pub fn home_price_cents(&self) -> Result<Cents, IslandLifeError> {
+        let models = self.home_sale_models()?;
+        let since = self.sim_time_s.saturating_sub(SECONDS_PER_YEAR as u64);
+        let mut household_of = BTreeMap::new();
+        for (household, members) in self.town_households() {
+            household_of.extend(members.into_iter().map(|id| (id, household.clone())));
+        }
+        let mut pay: BTreeMap<&str, f64> = BTreeMap::new();
+        let mut first_s = self.sim_time_s;
+        let slips = self.money.iter().flat_map(|m| &m.enterprises);
+        for slip in slips.flat_map(|e| &e.payslips) {
+            if slip.period_end_s <= since {
+                continue;
+            }
+            first_s = first_s.min(slip.period_end_s);
+            if let Some(household) = household_of.get(&slip.person) {
+                *pay.entry(household).or_default() += slip.gross as f64;
+            }
+        }
+        // The first payslip is for the fortnight before it.
+        let covered_s = (self.sim_time_s - first_s + PAY_PERIOD_S).min(SECONDS_PER_YEAR as u64);
+        let yearly = SECONDS_PER_YEAR / covered_s as f64;
+        Ok(models.price_cents(pay.into_values().map(|paid| paid * yearly).collect()))
+    }
+
     /// What reached `people` in wages after `since`.
     pub(super) fn paid_since(&self, people: &[String], since: u64) -> Cents {
         self.money
@@ -1052,6 +1102,10 @@ impl IslandLife {
     /// household owes rent or already owns it, or the bank would refuse them.
     /// A month's food for the household is never spent on the deposit.
     pub(super) fn home_loan_for(&self, id: &str) -> Result<Option<Cents>, IslandLifeError> {
+        self.home_loan_at(id, self.home_price_cents()?)
+    }
+
+    fn home_loan_at(&self, id: &str, price: Cents) -> Result<Option<Cents>, IslandLifeError> {
         let (Some(household), Some(housing), Some(money)) = (
             self.town_household(id),
             self.housing.as_ref(),
@@ -1082,7 +1136,7 @@ impl IslandLife {
         let held = money.ledger.balance(&Holder::Person(id.to_string())) - food;
         Ok(self
             .home_sale_models()?
-            .loan_cents(held, self.yearly_pay_cents(id)))
+            .loan_cents(price, held, self.yearly_pay_cents(id)))
     }
 
     /// Whoever of the town decides to buy the home they rent: they do when
@@ -1093,6 +1147,7 @@ impl IslandLife {
             return Ok(());
         }
         let finance = self.finance_reference()?;
+        let price = self.home_price_cents()?;
         for (_, members) in self.town_households() {
             for id in &members {
                 let willing = matches!(self.cognition_provider(id), CognitionProvider::Native)
@@ -1104,7 +1159,7 @@ impl IslandLife {
                 if !willing {
                     continue;
                 }
-                let Some(loan) = self.home_loan_for(id)? else {
+                let Some(loan) = self.home_loan_at(id, price)? else {
                     continue;
                 };
                 let month_s = self.money.as_ref().map_or(0, |m| m.month_s);
@@ -1134,7 +1189,7 @@ impl IslandLife {
         let Some(loan) = self.home_loan_for(id)? else {
             return Ok(0);
         };
-        let price = self.home_sale_models()?.price_cents;
+        let price = self.home_price_cents()?;
         let household = self.town_household(id);
         let finance = self.finance_reference()?;
         let now_s = self.sim_time_s;

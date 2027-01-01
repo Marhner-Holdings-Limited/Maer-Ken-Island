@@ -29,6 +29,11 @@
       "key": "trademe_lvr_2025",
       "citation": "Trade Me Property (2025). Reserve Bank to loosen mortgage lending rules, trademe.co.nz/c/property/article/reserve-bank-to-loosen-mortgage-lending-rules, retrieved 2026-12-28.",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "demographia2024",
+      "citation": "Cox W (2024). Demographia International Housing Affordability, 2024 Edition. Center for Demographics and Policy, Chapman University, housing affordability rating table; copy at coolpgh.pitt.edu/sites/default/files/demographia_international_housing_affordability_2024.pdf, retrieved 2027-01-01.",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -86,6 +91,17 @@
         "point": 0.0482
       },
       "note": "B30 April 2026: floating 5.54%, one year 4.52%, two years 4.82% (up from 4.54% in January 2026). Medium because read from an indexed copy, not the bank's own page."
+    },
+    {
+      "key": "affordable_median_multiple",
+      "description": "Highest median house price, as a multiple of the median household's yearly income before tax, rated affordable",
+      "unit": "years of household income",
+      "source": "demographia2024",
+      "confidence": "high",
+      "value": {
+        "point": 3.0
+      },
+      "note": "\"Affordable: 3.0 & Under\". The report says ratios of 3.0 or less were once usual in New Zealand."
     }
   ]
 }

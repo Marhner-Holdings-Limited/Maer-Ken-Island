@@ -116,3 +116,4 @@ Keep all three when adding tests.
 | 2026-12-31 | **Where the farm is:** on the founders' own land, which is thousands of acres; the town starts at the edge of it. |
 | 2026-12-31 | **Farm staff live on the estate**, in houses Gem-D provides. |
 | 2026-12-31 | **There is no current world:** the island is still being built, so nothing has to keep an old layout or an old save working. A new world must still save and restore. |
+| 2027-01-01 | **Town homes sell for three years of the middle household's pay** (a default, not yet confirmed by the owner). At the national price nobody could buy, and in one simulated year the founders' wages bill took them from $529,000 each to $193,000 while the town saved $502,000. |

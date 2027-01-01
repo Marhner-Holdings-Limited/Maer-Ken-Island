@@ -387,6 +387,57 @@ fn the_bank_wants_a_deposit_and_an_income() {
     );
 }
 
+/// At the national price nobody here could ever buy, so what the founders
+/// paid out in wages never came back to them.
+#[test]
+fn a_home_sells_for_what_people_here_can_pay() {
+    let mut life = island();
+    let market = life.home_price_cents().unwrap();
+    assert_eq!(market, 78_697_700, "nobody has been paid yet");
+    let (_, tenant) = first_home(&life);
+    let heads: Vec<String> = life
+        .town_households()
+        .into_values()
+        .map(|members| members[0].clone())
+        .collect();
+    life.sim_time_s += 366 * DAY;
+    // A year's pay by the fortnight, the middle household on $50,000.
+    for (n, who) in heads.iter().enumerate() {
+        let yearly = match n % 3 {
+            _ if *who == tenant => 5_000_000,
+            0 => 3_000_000,
+            1 => 5_000_000,
+            _ => 9_000_000,
+        };
+        earned(&mut life, who, yearly);
+    }
+    let business = life.money.as_mut().unwrap().enterprises.iter_mut().next();
+    business.unwrap().payslips[0].period_end_s -= 351 * DAY;
+    let price = life.home_price_cents().unwrap();
+    assert!((14_900_000..15_200_000).contains(&price), "{price}");
+
+    give_money(&mut life, &tenant, 4_000_000);
+    let founders = |life: &IslandLife| {
+        balance(life, Holder::Person("Gem-D".into()))
+            + balance(life, Holder::Person("Gem-K".into()))
+    };
+    let before = founders(&life);
+    for _ in 0..48 {
+        let bought = life.housing.as_ref().unwrap().homes[0].owner.is_some();
+        if bought || life.submit_native_timed_action(buy(&tenant)).is_ok() {
+            break;
+        }
+        life.advance(HOUR).unwrap();
+    }
+    life.advance(4 * HOUR).unwrap();
+    let home = &life.housing.as_ref().unwrap().homes[0];
+    assert_eq!(home.owner.as_deref(), Some(tenant.as_str()));
+    assert!(
+        founders(&life) > before + 10_000_000,
+        "and the founders are paid"
+    );
+}
+
 #[test]
 fn a_household_that_buys_its_home_owes_the_bank_and_no_more_rent() {
     let mut life = island();
