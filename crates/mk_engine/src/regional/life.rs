@@ -1135,6 +1135,7 @@ impl IslandLife {
         }
         // New, saved before the house had it, or before it heated a room.
         life.install_wood_burner()?;
+        life.stock_the_sea()?;
         // Saved before the island ran its oil fields, or newly built.
         life.install_industry()?;
         // Saved before the island kept money, or newly built.

@@ -9,6 +9,16 @@
       "key": "froese2017",
       "citation": "Froese, R., Demirel, N., Coro, G., Kleisner, K. M. and Winker, H. (2017). Estimating fisheries reference points from catch and resilience. Fish and Fisheries 18(3):506-526, doi:10.1111/faf.12190. Author manuscript, NOAA Institutional Repository (repository.library.noaa.gov/view/noaa/63055): Equations 1-2 (lines 139-150), MSY = r k / 4 (symbol list), Table 2.",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "beentjes2023",
+      "citation": "Beentjes, M.P.; MacGibbon, D.J.; Escobar-Flores, P. (2023). Inshore trawl survey of Canterbury Bight and Pegasus Bay, May-June 2022 (KAH2204). New Zealand Fisheries Assessment Report 2023/35, 147 p., Fisheries New Zealand (fs.fish.govt.nz/Doc/25547): Table 2 (survey area), Table 4A (estimated biomass, 30-400 m), section 2.8.1 (assumptions). Retrieved 2027-01-01.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "mbaru2012",
+      "citation": "Mbaru, E. K. (2012). An assessment of the Kenyan coastal artisanal fishery and implications for the introduction of FADs. MSc thesis, Rhodes University (aquadocs.org): Table 3.7, CPUE by gear and region, kg per fisher per hour. Retrieved 2027-01-01.",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -69,6 +79,117 @@
         "point": 0.25
       },
       "note": "Equation 2: below 0.25 k the surplus r(1 - B/k)B is multiplied by 4 B/k, 'a linear decline of recruitment below half of the biomass that is capable of producing MSY'."
+    },
+    {
+      "key": "inshore_fish_biomass_nz",
+      "description": "Estimated biomass of bony food fish on the east coast South Island shelf, 30-400 m deep, winter 2022",
+      "unit": "t",
+      "source": "beentjes2023",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "species",
+          "columns": [
+            "biomass_t"
+          ],
+          "rows": [
+            {
+              "label": "barracouta",
+              "values": [
+                16999
+              ]
+            },
+            {
+              "label": "red_gurnard",
+              "values": [
+                3410
+              ]
+            },
+            {
+              "label": "sea_perch",
+              "values": [
+                2164
+              ]
+            },
+            {
+              "label": "red_cod",
+              "values": [
+                1943
+              ]
+            },
+            {
+              "label": "giant_stargazer",
+              "values": [
+                1092
+              ]
+            },
+            {
+              "label": "tarakihi",
+              "values": [
+                1049
+              ]
+            },
+            {
+              "label": "silver_warehou",
+              "values": [
+                423
+              ]
+            },
+            {
+              "label": "ling",
+              "values": [
+                199
+              ]
+            },
+            {
+              "label": "lemon_sole",
+              "values": [
+                46
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Table 4A, 'All fish'. Sharks, skates, ghost shark and elephantfish are left out. Coefficients of variation are 16-44%. A relative, swept-area estimate that assumes every fish between the doors is caught and none swims above the net, of a stock that is already fished."
+    },
+    {
+      "key": "inshore_survey_area_nz",
+      "description": "Sea bed the same survey covers, 30-400 m deep",
+      "unit": "km2",
+      "source": "beentjes2023",
+      "confidence": "high",
+      "value": {
+        "point": 23339
+      },
+      "note": "Table 2, core strata total, 2018 km2 of untrawlable ground included."
+    },
+    {
+      "key": "inshore_survey_depths_nz",
+      "description": "Depths the same survey covers",
+      "unit": "m",
+      "source": "beentjes2023",
+      "confidence": "high",
+      "value": {
+        "range": {
+          "min": 30,
+          "max": 400
+        }
+      },
+      "note": "Section 2.1, core strata."
+    },
+    {
+      "key": "hook_and_line_catch_rate",
+      "description": "Fish one person lands in an hour with hook and line from a small boat",
+      "unit": "kg per fisher per hour",
+      "source": "mbaru2012",
+      "confidence": "low",
+      "value": {
+        "range": {
+          "min": 0.82,
+          "max": 1.51
+        }
+      },
+      "note": "Table 3.7, 'Hook and line', lowest and highest of four coastal regions. Warm-water reef fish; no rate for hand lines in New Zealand waters was found in kg per hour."
     }
   ]
 }

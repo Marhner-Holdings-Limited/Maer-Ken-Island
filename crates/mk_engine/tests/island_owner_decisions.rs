@@ -271,3 +271,26 @@ fn the_towns_utilities_and_homes_have_people_who_run_them() {
         assert!(!life.is_neglected(name));
     }
 }
+
+/// The sea round a new island holds the fish of a surveyed New Zealand shelf,
+/// enough to fish and not so many that they cannot be fished out.
+#[test]
+fn there_are_fish_in_the_sea_to_be_caught() {
+    let life = started();
+    let stock = &life.actions.fishery.as_ref().expect("fish").stock;
+    let sea_km2 = life
+        .physical
+        .geophysics
+        .land_mask
+        .data()
+        .iter()
+        .filter(|land| !**land)
+        .count() as f64
+        * life.domain.cell_area_m2(DomainLevel::Medium)
+        / 1.0e6;
+    let t_per_km2 = stock.biomass_t / sea_km2;
+    println!("{} t of fish in {sea_km2} km2 of sea", stock.biomass_t);
+    // 27,325 t over 23,339 km2, and only where the sea is as deep as there.
+    assert!(t_per_km2 > 0.0 && t_per_km2 <= 27_325.0 / 23_339.0);
+    assert_eq!(stock.landed_t, 0.0);
+}

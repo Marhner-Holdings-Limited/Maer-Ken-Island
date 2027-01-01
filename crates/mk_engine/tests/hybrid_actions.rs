@@ -644,6 +644,8 @@ fn coastal_fishing_depletes_regenerates_fish_stock_and_feeds_inhabitants() {
     let mut life = island();
     // No farm: what it kills for the shop would be counted with the catch.
     life.stall = None;
+    // This sea has no fish in it until the test puts them there.
+    life.actions.fishery = None;
     let (coast_land, dock_sea, _) = find_coastal_pair_and_open_sea(&life);
 
     let fisher_id = match life
