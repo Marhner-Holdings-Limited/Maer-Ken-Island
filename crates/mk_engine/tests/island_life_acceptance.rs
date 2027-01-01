@@ -396,7 +396,12 @@ const DAY: u64 = 86_400;
 /// (D69, D99 to D103), and for the fish, vegetables and smaller power plant
 /// (D70, D104, D105). The rest of the test passed first: 203,983 audits
 /// closed and nobody went short of food or water.
-const WEEK_DIGEST: &str = "c07209b024f524774f8276c226d90db6c1a7a2b64d045a11230f1e7621fbfda2";
+///
+/// Re-pinned again on 2027-01-01, from c07209b0..., when the town came to be
+/// founded with brothers and sisters a pregnancy apart and mothers to make
+/// milk for each of their babies (D85). The rest of the test passed first:
+/// 195,565 audits closed and nobody went short of food or water.
+const WEEK_DIGEST: &str = "21f5411589753cf338f5dbe268a4992ea22b257f1ab86a497ab81f6e2f576bc1";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

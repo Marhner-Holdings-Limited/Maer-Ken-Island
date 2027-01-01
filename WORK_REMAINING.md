@@ -10,6 +10,10 @@
 - **Release, Slow, Render, Benchmark & Audit Verification (2026-12-03, `48c1798` + `WEEK_DIGEST` re-pin):**
   - `--release` `slow_a_year_of_island_weather_matches_the_reference_packs`: **1/1 passed** (`62.78s`).
   - `--release` `slow_a_week_on_the_island_matches_the_reference_packs`: **1/1 passed** (`92.70s`), owner-approved re-pin to `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5` (`28,563` audits, `0` shortfalls, `108` economy events, `200,000` trees, `471 g C/m²/yr`).
+  - Re-pinned 2027-01-01 to `21f5411589753cf338f5dbe268a4992ea22b257f1ab86a497ab81f6e2f576bc1`:
+    the town's families are founded with brothers and sisters at least a pregnancy and its
+    infertile months apart, and mothers make milk for each of their babies. 195,565 audits
+    closed, nobody short of food or water.
   - Re-pinned 2027-01-01 to `c07209b024f524774f8276c226d90db6c1a7a2b64d045a11230f1e7621fbfda2`: fish off the coast, onions and pumpkins on the farm, a power plant the size of the town, animals that give no milk without feed, and newborns who judge what they find out by how it goes (D70, D99, D103 to D105).
   - Re-pinned 2027-01-01 to `272458505a65211197f6887e2d15ee2507bf119ad8b0fdc23b91ed3a4f364223`: the estate has staff, cottages, herds and a farm that feeds everyone, and the town has utilities staff and piped water (D69, D99 to D103).
   - Re-pinned 2026-12-31 to `f4a9975f1582b0ed641715201f39bc91742c16341412e97daf9c48b1cd2c8a1e`: people have migraine, and women cystitis (D97).
