@@ -5,6 +5,7 @@ pub mod advanced_memory;
 pub mod attention;
 pub mod attractor_control;
 pub mod autonomy;
+mod blows;
 pub mod body;
 pub mod bonds;
 pub mod brain_regions;
@@ -1451,6 +1452,12 @@ impl HumanSystem {
                 HARM_TARGET_EPOCH,
                 tick,
             ));
+            let how_bad = rng_registry.gen_f64_01(mk_core::rng::RngKey::new(
+                mk_core::rng::SubsystemId::Humans,
+                humans[source_index].profile.human_id.0 as u32,
+                blows::BLOW_EPOCH,
+                tick,
+            ));
             let target_index = who_is_attacked(humans, source_index, source_position, draw);
 
             let success = target_index.is_some();
@@ -1458,7 +1465,7 @@ impl HumanSystem {
 
             if let Some(target_index) = target_index {
                 let humans = self.registry.get_all_humans_mut();
-                let death = apply_harm(&mut humans[target_index], severity);
+                let death = apply_harm(&mut humans[target_index], severity, how_bad);
                 feel_the_violence(humans, source_index, target_index, severity);
                 if let Some((agent_id, age)) = death {
                     killers.insert(
@@ -1821,22 +1828,21 @@ fn feel_the_violence(humans: &mut [HumanBeing], attacker: usize, victim: usize, 
     }
 }
 
-/// Apply one deliberate harmful act to `target`: real physical damage
-/// (`body.vital_energy`/`tension`), scaled by `severity` (how badly the
-/// attacker means it at the moment of the act — see
-/// `autonomy::intensity_for`), and what being hit feels like. Governance (Reverence Veto) is checked by the
+/// Apply one deliberate harmful act to `target`: the injury it does, by the
+/// draw `u` (0-1, [`blows::injury`]), and what being hit feels like, by
+/// `severity` (how badly the attacker means it at the moment of the act — see
+/// `autonomy::intensity_for`). Governance (Reverence Veto) is checked by the
 /// caller before a target is ever selected — this function assumes the
 /// target is already a legitimate one.
 ///
-/// Returns `Some((agent_id, age))` if this harm was lethal (target's
-/// `vital_energy` reached zero), so the caller can log the death and add it
+/// Returns `Some((agent_id, age))` if this harm was lethal, so the caller can log the death and add it
 /// to the tick's death-event batch; `None` otherwise.
-fn apply_harm(target: &mut HumanBeing, severity: f64) -> Option<(String, u32)> {
+fn apply_harm(target: &mut HumanBeing, severity: f64, u: f64) -> Option<(String, u32)> {
     // Tissue damage persists in `body.injury` and heals over days (see
-    // `BodySnapshot::step`); the immediate shock also drains energy now.
-    target.body.wound(severity);
-    target.body.vital_energy = (target.body.vital_energy - severity * 0.4).max(0.0);
-    target.skin.integrity = (target.skin.integrity - severity * 0.3).clamp(0.0, 1.0);
+    // `BodySnapshot::step`).
+    let injury = blows::injury(u);
+    target.body.injure(injury);
+    target.skin.integrity = (target.skin.integrity - injury * 0.3).clamp(0.0, 1.0);
     target.body.tension = (target.body.tension + severity * 0.5).clamp(0.0, 1.0);
 
     // Nobody sleeps through being hit.
@@ -3230,9 +3236,9 @@ mod tests {
         let fear_before = target.emotion.current.fear;
         let trust_before = target.social_systems.social_trust;
 
-        let result = apply_harm(&mut target, 0.3);
+        let result = apply_harm(&mut target, 0.3, 0.1);
 
-        assert!(result.is_none(), "mild harm should not be lethal");
+        assert!(result.is_none(), "a minor injury should not be lethal");
         assert!(target.body.vital_energy < vital_before);
         assert!(target.emotion.current.fear > fear_before);
         assert!(target.social_systems.social_trust < trust_before);
@@ -3240,18 +3246,16 @@ mod tests {
     }
 
     #[test]
-    fn apply_harm_is_lethal_at_full_severity_and_reports_death() {
+    fn most_blows_do_not_injure_and_the_worst_kill() {
         let mut target = HumanBeing::new("harm-target-2".to_string(), BiologicalSex::Male);
-        // Repeated full-severity harm should eventually zero vital_energy
-        // and report the death exactly once, at the tick it happens.
-        let mut death = None;
+        // Hated and worn out, and still no worse for a blow that does not
+        // land well.
+        target.body.vital_energy = 0.01;
         for _ in 0..10 {
-            if let Some(reported) = apply_harm(&mut target, 1.0) {
-                death = Some(reported);
-                break;
-            }
+            assert!(apply_harm(&mut target, 1.0, 0.9).is_none());
         }
-        let (agent_id, _age) = death.expect("sustained full-severity harm should be lethal");
+        assert_eq!(target.body.injury, 0.0);
+        let (agent_id, _age) = apply_harm(&mut target, 1.0, 0.0).expect("the worst blow kills");
         assert_eq!(agent_id, "harm-target-2");
         assert!(matches!(target.profile.status, HumanStatus::Dead));
     }

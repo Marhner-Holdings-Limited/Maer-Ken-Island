@@ -1,0 +1,47 @@
+{
+  "id": "violence",
+  "domain": "humans",
+  "title": "How often an attack injures, and how often it kills",
+  "retrieved": "2027-01-01",
+  "licence": "Numerical values cited as facts with attribution; no text, figures or datasets reproduced.",
+  "sources": [
+    {
+      "key": "bjs2001",
+      "citation": "Simon T, Mercy J, Perkins C (2001). Injuries from Violent Crime, 1992-98. Bureau of Justice Statistics Special Report NCJ 168633, bjs.ojp.gov/content/pub/ascii/ivc98.txt",
+      "licence": "Public domain (US government)"
+    }
+  ],
+  "items": [
+    {
+      "key": "unarmed_attack_injures",
+      "description": "Share of violent victimisations by unarmed offenders in which the victim was injured",
+      "unit": "fraction",
+      "source": "bjs2001",
+      "confidence": "high",
+      "value": {
+        "point": 0.26
+      }
+    },
+    {
+      "key": "unarmed_attack_injures_severely",
+      "description": "Share of violent victimisations with no weapon present in which the injury was severe: broken bones, lost teeth, internal injuries, loss of consciousness, or two days or more in hospital",
+      "unit": "fraction",
+      "source": "bjs2001",
+      "confidence": "high",
+      "value": {
+        "point": 0.02
+      }
+    },
+    {
+      "key": "severe_injuries_per_homicide",
+      "description": "People severely injured in violent crime for every homicide victim aged 12 or over",
+      "unit": "people",
+      "source": "bjs2001",
+      "confidence": "medium",
+      "value": {
+        "point": 16
+      },
+      "note": "With every weapon counted, guns included, so an unarmed attack kills less often than this makes it."
+    }
+  ]
+}

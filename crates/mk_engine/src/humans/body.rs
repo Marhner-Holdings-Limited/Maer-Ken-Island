@@ -92,20 +92,16 @@ fn is_zero(x: &f64) -> bool {
 pub const INJURY_HEALING_PER_YEAR: f64 = 25.0;
 
 impl BodySnapshot {
-    /// Add tissue damage from harm of `severity` (`0..=1`).
-    pub fn wound(&mut self, severity: f64) {
-        self.injure(severity.clamp(0.0, 1.0) * 0.4);
-    }
-
     /// Add `injury` of tissue damage on the scale of [`Self::injury`].
     pub fn injure(&mut self, injury: f64) {
         self.injury = (self.injury + injury.max(0.0)).clamp(0.0, 1.0);
         self.vital_energy = self.vital_energy.min(1.0 - self.injury);
     }
 
-    /// Whether accumulated injury or exhausted energy is fatal.
+    /// Whether their injuries have killed them. Being worn out is no injury:
+    /// a scratch does not kill somebody for being tired.
     pub fn is_fatally_injured(&self) -> bool {
-        self.injury >= 1.0 || self.vital_energy <= 0.0
+        self.injury >= 1.0
     }
 }
 
@@ -397,7 +393,7 @@ mod tests {
         let mut needs = super::super::needs::NeedsSnapshot::from_profile(&profile);
         needs.glucose = 1.0;
         needs.hydration = 1.0;
-        body.wound(1.0);
+        body.injure(0.4);
         assert!((body.injury - 0.4).abs() < 1e-12);
 
         // One hour later the wound is still there and still caps energy,
@@ -424,9 +420,14 @@ mod tests {
     fn accumulated_injury_is_fatal() {
         let mut body = BodySnapshot::defaults();
         for _ in 0..3 {
-            body.wound(1.0);
+            body.injure(0.4);
         }
         assert!(body.is_fatally_injured());
+
+        let mut worn_out = BodySnapshot::defaults();
+        worn_out.vital_energy = 0.0;
+        worn_out.injure(0.01);
+        assert!(!worn_out.is_fatally_injured());
     }
     use mk_core::human::{HumanId, HumanSchema};
 
