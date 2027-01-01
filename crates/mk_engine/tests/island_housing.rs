@@ -654,9 +654,18 @@ fn two_people_build_faster_than_one() {
 #[test]
 fn friends_come_and_help_somebody_build() {
     let mut life = island();
-    let (_, tenant) = first_home(&life);
     let household = |id: &str| mk_engine::regional::town::household_of(id).map(str::to_string);
-    let theirs = household(&tenant);
+    // The biggest family in the town: somebody alone is soon done.
+    let homes = &life.housing.as_ref().unwrap().homes;
+    let people = |home: &str| {
+        let lives_there = |id: &&String| household(id).as_deref() == Some(home);
+        life.townsfolk.iter().filter(lives_there).count()
+    };
+    let home = (0..homes.len())
+        .filter(|i| !homes[*i].on_estate)
+        .max_by_key(|i| people(&homes[*i].household))
+        .expect("homes in the town");
+    let theirs = Some(homes[home].household.clone());
     let (family, others): (Vec<String>, Vec<String>) = life
         .townsfolk
         .iter()
@@ -675,7 +684,7 @@ fn friends_come_and_help_somebody_build() {
             (id.clone(), (at.row, at.col))
         })
         .collect();
-    life.housing.as_mut().unwrap().homes[0].tenancy.evicted = true;
+    life.housing.as_mut().unwrap().homes[home].tenancy.evicted = true;
     let helping = |life: &IslandLife| {
         life.actions
             .active
@@ -687,6 +696,18 @@ fn friends_come_and_help_somebody_build() {
                 _ => None,
             })
     };
+    let at_leisure: Vec<String> = others
+        .iter()
+        .filter(|id| {
+            let human = life.humans.registry.get_human(id).unwrap();
+            human.development.age_years >= 18.0
+        })
+        .take(2)
+        .cloned()
+        .collect();
+    for business in &mut life.money.as_mut().unwrap().enterprises {
+        business.staff.retain(|s| !at_leisure.contains(&s.person));
+    }
     let mut minutes = 0;
     while helping(&life).is_none() {
         assert!(minutes < 21 * 24 * 60, "nobody came to help in three weeks");
@@ -694,6 +715,15 @@ fn friends_come_and_help_somebody_build() {
             life.housing.as_ref().unwrap().guests.is_empty(),
             "friends, but not close ones"
         );
+        // A hut is up in a day, when everybody may be at work or worn out:
+        // two friends are rested, fed and out of work, and have not been
+        // anywhere or seen anybody lately.
+        for id in &at_leisure {
+            let needs = &mut life.humans.registry.get_human_mut(id).unwrap().needs;
+            (needs.fatigue, needs.hunger, needs.thirst) = (0.0, 0.0, 0.0);
+            (needs.glucose, needs.hydration) = (1.0, 1.0);
+            (needs.company, needs.outings) = (0.0, 0.0);
+        }
         life.advance(60).unwrap();
         minutes += 1;
     }

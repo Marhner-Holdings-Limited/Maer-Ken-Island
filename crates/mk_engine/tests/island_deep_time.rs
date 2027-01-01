@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use mk_core::canon::CanonLocked;
 use mk_engine::regional::life::IslandLife;
+use mk_engine::regional::materials::{composition, Material};
 use mk_island::IslandScenario;
 
 fn repo(p: &str) -> PathBuf {
@@ -27,7 +28,13 @@ fn island_biomass_starts_at_its_equilibrium_and_does_not_drift_over_centuries() 
         IslandScenario::load(&repo("fixtures/island/default_scenario.json")).unwrap();
     scenario.spin_up_years = 0;
     let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
-    let life = IslandLife::bootstrap(scenario, canon).unwrap();
+    let mut life = IslandLife::bootstrap(scenario, canon).unwrap();
+    // The farm's first harvest has just been dug out of its own cell, which
+    // is growing back. Put it back.
+    let (row, col) = life.farm_cell().expect("the estate has a farm");
+    let dug_kgc = life.stall_kg() * composition(Material::PlantFood).carbon_per_kg;
+    *life.ecology.biomass_kgc_m2.get_mut(row, col) +=
+        dug_kgc / life.domain.cell_area_m2(mk_island::DomainLevel::Medium);
     let start = life.ecology.biomass_kgc_m2.data().to_vec();
     let total = |v: &[f64]| v.iter().sum::<f64>();
     assert!(total(&start) > 0.0, "the island has producers");

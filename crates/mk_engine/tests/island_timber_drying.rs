@@ -86,6 +86,10 @@ fn a_stored_green_log_dries_toward_the_air_and_the_books_close() {
 fn a_seasoned_stored_log_joins_the_wood_stock() {
     use mk_engine::regional::materials::{Material, MaterialLedger};
     let mut life = small_island();
+    // The forester would fell trees of their own meanwhile.
+    for business in &mut life.money.as_mut().unwrap().enterprises {
+        business.staff.clear();
+    }
     let air_dry = MaterialLedger::air_dry_moisture_content();
     assert!((air_dry - 0.15 / 0.85).abs() < 1e-12);
     let mut ledger = Ledger::new();

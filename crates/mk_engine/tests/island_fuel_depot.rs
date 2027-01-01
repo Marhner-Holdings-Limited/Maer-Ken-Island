@@ -55,7 +55,10 @@ fn small_island() -> IslandLife {
     scenario.canon_path = repo("fixtures/island/canon.json");
     scenario.spin_up_years = 0;
     let canon = Arc::new(CanonLocked::load(&repo("fixtures/island/canon.json")).unwrap());
-    IslandLife::bootstrap(scenario, canon).unwrap()
+    let mut life = IslandLife::bootstrap(scenario, canon).unwrap();
+    // No farm, whose tractor burns diesel of its own.
+    life.stall = None;
+    life
 }
 
 /// Run every diesel machine on the estate until `litres` have left the
