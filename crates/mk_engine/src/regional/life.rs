@@ -6373,7 +6373,8 @@ impl IslandLife {
                 .and_then(|t| t.get("wood", "density_kg_m3"))
                 .ok_or_else(|| missing("material_density_intrinsic/wood"))?;
             let wood_kg = timber_m3 * density;
-            if self.materials.stock_kg(Material::Wood) < wood_kg {
+            // Their own: the firewood at other people's homes is not theirs.
+            if self.founders_wood_kg() < wood_kg {
                 return Ok(());
             }
             let labour_s = self
@@ -8915,7 +8916,7 @@ mod tests {
         let butt = log.butt_m();
         assert!((butt.0 - tree.position_m.0).abs() < 1e-9);
         assert!((butt.1 - tree.position_m.1).abs() < 1e-9);
-        assert_eq!(life.materials.stock_kg(Material::Wood), 0.0);
+        assert!(life.founders_wood_kg() < 1e-9);
         assert_eq!(
             life.audits_closed,
             audits + 1,
@@ -9579,7 +9580,7 @@ mod tests {
             }
         })
         .unwrap();
-        life.split_wood_kg = life.materials.stock_kg(Material::Wood);
+        life.split_wood_kg = life.founders_wood_kg();
         life.respired_since_meal.clear();
         let mut owed_kg = 0.0;
         for id in ["Gem-D", "Gem-K"] {
@@ -9686,13 +9687,13 @@ mod tests {
                 .unwrap();
         })
         .unwrap();
-        let wood = life.materials.stock_kg(Material::Wood);
+        let wood = life.founders_wood_kg();
         let cold = life.wood_burner.as_ref().unwrap().cold_s;
 
         // Logs nobody has split will not burn.
         life.split_wood_kg = 0.0;
         life.wood_burner_step(3_600.0).unwrap();
-        assert_eq!(life.materials.stock_kg(Material::Wood), wood, "unsplit");
+        assert!((life.founders_wood_kg() - wood).abs() < 1e-9, "unsplit");
         let burner = life.wood_burner.clone().unwrap();
         assert!((burner.cold_s - cold - 3_600.0).abs() < 1e-9);
 
@@ -9700,7 +9701,7 @@ mod tests {
         let audits = life.audits_closed;
         life.wood_burner_step(3_600.0).unwrap();
         let after = life.wood_burner.clone().unwrap();
-        let burned = wood - life.materials.stock_kg(Material::Wood);
+        let burned = wood - life.founders_wood_kg();
         let heating = if life.somebody_at_home_is_cold() {
             after
                 .spec
@@ -9924,14 +9925,14 @@ mod tests {
                 .unwrap();
         })
         .unwrap();
-        let wood = life.materials.stock_kg(Material::Wood);
+        let wood = life.founders_wood_kg();
         life.build(60.0).unwrap();
         let shed = life
             .firewood_shed
             .expect("work begins once the timber is there");
         // 10 m² × 14/160 m³ per m² × 500 kg/m³ of air-dry softwood.
         assert!((shed.wood_kg - 437.5).abs() < 1e-9, "{} kg", shed.wood_kg);
-        assert!((wood - life.materials.stock_kg(Material::Wood) - shed.wood_kg).abs() < 1e-9);
+        assert!((wood - life.founders_wood_kg() - shed.wood_kg).abs() < 1e-9);
         assert!((shed.labour_s - 10.0 * 22.0 * 3_600.0).abs() < 1e-6);
         assert_eq!(shed.worked_s, 0.0, "the saw has had no power yet");
 
@@ -9953,9 +9954,9 @@ mod tests {
         assert_eq!(hours, 220, "one builder, 220 person-hours");
         assert!(*life.labour_kcal.get("Gem-D").unwrap() > 0.0);
         // Done: the saw is put away and no more wood is taken.
-        let left = life.materials.stock_kg(Material::Wood);
+        let left = life.founders_wood_kg();
         life.build(3_600.0).unwrap();
-        assert_eq!(life.materials.stock_kg(Material::Wood), left);
+        assert!((life.founders_wood_kg() - left).abs() < 1e-9);
         let saw = life
             .energy
             .loads
