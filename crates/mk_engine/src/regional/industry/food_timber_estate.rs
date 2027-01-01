@@ -267,6 +267,51 @@ pub struct ConservationReport {
     pub timber_carbon_residual_t: f64,
 }
 
+/// Where the potatoes are in their year. Without one they are grown and dug
+/// evenly all year.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PotatoYear {
+    /// How many times faster than over an even year the crop is made now; 0
+    /// out of the growing season.
+    pub growing: f64,
+    /// The same for the work, while there is any in the field.
+    pub working: f64,
+    /// Time left to dig the crop in (s), once it is ready.
+    pub digging_left_s: Option<f64>,
+    /// Grown and not yet dug.
+    pub in_the_ground_kg: f64,
+}
+
+impl PotatoYear {
+    fn work(&self) -> f64 {
+        let to_dig = self.digging_left_s.is_some() && self.in_the_ground_kg > 0.0;
+        if self.growing > 0.0 || to_dig {
+            self.working
+        } else {
+            0.0
+        }
+    }
+
+    /// `kg` more, had it been an even year, in `dt_s` of work. Returns what
+    /// was dug meanwhile.
+    fn grow_and_dig(&mut self, kg: f64, dt_s: f64) -> f64 {
+        self.in_the_ground_kg += kg * self.growing;
+        match self.digging_left_s {
+            Some(left_s) => {
+                let dug = self.in_the_ground_kg * (dt_s / left_s.max(dt_s).max(1.0)).min(1.0);
+                self.in_the_ground_kg -= dug;
+                dug
+            }
+            // What nobody dug in time rots where it grew.
+            None if self.growing <= 0.0 => {
+                self.in_the_ground_kg = 0.0;
+                0.0
+            }
+            None => 0.0,
+        }
+    }
+}
+
 /// Coordinated estate food, livestock, timber, and fishery chains.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FoodTimberEstate {
@@ -309,6 +354,8 @@ pub struct FoodTimberEstate {
     /// Land under grain for the pigs. The estate only counts its work.
     #[serde(default, skip_serializing_if = "nothing")]
     pub feed_ha: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub potato_year: Option<PotatoYear>,
 }
 
 fn nothing(amount: &f64) -> bool {
@@ -401,10 +448,12 @@ impl FoodTimberEstate {
             sells_milk: false,
             fresh_milk_kg: 0.0,
             feed_ha: 0.0,
+            potato_year: None,
         })
     }
 
-    /// Hours of work the farm takes in a year at its present size.
+    /// Hours of work the farm takes in a year at its present size, at the
+    /// rate it takes them now.
     pub fn hours_per_year(&self, models: &EnterpriseModels) -> f64 {
         let l = &models.labour;
         let head = |young: &[super::livestock::Cohort]| young.iter().map(|c| c.head).sum::<f64>();
@@ -413,7 +462,11 @@ impl FoodTimberEstate {
                 .farm
                 .crops_ha
                 .iter()
-                .map(|&(crop, ha)| ha * l.crop_ha(crop))
+                .map(|&(crop, ha)| {
+                    let season = self.potato_year.as_ref();
+                    let pace = season.filter(|_| crop == Crop::Potatoes);
+                    ha * l.crop_ha(crop) * pace.map_or(1.0, PotatoYear::work)
+                })
                 .sum::<f64>()
             + (self.livestock.ewes + self.livestock.rams) * l.ewe
             + self.livestock.cows * l.beef_cow
@@ -823,6 +876,10 @@ impl FoodTimberEstate {
         let mut crops_harvested_kg = 0.0;
         let mut plant_food_net_kg = 0.0;
         for (crop, kg) in harvest.crops_kg {
+            let kg = match self.potato_year.as_mut() {
+                Some(year) if crop == Crop::Potatoes => year.grow_and_dig(kg, dt_s),
+                _ => kg,
+            };
             crops_harvested_kg += kg;
             self.total_harvested_crop_kg += kg;
             let milled = models.processing.mill(crop, kg);

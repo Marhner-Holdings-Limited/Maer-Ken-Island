@@ -119,6 +119,11 @@
       "key": "vdh_cold_storage",
       "citation": "Virginia Department of Health (2023). Cold Food Storage Chart. https://www.vdh.virginia.gov/content/uploads/sites/6/2023/07/Cold_Food_Storage_Chart.pdf",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "lovethegarden_potatoes_nz",
+      "citation": "Evergreen Garden New Zealand, Love The Garden (2026). How to grow potatoes in New Zealand. https://www.lovethegarden.com/nz-en/growing-guide/how-grow-potatoes (read 2027-01-01)",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -1591,6 +1596,39 @@
         }
       },
       "note": "Used for beef and pork too."
+    },
+    {
+      "key": "potato_season_nz",
+      "description": "Months in which potatoes are planted and dug in New Zealand",
+      "unit": "month of the year, 1 to 12",
+      "source": "lovethegarden_potatoes_nz",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "job",
+          "columns": [
+            "first_month",
+            "last_month"
+          ],
+          "rows": [
+            {
+              "label": "plant",
+              "values": [
+                8,
+                12
+              ]
+            },
+            {
+              "label": "harvest",
+              "values": [
+                12,
+                3
+              ]
+            }
+          ]
+        }
+      },
+      "note": "\"Plant – August to December\"; \"Harvest – December to March\". A gardeners' guide for the whole country; cooler places wait for the last frost."
     }
   ]
 }

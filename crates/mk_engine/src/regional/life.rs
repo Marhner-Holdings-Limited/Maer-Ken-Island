@@ -5202,7 +5202,7 @@ impl IslandLife {
             let founded = town::found_from_reference(library, &openings, &self.scenario.seed)
                 .map_err(missing)?;
             let mouths = founded.people.len() + founders.len();
-            let needed = garden.growers_for(mouths as f64 * day_kgc);
+            let needed = garden.growers_for(mouths as f64 * day_kgc, self.canon.orbital_period_s);
             // Everybody counted as an adult: no fewer hands than it takes.
             let hands = garden.stock_hands_for(founded.people.len() as f64 * day_kgc);
             if needed <= growers && hands <= stock_hands {

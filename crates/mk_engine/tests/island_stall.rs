@@ -24,8 +24,6 @@ use mk_island::{IslandProfile, IslandScenario};
 const STEP: u64 = 60;
 const HOUR: u64 = 3_600;
 const DAY: u64 = 86_400;
-/// Table 1 of the smallholders' study: yield less seed, over the hours.
-const KG_PER_HOUR: f64 = (10_730.0 - 1_592.1) / (154.19 * 8.0);
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -71,7 +69,7 @@ fn balance(life: &IslandLife, holder: Holder) -> i64 {
     life.money.as_ref().unwrap().ledger.balance(&holder)
 }
 
-/// A week's work done in the garden at once, and the hour it is brought in.
+/// A week's work done on the farm at once, and the hour it is brought in.
 fn stock_the_stall(life: &mut IslandLife) {
     let garden = &mut life.stall.as_mut().expect("a garden").garden;
     garden.behind_s = 7.0 * DAY as f64;
@@ -137,33 +135,55 @@ fn advance_until(
     s
 }
 
+/// The island starts late in March: the last of the crop is still to be dug.
 #[test]
-fn the_garden_yields_only_what_it_was_worked_for() {
-    let mut worked = island();
-    assert_eq!(worked.stall_kg(), 0.0, "a new stall has nothing on it");
-    let mut idle = island();
+fn potatoes_are_only_dug_by_whoever_works_the_farm() {
+    const LEFT_KG: f64 = 5_000.0;
+    let with_some_in_the_ground = || {
+        let mut life = island();
+        let garden = &mut life.stall.as_mut().unwrap().garden;
+        let potatoes = garden.potato_year.as_mut().expect("a season");
+        assert_eq!(potatoes.in_the_ground_kg, 0.0, "the harvest is in store");
+        potatoes.in_the_ground_kg = LEFT_KG;
+        life
+    };
+    let (mut worked, mut idle) = (with_some_in_the_ground(), with_some_in_the_ground());
     let farm = idle.money.as_mut().unwrap();
     farm.register_enterprise(ESTATE_FARM).staff.clear();
     std::thread::scope(|s| {
         s.spawn(|| idle.advance(3 * DAY).unwrap());
         s.spawn(|| worked.advance(3 * DAY).unwrap());
     });
-    assert_eq!(idle.stall_kg(), 0.0, "potatoes nobody grew");
-    let hours = farm_hours(&worked);
-    let garden = &worked.stall.as_ref().unwrap().garden;
-    let used = hours - garden.hours_worked;
-    assert!(used > 0.0, "nobody worked on the farm");
-    let grown = garden.total_harvested_crop_kg;
-    assert!(
-        grown > 0.0 && grown <= used * KG_PER_HOUR * (1.0 + 1e-9),
-        "{grown} kg from {used} h"
-    );
+    let garden = |l: &IslandLife| l.stall.as_ref().unwrap().garden.clone();
+    assert_eq!(garden(&idle).total_harvested_crop_kg, 0.0, "nobody dug");
+    let dug = garden(&worked).total_harvested_crop_kg;
+    let left = garden(&worked).potato_year.unwrap().in_the_ground_kg;
+    assert!(dug > 0.0, "the growers never dug");
+    assert!((dug + left - LEFT_KG).abs() < 1e-6, "{dug} and {left} kg");
+
     // Nobody is paid for more than three days of the farm want.
+    let hours = farm_hours(&worked);
     let library = ReferenceLibrary::load(&default_reference_dir()).unwrap();
     let models = StallModels::from_reference(&library).unwrap();
-    let year_h = garden.hours_per_year(&models.garden);
+    let year_h = garden(&worked).hours_per_year(&models.garden);
     assert!(hours <= 3.0 * year_h / 365.25 + 1e-6, "{hours} h");
     worked.audit_society().unwrap();
+}
+
+/// With nothing to dig until December, the island opens with enough in store
+/// to last until then, for what goes bad and for everybody on it.
+#[test]
+fn the_last_harvest_lasts_until_the_next() {
+    let life = island();
+    let year_days = canon().orbital_period_s / DAY as f64;
+    // From late March to the start of December.
+    let days = 8.4 / 12.0 * year_days;
+    let people = life.humans.registry.iter().count() as f64;
+    // 2,000 kcal a day each, at the ledger's 0.0957 kg C for 1,000 of them.
+    let eaten_kg = people * days * 2.0 * 0.0957 / composition(Material::PlantFood).carbon_per_kg;
+    let kept = 0.9_f64.powf(0.5 * days / (4.0 * 365.25 / 12.0));
+    println!("{} kg in store for {eaten_kg}", life.stall_kg());
+    assert!(life.stall_kg() * kept > eaten_kg);
 }
 
 #[test]

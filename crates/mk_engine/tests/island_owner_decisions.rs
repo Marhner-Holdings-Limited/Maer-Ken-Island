@@ -139,7 +139,9 @@ fn the_farm_is_laid_out_to_feed_everybody_on_the_island() {
     // 2,000 kcal a day each, children included, at the ledger's 0.0957 kg C
     // for 1,000 kcal of what a body burns.
     let people = life.humans.registry.iter().count() as f64;
-    let eaten_kgc = people * 365.25 * 2.0 * 0.0957;
+    // One crop has to last the island's own year.
+    let days = canon().orbital_period_s / 86_400.0;
+    let eaten_kgc = people * days * 2.0 * 0.0957;
     eprintln!(
         "{people} people, {hectares} ha of potatoes: {grown_kgc:.0} kg C grown, {eaten_kgc:.0} eaten"
     );
