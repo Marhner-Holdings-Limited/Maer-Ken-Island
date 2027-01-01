@@ -265,16 +265,14 @@ fn pay_that_comes_gladdens_and_pay_that_does_not_saddens() {
             })
             .expect("the founders fund the clinic");
         } else {
-            // The founders would make up the pay if they had anything.
+            // Gem-D would make up the pay if they had anything.
             let (now_s, money) = (life.sim_time_s, life.money.as_mut().unwrap());
-            for founder in ["Gem-D", "Gem-K"] {
-                let founder = Holder::Person(founder.to_string());
-                let held = money.ledger.balance(&founder);
-                money
-                    .ledger
-                    .transfer(now_s, &founder, &Holder::Bank, held, "spent")
-                    .expect("it is theirs");
-            }
+            let gem_d = Holder::Person("Gem-D".to_string());
+            let held = money.ledger.balance(&gem_d);
+            money
+                .ledger
+                .transfer(now_s, &gem_d, &Holder::Bank, held, "spent")
+                .expect("it is theirs");
         }
         let clinic = life
             .money
@@ -309,9 +307,9 @@ fn pay_that_comes_gladdens_and_pay_that_does_not_saddens() {
             assert!(change < -5.0, "unpaid: {change}");
         }
         let worker = person(&life, &worker);
-        for owner in ["Gem-D", "Gem-K"] {
-            assert_eq!(worker.grudge_against(owner) > 0.1, !funded, "{owner}");
-        }
+        // It is Gem-D's clinic, and not Gem-K's.
+        assert_eq!(worker.grudge_against("Gem-D") > 0.1, !funded);
+        assert!(worker.grudge_against("Gem-K") <= 0.1);
         assert_eq!(worker.emotion.stirred(Feeling::Anger) > 0.1, !funded);
         assert_eq!(worker.emotion.stirred(Feeling::Relief) > 0.1, funded);
     }
