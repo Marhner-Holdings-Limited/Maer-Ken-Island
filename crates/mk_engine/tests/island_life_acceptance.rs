@@ -408,7 +408,11 @@ const DAY: u64 = 86_400;
 /// audits closed and nobody went short of food or water. Time at the table with
 /// dinner still on the stove is now counted apart from eating: Gem-D ate for 69
 /// minutes a day and Gem-K for 68.
-const WEEK_DIGEST: &str = "94f7936440695670b8482d72bc094fbf2c3c3057cff54a09c516b9c14b0f601a";
+///
+/// Re-pinned again on 2027-01-01, from 94f79364..., when school became free
+/// (D71): homes no longer keep an account with the school. Nothing else the
+/// week reports moved: 199,046 audits, no shortfalls, the same meals.
+const WEEK_DIGEST: &str = "fd3379e37d2e55108e47e7bb46b579324b572a132b5e7583ef902e4111be2e28";
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
