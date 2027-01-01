@@ -198,9 +198,9 @@ fn a_household_with_no_firewood_buys_gas_if_it_can_pay() {
     life.advance(HOUR).unwrap();
     let gas = |life: &IslandLife| life.housing.as_ref().unwrap().homes[0].gas.kg;
     let mut stocked = IslandLife::restore(canon(), life.snapshot()).unwrap();
-    no_firewood(&mut life);
-    tenant(&mut life);
-    for _ in 0..6 {
+    for _ in 0..36 {
+        // The forester brings more as soon as they can.
+        no_firewood(&mut life);
         life.advance(HOUR).unwrap();
         stocked.advance(HOUR).unwrap();
         if gas(&life) > 0.0 {

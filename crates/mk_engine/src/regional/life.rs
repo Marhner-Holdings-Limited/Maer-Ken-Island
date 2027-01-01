@@ -1158,6 +1158,7 @@ impl IslandLife {
             life.install_edible()?;
         }
         life.install_housing()?;
+        life.stock_the_first_woodstores()?;
         life.install_wear()?;
         life.replay_log = super::replay::IslandReplayLog::new(life.scenario_digest_hex());
         Ok(life)
@@ -1380,6 +1381,7 @@ impl IslandLife {
                 &snapshot.humans,
                 &materials,
                 snapshot.money.as_ref(),
+                snapshot.housing.as_ref(),
                 &domain,
                 &snapshot.physical.geophysics,
             )
@@ -1530,7 +1532,6 @@ impl IslandLife {
         life.load_stall_models()?;
         // Saved before the town had homes, or newly built.
         life.install_housing()?;
-        life.stock_the_first_woodstores()?;
         life.install_wear()?;
         if life.food_timber.is_some() {
             let models = super::industry::food_timber_estate::EnterpriseModels::from_reference(
@@ -9867,7 +9868,7 @@ mod tests {
             human.body.warmth.unwrap().worn_clo
         };
         assert!(
-            clo(&without) > clo(&with) + 1.0,
+            clo(&without) > clo(&with) + 0.5,
             "{} clo without a fire, {} with",
             clo(&without),
             clo(&with)

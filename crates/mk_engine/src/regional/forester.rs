@@ -146,29 +146,38 @@ impl IslandLife {
             self.fell_for(id, None, short_kg, hours)?;
             return Ok(hours);
         }
-        if let Some((home, room_kg)) = self.next_for_firewood()? {
-            self.firewood_for(id, &home, room_kg, hours)?;
-            return Ok(hours);
+        let mut left = hours;
+        while let Some((home, room_kg)) = self.next_for_firewood()? {
+            let used = self.firewood_for(id, &home, room_kg, left)?;
+            left = (left - used).max(0.0);
+            // Out of time, or of trees.
+            if used <= 0.0 || left <= 0.0 {
+                break;
+            }
+        }
+        let building = self.housing.as_ref().is_some_and(|h| h.home_built_h > 0.0);
+        if left <= 0.0 || !(building || self.a_home_is_wanted()) {
+            return Ok(hours - left);
         }
         let timber = self.timber_for_a_home()?;
         let has_kg = self.society.holding(town::FORESTRY, Material::Wood);
-        let started = self.housing.as_ref().is_some_and(|h| h.home_built_h > 0.0);
-        if !started && has_kg < timber.felled_kg {
-            self.fell_for(id, Some(town::FORESTRY), timber.felled_kg - has_kg, hours)?;
+        if !building && has_kg < timber.felled_kg {
+            self.fell_for(id, Some(town::FORESTRY), timber.felled_kg - has_kg, left)?;
             return Ok(hours);
         }
-        self.build_a_home(id, hours, &timber)?;
+        self.build_a_home(id, left, &timber)?;
         Ok(hours)
     }
 
     /// `id` fells and splits up to `kg` of firewood for `home` in `hours`.
+    /// Returns how long it took (h).
     fn firewood_for(
         &mut self,
         id: &str,
         home: &str,
         kg: f64,
         hours: f64,
-    ) -> Result<(), IslandLifeError> {
+    ) -> Result<f64, IslandLifeError> {
         let now_s = self.sim_time_s as f64;
         let slower = |task| self.skills.time_factor(&self.learning, id, task, now_s);
         let felling = self.felling_h_per_kg()? * slower(Task::Felling);
@@ -187,7 +196,8 @@ impl IslandLife {
             .labour
             .met("chopping_splitting_wood")
             .map_err(IslandLifeError::Labour)?;
-        self.works_hard(id, met, felled_kg * splitting)
+        self.works_hard(id, met, felled_kg * splitting)?;
+        Ok(felled_kg * (felling + splitting))
     }
 
     /// `id` fells up to `kg` of wood for `hours`: `owner`'s, or for the
