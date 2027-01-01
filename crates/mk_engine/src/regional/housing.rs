@@ -38,6 +38,7 @@ use super::embodiment::{CognitionProvider, MINIMUM_ADULT_CONSENT_AGE_YEARS};
 use super::energy::HydroSupply;
 use super::hydrology::{discharge_m3_s, Diversion};
 use super::industry::grid::Line;
+use super::industry::hydro_sites::{site_for_powerhouse, site_on_same_river, HydroSite};
 use super::labour::LabourError;
 use super::life::{answers_the_body, IslandLife, IslandLifeError, EMPTY_POT_KG};
 use super::materials::{composition, Material};
@@ -47,6 +48,10 @@ use crate::validation::{ReferenceDomain, ReferenceLibrary};
 
 pub(super) const SECONDS_PER_YEAR: f64 = 365.25 * 86_400.0;
 const SECONDS_PER_WEEK: f64 = 7.0 * 86_400.0;
+
+/// How much more than its homes draw a new plant for the town is built for. A
+/// choice, as for the farm's food.
+const POWER_TO_SPARE: f64 = 1.25;
 
 /// The plant is throttled by halves, never below a sixteenth of its flow. A
 /// choice; what is left over goes to its ballast load.
@@ -349,6 +354,56 @@ impl IslandLife {
         HousingModels::from_reference(self.labour.library()).map_err(missing)
     }
 
+    /// Where a plant of `target_kw` would go on the river `near` is on: with
+    /// the same powerhouse if that will do.
+    fn site_for_the_town(&self, near: &HydroSite, target_kw: f64) -> Option<HydroSite> {
+        let (land, domain) = (&self.physical, &self.domain);
+        site_for_powerhouse(land, domain, near.powerhouse_cell, target_kw)
+            .or_else(|| site_on_same_river(land, domain, near, target_kw))
+    }
+
+    /// The plant at `site` and a line from it to the town at `cell`.
+    fn supply_from(&self, site: HydroSite, cell: (usize, usize)) -> HydroSupply {
+        let medium = DomainLevel::Medium;
+        let (r, c) = site.powerhouse_cell;
+        let (px, py) = self.domain.cell_center_m(medium, r, c);
+        let (tx, ty) = self.domain.cell_center_m(medium, cell.0, cell.1);
+        let length_km = (px - tx).hypot(py - ty) / 1_000.0;
+        HydroSupply {
+            line: Line::design(0, 1, site.design.rated_kw, length_km),
+            site,
+            river_m3_s: 0.0,
+        }
+    }
+
+    /// The plant the town has outgrown its own for: one on the same river
+    /// with a quarter more than its homes would draw. None while the one it
+    /// has is enough, or if the river will not carry a bigger one.
+    pub(super) fn bigger_plant_wanted(&self) -> Result<Option<HydroSupply>, IslandLifeError> {
+        let Some((housing, cell)) = self.housing.as_ref().zip(self.town_cell) else {
+            return Ok(None);
+        };
+        let Some(power) = housing.power.as_ref() else {
+            return Ok(None);
+        };
+        let lived_in = self.town_households();
+        let homes = housing
+            .homes
+            .iter()
+            .filter(|h| lived_in.contains_key(&h.household))
+            .count();
+        let drawn_kw = homes as f64 * self.housing_models()?.home_kw;
+        let now = &power.supply;
+        if now.line.delivered_kw(now.site.design.rated_kw) >= drawn_kw {
+            return Ok(None);
+        }
+        let target_kw = POWER_TO_SPARE * drawn_kw;
+        Ok(self
+            .site_for_the_town(&now.site, target_kw)
+            .map(|site| self.supply_from(site, cell))
+            .filter(|new| new.line.delivered_kw(new.site.design.rated_kw) > drawn_kw))
+    }
+
     /// Let a home to each of the town's founding households and connect the
     /// town's plant, on an island that has a town and no homes yet.
     pub(super) fn install_housing(&mut self) -> Result<(), IslandLifeError> {
@@ -369,7 +424,7 @@ impl IslandLife {
                 households.entry(n).or_default().push(id.clone());
             }
         }
-        let homes = households
+        let homes: Vec<TownHome> = households
             .into_iter()
             .map(|(n, members)| TownHome {
                 household: format!("town-{n}"),
@@ -400,24 +455,15 @@ impl IslandLife {
                 owner: None,
             })
             .collect();
-        let site = self.placed.hydro.as_ref().and_then(|h| h.town.clone());
-        let wear = self.new_plant_wear()?;
-        let power = site.map(|site| {
-            let medium = DomainLevel::Medium;
-            let (r, c) = site.powerhouse_cell;
-            let (px, py) = self.domain.cell_center_m(medium, r, c);
-            let (tx, ty) = self.domain.cell_center_m(medium, cell.0, cell.1);
-            let length_km = (px - tx).hypot(py - ty) / 1_000.0;
-            let line = Line::design(0, 1, site.design.rated_kw, length_km);
-            TownPower::new(
-                HydroSupply {
-                    site,
-                    line,
-                    river_m3_s: 0.0,
-                },
-                wear,
-            )
+        // Just big enough for the town there is (owner, 2026-11-28).
+        let target_kw = POWER_TO_SPARE * homes.len() as f64 * self.housing_models()?.home_kw;
+        let site = self.placed.hydro.as_ref().and_then(|h| h.town.as_ref());
+        let site = site.map(|site| {
+            self.site_for_the_town(site, target_kw)
+                .unwrap_or_else(|| site.clone())
         });
+        let wear = self.new_plant_wear()?;
+        let power = site.map(|site| TownPower::new(self.supply_from(site, cell), wear));
         if let Some(money) = self.money.as_mut().filter(|_| power.is_some()) {
             money.register_enterprise(town::POWER);
         }

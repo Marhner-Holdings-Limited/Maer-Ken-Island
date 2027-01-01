@@ -52,7 +52,7 @@ use super::industry::food_processing::Product;
 use super::industry::food_timber_estate::{
     CropYear, EnterpriseModels, EstateLand, FoodTimberEstate, MinimalStartConfig, YEAR_S,
 };
-use super::industry::livestock::{Cohort, Order};
+use super::industry::livestock::{hold_back, Cohort, Order};
 use super::labour::{LabourBody, LabourError};
 use super::life::{mother_of, ForageTrip, IslandLife, IslandLifeError};
 use super::materials::{composition, Material};
@@ -424,19 +424,20 @@ pub fn openings(growers: u32, stock_hands: u32) -> Vec<Opening> {
     ]
 }
 
-/// `eaten_kgc` of a cell's plants go through a flock: out as dung, and into
-/// the air. The carbon of the meat is taken separately, when it is made.
+/// `eaten_kgc` of a cell's plants, or what there is of it, go through a
+/// flock: out as dung, and into the air. The carbon of the meat is taken
+/// separately, when it is made. Returns what was there to eat.
 fn graze(
     ecology: &mut RegionalEcologyState,
     cell: (usize, usize),
     cell_area_m2: f64,
     eaten_kgc: f64,
     ledger: &mut Ledger,
-) {
+) -> f64 {
     let standing = ecology.biomass_kgc_m2.get_mut(cell.0, cell.1);
     let eaten_kgc = eaten_kgc.min(*standing * cell_area_m2);
     if eaten_kgc.is_nan() || eaten_kgc <= 0.0 {
-        return;
+        return 0.0;
     }
     *standing = (*standing - eaten_kgc / cell_area_m2).max(0.0);
     let dung_kgc = eaten_kgc * FAECES_FRACTION;
@@ -463,10 +464,12 @@ fn graze(
     ] {
         ledger.push(FluxEntry::new(from, to, kg, kind));
     }
+    eaten_kgc
 }
 
 /// The cattle graze and the pigs eat barley from the barn, for `hours`. The
-/// barley's carbon has stayed in the cell's plants until now.
+/// barley's carbon has stayed in the cell's plants until now. Calves and
+/// piglets with nothing to eat do not grow, and the cows give less milk.
 #[allow(clippy::too_many_arguments)]
 fn feed_the_stock(
     stall: &mut Stall,
@@ -490,18 +493,30 @@ fn feed_the_stock(
         * days;
     let barley_kg = wanted_kg.min(stall.feed_kg);
     stall.feed_kg -= barley_kg;
-    if let Some(order) = herd.order.as_mut() {
-        order.hungry = barley_kg < wanted_kg;
-    }
+    let share_missed = |had: f64, wanted: f64| {
+        if wanted > 0.0 {
+            (1.0 - had / wanted).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    };
+    let hours_s = (hours * 3_600) as f64;
+    let no_barley = share_missed(barley_kg, wanted_kg);
+    hold_back(&mut herd.piglets, no_barley * hours_s);
     let plants = composition(Material::PlantFood);
     let kgc_per_kg_dm = plants.carbon_per_kg / (1.0 - plants.water_per_kg);
-    graze(
-        ecology,
-        cell,
-        cell_area_m2,
-        (grass_kg + barley_kg) * kgc_per_kg_dm,
-        ledger,
-    );
+    let mut feed = |kg: f64| {
+        let wanted_kgc = kg * kgc_per_kg_dm;
+        let had_kgc = graze(ecology, cell, cell_area_m2, wanted_kgc, ledger);
+        share_missed(had_kgc, wanted_kgc)
+    };
+    feed(barley_kg);
+    let no_grass = feed(grass_kg);
+    hold_back(&mut herd.calves, no_grass * hours_s);
+    if let Some(order) = herd.order.as_mut() {
+        order.hungry = no_barley > 0.0;
+        order.short_of_grass = no_grass;
+    }
 }
 
 fn missing(what: String) -> IslandLifeError {
@@ -1305,6 +1320,51 @@ mod tests {
             left.abs() < 0.02 * dug.iter().flatten().sum::<f64>(),
             "{left} kg"
         );
+    }
+
+    /// On bare ground with an empty barn the cows dry up and the young stop
+    /// growing; on grass and barley they do neither.
+    #[test]
+    fn animals_with_nothing_to_eat_give_no_milk_and_do_not_grow() {
+        let mut life = super::super::illness::tests::island();
+        let cell = life.farm_cell().expect("a farm");
+        let calf = Cohort {
+            head: 2.0,
+            born_s: 0.0,
+        };
+        let garden = |life: &mut IslandLife| {
+            let garden = &mut life.stall.as_mut().unwrap().garden;
+            garden.livestock.calves = vec![calf.clone()];
+            garden.livestock.piglets = vec![calf.clone()];
+            garden.record_work(200.0);
+        };
+        let milk = |life: &IslandLife| life.stall.as_ref().unwrap().garden.total_harvested_milk_kg;
+        let hour = |life: &mut IslandLife| {
+            life.sim_time_s += GARDEN_STEP_S;
+            life.garden_step(GARDEN_STEP_S).unwrap();
+        };
+        let before = milk(&life);
+        garden(&mut life);
+        hour(&mut life);
+        assert!(milk(&life) > before, "they are milked");
+        let fed = life.stall.as_ref().unwrap().garden.livestock.clone();
+        assert_eq!(fed.order.unwrap().short_of_grass, 0.0);
+        assert_eq!((fed.calves[0].born_s, fed.piglets[0].born_s), (0.0, 0.0));
+
+        *life.ecology.biomass_kgc_m2.get_mut(cell.0, cell.1) = 0.0;
+        life.stall.as_mut().unwrap().feed_kg = 0.0;
+        life.stall.as_mut().unwrap().garden.feed_ha = 0.0;
+        garden(&mut life);
+        // The grass is found gone in the first hour.
+        hour(&mut life);
+        life.stall.as_mut().unwrap().garden.record_work(200.0);
+        *life.ecology.biomass_kgc_m2.get_mut(cell.0, cell.1) = 0.0;
+        let before = milk(&life);
+        hour(&mut life);
+        assert_eq!(milk(&life), before, "no grass, no milk");
+        let hungry = &life.stall.as_ref().unwrap().garden.livestock;
+        assert_eq!(hungry.calves[0].born_s, 7_200.0);
+        assert!(hungry.order.unwrap().hungry);
     }
 
     #[test]

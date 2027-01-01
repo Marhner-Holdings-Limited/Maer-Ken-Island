@@ -1321,6 +1321,8 @@ pub struct Food {
     /// Food in the store (kg).
     pub plant_food_kg: f64,
     pub meat_kg: f64,
+    pub milk_kg: f64,
+    pub vegetables_kg: f64,
     /// The rainwater tank, if the house has one.
     pub tank_capacity_kg: Option<f64>,
     pub tank_stored_kg: Option<f64>,
@@ -1339,6 +1341,8 @@ fn food(life: &IslandLife) -> Food {
     Food {
         plant_food_kg: life.materials.stock_kg(Material::PlantFood),
         meat_kg: life.materials.stock_kg(Material::Meat),
+        milk_kg: life.materials.stock_kg(Material::Milk),
+        vegetables_kg: life.materials.stock_kg(Material::Vegetables),
         tank_capacity_kg: life.household_water.as_ref().map(|w| w.capacity_kg),
         tank_stored_kg: life.household_water.as_ref().map(|w| w.stored_kg),
         food_shortfalls: life.shortfalls.food,

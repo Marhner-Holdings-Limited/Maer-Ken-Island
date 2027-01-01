@@ -7320,6 +7320,10 @@ impl IslandLife {
             self.up_and_about(human_s as f64);
             self.accidents_step()?;
             self.garden_step(human_s)?;
+            let day = |at_s: u64| at_s / 86_400;
+            if day(self.sim_time_s) > day(self.sim_time_s.saturating_sub(human_s)) {
+                self.power_grows_with_the_town()?;
+            }
             self.house_gets_dirty(human_s)?;
             self.work_falls_due(human_s as f64);
             self.economy_step()?;

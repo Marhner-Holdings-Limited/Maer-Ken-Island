@@ -908,9 +908,13 @@ impl FoodTimberEstate {
         let fraction_year = dt_s / YEAR_S;
 
         // 1. Farm harvest & first-stage food processing (modulated by soil nutrients).
-        let harvest = self
+        let mut harvest = self
             .farm
             .produce(&models.farm, fraction_year * soil_npp_modifier);
+        // Cows make no milk out of grass they have not had.
+        if let Some(order) = self.livestock.order {
+            harvest.milk_kg *= 1.0 - order.short_of_grass.clamp(0.0, 1.0);
+        }
         let mut crops_harvested_kg = 0.0;
         let mut plant_food_net_kg = 0.0;
         for (crop, kg) in harvest.crops_kg {

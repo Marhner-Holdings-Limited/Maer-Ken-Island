@@ -144,6 +144,9 @@ pub struct Order {
     pub kill: bool,
     /// The pigs have had no feed: the sows are not put to the boar.
     pub hungry: bool,
+    /// Share of the grass the cattle want that is not there to eat.
+    #[serde(default, skip_serializing_if = "no_head")]
+    pub short_of_grass: f64,
 }
 
 /// How many more young to raise: as many as are wanted a year, with as many
@@ -166,6 +169,13 @@ fn kill_one(young: &mut Vec<Cohort>, months: f64, now_s: f64) -> f64 {
     ready.head -= head;
     young.retain(|c| c.head > 0.0);
     head
+}
+
+/// Young that went without `missed_s` of their feed do not grow meanwhile.
+pub(crate) fn hold_back(young: &mut [Cohort], missed_s: f64) {
+    for cohort in young {
+        cohort.born_s += missed_s;
+    }
 }
 
 /// Carcass meat sent to slaughter.

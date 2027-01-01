@@ -26,8 +26,14 @@
 - Whoever takes a job on the estate later moves into a cottage there, which the
   forester builds (D101). Only the founders' household works the founders' trees
   and woodpile, besides the staff paid to.
-- Next: vegetables other than potatoes, and a fishery, which needs a cited size
-  for the island's fish stocks.
+- The estate grows onions and pumpkins by season as well, and the town buys them
+  (D105). The sea holds the fish of a surveyed New Zealand shelf (D104); nobody
+  is paid to fish.
+- The town's power plant is built for the homes there are and a quarter more:
+  22 kW for 21 homes, where it was 2,000 kW. When the town outgrows it the
+  operator puts in a bigger one (`town_works.rs`, D100).
+- Cows without grass give no milk, and calves and pigs without feed do not grow
+  (D99).
 
 ## The founders cover the farm's pay — 2026-12-31
 

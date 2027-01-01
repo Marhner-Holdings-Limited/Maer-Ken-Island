@@ -303,3 +303,17 @@ fn there_are_fish_in_the_sea_to_be_caught() {
     assert!(t_per_km2 > 0.0 && t_per_km2 <= 27_325.0 / 23_339.0);
     assert_eq!(stock.landed_t, 0.0);
 }
+
+/// The utilities start tiny, just big enough for the town (owner,
+/// 2026-11-28).
+#[test]
+fn the_power_plant_is_just_big_enough_for_the_town() {
+    let life = started();
+    let housing = life.housing.as_ref().expect("homes");
+    let supply = &housing.power.as_ref().expect("a plant").supply;
+    let kw = supply.site.design.rated_kw;
+    let per_home = kw / housing.homes.len() as f64;
+    println!("{kw:.1} kW for {} homes", housing.homes.len());
+    // A home draws 0.85 kW on average (MBIE 2024).
+    assert!((0.85..1.5).contains(&per_home), "{per_home} kW a home");
+}

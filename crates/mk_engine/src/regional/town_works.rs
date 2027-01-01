@@ -29,8 +29,14 @@ const OVERHAUL_H: f64 = 80.0;
 /// Hours of work that must be waiting before anybody goes in for it. A choice.
 const WORTH_GOING_FOR_H: f64 = 1.0;
 
+/// Putting in a bigger turbine with its pipe and line (h). A choice: nobody
+/// has published the hours for a plant this small.
+const BIGGER_PLANT_H: f64 = 400.0;
+
 /// The overhaul's place among the work waiting.
 const OVERHAUL: &str = "overhaul";
+/// The bigger plant's.
+const BIGGER_PLANT: &str = "bigger plant";
 
 /// The first posts at the town's utilities.
 pub fn openings(has_plants: bool) -> Vec<Opening> {
@@ -55,7 +61,7 @@ impl TownHousing {
     pub fn hours_waiting(&self, enterprise: &str) -> f64 {
         let waiting = |key: &str| self.work_waiting_s.get(key).copied().unwrap_or(0.0);
         let overhaul = if enterprise == town::POWER {
-            waiting(OVERHAUL)
+            waiting(OVERHAUL) + waiting(BIGGER_PLANT)
         } else {
             0.0
         };
@@ -67,7 +73,7 @@ impl TownHousing {
     pub(super) fn work_off(&mut self, enterprise: &str, hours: f64) -> f64 {
         let mut left_s = hours * 3_600.0;
         let keys: &[&str] = if enterprise == town::POWER {
-            &[town::POWER, OVERHAUL]
+            &[town::POWER, OVERHAUL, BIGGER_PLANT]
         } else {
             &[enterprise]
         };
@@ -170,6 +176,40 @@ impl IslandLife {
             }
             Some(_) => {}
         }
+    }
+
+    /// Once the town has outgrown its power plant, the operator has a bigger
+    /// one to put in, at the founders' expense (owner, 2026-11-28): they make
+    /// up its wages. The old one runs until it is ready.
+    pub(super) fn power_grows_with_the_town(&mut self) -> Result<(), IslandLifeError> {
+        let left_s = self
+            .housing
+            .as_ref()
+            .and_then(|h| h.work_waiting_s.get(BIGGER_PLANT).copied());
+        if left_s.is_some_and(|s| s > 0.0) || !self.has_posts(town::POWER) {
+            return Ok(());
+        }
+        let wanted = self.bigger_plant_wanted()?;
+        let wear = self.new_plant_wear()?;
+        let Some(housing) = self.housing.as_mut() else {
+            return Ok(());
+        };
+        match (wanted, left_s) {
+            (Some(_), None) => {
+                housing
+                    .work_waiting_s
+                    .insert(BIGGER_PLANT.to_string(), BIGGER_PLANT_H * 3_600.0);
+            }
+            (wanted, Some(_)) => {
+                housing.work_waiting_s.remove(BIGGER_PLANT);
+                if let Some((supply, power)) = wanted.zip(housing.power.as_mut()) {
+                    power.supply = supply;
+                    power.wear = wear;
+                }
+            }
+            (None, None) => {}
+        }
+        Ok(())
     }
 
     /// Whether `id` works somewhere with a list of work and there is nothing
@@ -285,6 +325,49 @@ mod tests {
         let housing = life.housing.as_ref().unwrap();
         assert!(!housing.power.as_ref().unwrap().wear.needs_overhaul());
         assert!(housing.hours_waiting(town::POWER) < 1.0);
+    }
+
+    /// The town outgrows the plant it started with, and gets a bigger one
+    /// once the operator has put the hours in.
+    #[test]
+    fn a_town_that_outgrows_its_power_plant_gets_a_bigger_one() {
+        let mut life = island();
+        let plant = |life: &IslandLife| {
+            let housing = life.housing.as_ref().unwrap();
+            housing.power.as_ref().unwrap().supply.clone()
+        };
+        life.power_grows_with_the_town().unwrap();
+        assert!(life.bigger_plant_wanted().unwrap().is_none(), "big enough");
+        // As if it had been put in for half the homes there are.
+        let homes = life.town_households().len() as f64;
+        let kw = homes * life.housing_models().unwrap().home_kw;
+        let site = plant(&life).site;
+        let small = super::super::industry::hydro_sites::site_on_same_river(
+            &life.physical,
+            &life.domain,
+            &site,
+            0.5 * kw,
+        );
+        let housing = life.housing.as_mut().unwrap();
+        housing.power.as_mut().unwrap().supply.site = small.expect("a smaller site");
+        let before = plant(&life);
+        life.power_grows_with_the_town().unwrap();
+        let housing = life.housing.as_mut().unwrap();
+        let waiting = housing.hours_waiting(town::POWER);
+        assert!(waiting >= BIGGER_PLANT_H, "{waiting} h");
+        housing.work_off(town::POWER, 0.5 * waiting);
+        life.power_grows_with_the_town().unwrap();
+        assert_eq!(plant(&life), before, "the old one runs until then");
+        let housing = life.housing.as_mut().unwrap();
+        housing.work_off(town::POWER, waiting);
+        life.power_grows_with_the_town().unwrap();
+        let now = plant(&life);
+        assert!(now.line.delivered_kw(now.site.design.rated_kw) > kw);
+        life.power_grows_with_the_town().unwrap();
+        let housing = life.housing.as_ref().unwrap();
+        assert_eq!(housing.hours_waiting(town::POWER), 0.0, "and no bigger");
+        let restored = IslandLife::restore(life.canon.clone(), life.snapshot()).unwrap();
+        assert_eq!(restored.state_digest(), life.state_digest());
     }
 
     /// Gem Forestry's worker stocks the founders' woodstore, and builds the
