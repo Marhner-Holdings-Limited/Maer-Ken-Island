@@ -600,3 +600,4 @@ Human biology, in every world.
 16. `mk_engine::humans::body` (2026-12-31) — `BodySnapshot::ache`: pain from what will not kill them. `sensory` feels it, and `dying` does not count it. Only the island sets it.
 17. `mk_engine::humans::feelings` (2026-12-31) — `A_DIRTY_HOUSE`: what living with a week's undone housework stirs. Only the island uses it.
 18. `mk_engine::humans::discovery` (2026-12-31) — new, in place of the unused `embodied_discovery`: what somebody born here does not know can be done (`AutonomousMind::not_yet_known`), and how they find out. `lifecycle::deliver_birth` gives newborns that mind. In every world with births; anybody who was created grown, or loaded from an older save, knows it all.
+19. `mk_engine::humans::discovery` (2027-01-01) — `AutonomousMind::found_out`: how a thing went when they tried it decides how much it pulls at somebody born there. Empty, and so no change, for anybody who knew it all from the start.

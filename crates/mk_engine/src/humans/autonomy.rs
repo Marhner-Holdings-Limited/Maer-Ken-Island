@@ -177,6 +177,9 @@ pub struct AutonomousMind {
     /// What they do not know can be done ([`super::discovery`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_yet_known: Vec<super::discovery::NotYetKnown>,
+    /// What they have found out since birth, and what they make of it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub found_out: Vec<super::discovery::FoundOut>,
 }
 
 impl Default for AutonomousMind {
@@ -198,6 +201,7 @@ impl Default for AutonomousMind {
             learning_rate: 0.2,
             exploration_rate: 0.15,
             not_yet_known: Vec::new(),
+            found_out: Vec::new(),
         }
     }
 }
@@ -327,16 +331,17 @@ impl AutonomousMind {
             let learned =
                 (self.preference(action) + in_context) * incentive(action, needs, reproduction);
             let score = learned
-                + drive_for(
-                    action,
-                    needs,
-                    observation,
-                    genetics,
-                    carrying,
-                    dark_triad,
-                    core_systems,
-                    reproduction,
-                )
+                + self.worth_doing(action)
+                    * drive_for(
+                        action,
+                        needs,
+                        observation,
+                        genetics,
+                        carrying,
+                        dark_triad,
+                        core_systems,
+                        reproduction,
+                    )
                 + (rng.gen_f64_01() - 0.5) * self.exploration_rate
                 // Formal predictive processing's policy, a prior over the
                 // need-serving actions: what its hierarchy expects to relieve
@@ -366,6 +371,7 @@ impl AutonomousMind {
         tick: u64,
         action_success: bool,
     ) {
+        self.see_how_it_went(self.last_action.kind, action_success);
         let fitness_after = fitness(needs);
         if !self.has_last_fitness {
             self.last_fitness = fitness_after;

@@ -7,6 +7,10 @@
 //! somebody who is doing it or by hitting on it while looking round, and
 //! until then doing it never crosses its mind.
 //!
+//! Nor does finding out that a thing can be done say whether it is any good.
+//! They try it, and how it goes each time is what makes them keep at it or
+//! leave it ([`FoundOut`]).
+//!
 //! People who came to the island grown, or were children in the households
 //! that came, had their childhood elsewhere and know what people do.
 
@@ -47,7 +51,41 @@ pub struct NotYetKnown {
     pub watched_h: f64,
 }
 
+/// Something a mind has found out can be done, and what it makes of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FoundOut {
+    pub action: ActionKind,
+    /// How much of the pull it has on somebody brought up with it, 0 to 1.
+    pub worth: f64,
+}
+
+/// What a thing just found out is thought to be worth: enough to try it. A
+/// choice.
+const WORTH_A_TRY: f64 = 0.5;
+
 impl AutonomousMind {
+    fn finds_out(&mut self, action: ActionKind) {
+        self.found_out.push(FoundOut {
+            action,
+            worth: WORTH_A_TRY,
+        });
+    }
+
+    /// How much of its usual pull `action` has on them, by how it has gone.
+    pub(super) fn worth_doing(&self, action: ActionKind) -> f64 {
+        let found = self.found_out.iter().find(|f| f.action == action);
+        found.map_or(1.0, |f| f.worth)
+    }
+
+    /// It worked, or it did not: as in Rescorla & Wagner's rule, they move
+    /// part of the way from what they thought towards what happened.
+    pub(super) fn see_how_it_went(&mut self, action: ActionKind, worked: bool) {
+        let rate = self.learning_rate;
+        if let Some(found) = self.found_out.iter_mut().find(|f| f.action == action) {
+            found.worth += rate * (f64::from(worked) - found.worth);
+        }
+    }
+
     /// The mind of a newborn, which knows only what it was born able to do.
     pub fn newborn() -> Self {
         Self {
@@ -74,7 +112,17 @@ impl AutonomousMind {
                 thing.watched_h += hours;
             }
         }
-        self.not_yet_known.retain(|n| n.watched_h < WATCHED_H);
+        let seen = |n: &NotYetKnown| n.watched_h >= WATCHED_H;
+        let found: Vec<ActionKind> = self
+            .not_yet_known
+            .iter()
+            .filter(|n| seen(n))
+            .map(|n| n.action)
+            .collect();
+        self.not_yet_known.retain(|n| !seen(n));
+        for action in found {
+            self.finds_out(action);
+        }
     }
 
     /// They looked round for `hours`, and may have hit on something they
@@ -110,8 +158,10 @@ impl AutonomousMind {
         ));
         if rng.gen_f64_01() < 1.0 - (-HITS_ON_IT_PER_H * hours).exp() {
             let pick = (rng.gen_f64_01() * within_reach.len() as f64) as usize;
-            self.not_yet_known
+            let found = self
+                .not_yet_known
                 .remove(within_reach[pick.min(within_reach.len() - 1)]);
+            self.finds_out(found.action);
         }
     }
 }
@@ -135,6 +185,25 @@ mod tests {
     }
 
     #[test]
+    fn what_was_found_out_is_kept_up_if_it_works_and_left_if_it_does_not() {
+        let mut mind = AutonomousMind::newborn();
+        mind.watch(&[ActionKind::Gather, ActionKind::Mine], WATCHED_H);
+        assert_eq!(mind.worth_doing(ActionKind::Gather), WORTH_A_TRY);
+        for _ in 0..20 {
+            mind.see_how_it_went(ActionKind::Gather, true);
+            mind.see_how_it_went(ActionKind::Mine, false);
+            mind.see_how_it_went(ActionKind::SeekFood, false);
+        }
+        assert!(mind.worth_doing(ActionKind::Gather) > 0.95);
+        assert!(mind.worth_doing(ActionKind::Mine) < 0.05);
+        // What the body asks for from birth is not up for trial.
+        assert_eq!(mind.worth_doing(ActionKind::SeekFood), 1.0);
+        let saved = serde_json::to_string(&mind).unwrap();
+        let back: AutonomousMind = serde_json::from_str(&saved).unwrap();
+        assert_eq!(back.found_out, mind.found_out);
+    }
+
+    #[test]
     fn somebody_who_looks_round_long_enough_finds_things_out_alone() {
         let mut mind = AutonomousMind::newborn();
         let rng = RngRegistry::new([7; 32]);
@@ -150,6 +219,7 @@ mod tests {
     fn those_who_came_grown_know_what_people_do() {
         let mind = AutonomousMind::default();
         assert!(LEARNT.into_iter().all(|a| mind.knows_of(a)));
-        assert!(!serde_json::to_string(&mind).unwrap().contains("not_yet"));
+        let saved = serde_json::to_string(&mind).unwrap();
+        assert!(!saved.contains("not_yet") && !saved.contains("found_out"));
     }
 }

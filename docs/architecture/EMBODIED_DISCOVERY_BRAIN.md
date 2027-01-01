@@ -2,7 +2,7 @@
 
 **Owner Directive (2026-11-28):** Humans must replicate real life on Earth. They must **not** have pre-baked high-level concepts (`Work`, `Buy`, `Craft`, `Build`, `Mine`, `Code`, etc.) or scripted `drive_for` rules inside their heads, and nothing may tell them what to do.
 
-**What is live (2026-12-31, D103):** people born on the island do not know that food can be gathered, ground dug, things built, made or traded, or work done for pay. They find out by being beside somebody who does it, or by hitting on it while exploring (`crates/mk_engine/src/humans/discovery.rs`). People who came to the island know already.
+**What is live (2026-12-31, D103):** people born on the island do not know that food can be gathered, ground dug, things built, made or traded, or work done for pay. They find out by being beside somebody who does it, or by hitting on it while exploring (`crates/mk_engine/src/humans/discovery.rs`). Since 2027-01-01 how it goes when they try it decides whether they keep at it: a thing that works comes to pull at them, and one that never does is left alone. People who came to the island know already.
 
 **What is not:** sections 2 and 3 as written. People still choose between kinds of action, once they know them, and do not work them out from single movements and what their senses tell them.
 
