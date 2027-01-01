@@ -18,8 +18,9 @@
 //!   A child's age is weighted by the Coale-Trussell natural fertility
 //!   schedule at the parent's age when the child was born
 //!   (`natural_marital_fertility`, 20 to 49), times the population at the
-//!   child's age; a child is under 18. A household whose parent is too
-//!   young for any child gets fewer members.
+//!   child's age; a child is under 18. Siblings are at least a pregnancy and
+//!   the infertile months after a birth apart. A household whose parent is
+//!   too young for so many children gets fewer members.
 //!
 //! Every draw is keyed by the seed and the person's place in the town, so
 //! the same scenario founds the same town. The departures (no couples among
@@ -28,6 +29,7 @@
 //! Who lives where (owner, 2026-10-13): everybody here lives in the town,
 //! never in the founders' house.
 
+use crate::humans::reproduction::{GESTATION_YEARS, POSTPARTUM_INFERTILE_YEARS};
 use crate::validation::{ReferenceDomain, ReferenceLibrary, ReferenceTable};
 use serde::{Deserialize, Serialize};
 
@@ -126,6 +128,9 @@ pub struct Demography {
 /// The working ages: workers are drawn from these bands.
 const WORKING_FROM: f64 = 20.0;
 const WORKING_TO: f64 = 65.0;
+/// The shortest time between two births: a pregnancy, and the months after
+/// the last one before the mother is fertile again.
+const BETWEEN_BIRTHS_YEARS: f64 = GESTATION_YEARS + POSTPARTUM_INFERTILE_YEARS;
 /// A New Zealand child may start school at this age.
 pub(super) const SCHOOL_FROM: f64 = 5.0;
 /// A dependent child is under this age.
@@ -468,6 +473,9 @@ impl Town {
             // apply. Sampling a whole integer-year bucket first could push
             // the final birth age outside its selected fertility band.
             let mother_age = if male { partner_age } else { age };
+            // No sibling is conceived before the mother is fertile again
+            // after the last, so their ages are at least that far apart.
+            let mut siblings: Vec<f64> = Vec::new();
             for member in 2..size as usize {
                 let child_male = d.uniform() < 0.5;
                 let mut intervals = Vec::new();
@@ -484,7 +492,7 @@ impl Town {
                         let to = (mother_age - fertility.from)
                             .min(population.to)
                             .min(CHILD_UNDER);
-                        if to > from {
+                        for (from, to) in clear_of(&siblings, from, to) {
                             intervals.push((from, to));
                             // Integrate the piecewise-constant fertility and
                             // population density over the actual age range.
@@ -498,6 +506,7 @@ impl Town {
                 let Some(i) = d.pick(&weights) else { break };
                 let (from, to) = intervals[i];
                 let child_age = from + d.uniform() * (to - from);
+                siblings.push(child_age);
                 people.push(person(member, child_male, child_age, None));
             }
         }
@@ -507,6 +516,21 @@ impl Town {
             members,
         });
     }
+}
+
+/// The parts of the ages `from` to `to` that are at least the shortest time
+/// between two births ([`BETWEEN_BIRTHS_YEARS`]) from every one of `siblings`.
+fn clear_of(siblings: &[f64], from: f64, to: f64) -> Vec<(f64, f64)> {
+    let mut clear = vec![(from, to)];
+    for age in siblings {
+        let (younger, older) = (age - BETWEEN_BIRTHS_YEARS, age + BETWEEN_BIRTHS_YEARS);
+        clear = clear
+            .into_iter()
+            .flat_map(|(from, to)| [(from, to.min(younger)), (from.max(older), to)])
+            .collect();
+    }
+    clear.retain(|(from, to)| to > from);
+    clear
 }
 
 #[cfg(test)]
@@ -649,6 +673,27 @@ mod tests {
         }
         // Larger households are never larger than drawn.
         assert!(town.households.iter().all(|h| h.members.len() <= 8));
+    }
+
+    /// A town founded with five babies of one age in one house could not
+    /// keep them all alive.
+    #[test]
+    fn siblings_are_no_closer_than_one_birth_allows_the_next() {
+        let d = demography();
+        let town = found(&openings(1500), &d, &[5; 32]);
+        let mut large = 0;
+        for h in &town.households {
+            let mut ages: Vec<f64> = h.members[2.min(h.members.len())..]
+                .iter()
+                .map(|id| town.people.iter().find(|p| &p.id == id).unwrap().age_years)
+                .collect();
+            ages.sort_by(f64::total_cmp);
+            large += usize::from(ages.len() >= 3);
+            for pair in ages.windows(2) {
+                assert!(pair[1] - pair[0] >= BETWEEN_BIRTHS_YEARS - 1e-9, "{ages:?}");
+            }
+        }
+        assert!(large > 30, "{large} families of three children or more");
     }
 
     #[test]

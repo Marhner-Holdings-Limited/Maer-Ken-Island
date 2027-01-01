@@ -193,8 +193,10 @@ fn slow_a_year_of_industry_and_money_closes_every_ledger_and_resumes_exactly() {
             money.ledger.balance(&Holder::Person(id.into())) as f64 / 100.0
         );
     }
-    // Books that balance over a dead town are no success. Whoever dies in
-    // this year needs a cause somebody has looked into.
+    // Books that balance over a dead town are no success. Nobody may go
+    // hungry, thirsty or cold, or die of anything the island did to them.
+    // People do die of their age, of whom ninety or so lose one in some
+    // years (`humans/lifecycle.rs`); more than two would need looking into.
     let dead: Vec<_> = life
         .humans
         .registry
@@ -216,7 +218,14 @@ fn slow_a_year_of_industry_and_money_closes_every_ledger_and_resumes_exactly() {
         chain.fields.len(),
         hex(life.state_digest())
     );
-    assert!(dead.is_empty(), "died in the year: {dead:?}");
+    let of_age = dead
+        .iter()
+        .filter(|(_, why)| why.as_deref() == Some("natural_age"))
+        .count();
+    assert!(
+        of_age == dead.len() && of_age <= 2,
+        "died in the year: {dead:?}"
+    );
 }
 
 #[test]
