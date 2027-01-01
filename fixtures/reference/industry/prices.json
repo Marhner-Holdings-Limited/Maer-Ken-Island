@@ -84,6 +84,16 @@
       "key": "fdc_171265",
       "citation": "USDA FoodData Central, SR Legacy, FDC ID 171265: Milk, whole, 3.25% milkfat, with added vitamin D, as given by eatsdata.com/whole-milk-nutrition-facts (retrieved 2026-12-31).",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "statsnz_onions_2026_06",
+      "citation": "Stats NZ (2026). Food Price Index: Selected Monthly Weighted Average Prices for New Zealand, June 2026, via Figure.NZ, Retail price of onions in New Zealand, figure.nz/chart/WNZOpEoBKRyz4hBh-dn3zaBy8jiHz1Epm, retrieved 2027-01-01.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "statsnz_pumpkins_2026_06",
+      "citation": "Stats NZ (2026). Food Price Index: Selected Monthly Weighted Average Prices for New Zealand, June 2026, via Figure.NZ, Retail price of pumpkin in New Zealand, figure.nz/chart/WNZOpEoBKRyz4hBh-vApLRKJ9JnAApVmt, retrieved 2027-01-01.",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -330,6 +340,28 @@
         "point": 1.031
       },
       "note": "One US cup, 236.6 mL, weighs 244 g."
+    },
+    {
+      "key": "onions_retail_nz_2026_06",
+      "description": "Weighted average retail price of onions in New Zealand, June 2026, including GST",
+      "unit": "NZD/kg",
+      "source": "statsnz_onions_2026_06",
+      "confidence": "high",
+      "value": {
+        "point": 2.12
+      },
+      "note": "Weighted average per 1 kg, June 2026; March to May 2026 were 2.22, 2.25 and 2.15."
+    },
+    {
+      "key": "pumpkins_retail_nz_2026_06",
+      "description": "Weighted average retail price of pumpkin in New Zealand, June 2026, including GST",
+      "unit": "NZD/kg",
+      "source": "statsnz_pumpkins_2026_06",
+      "confidence": "high",
+      "value": {
+        "point": 3.95
+      },
+      "note": "Weighted average per 1 kg, June 2026; March to May 2026 were 3.90, 3.83 and 3.60."
     }
   ]
 }

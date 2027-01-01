@@ -124,6 +124,31 @@
       "key": "lovethegarden_potatoes_nz",
       "citation": "Evergreen Garden New Zealand, Love The Garden (2026). How to grow potatoes in New Zealand. https://www.lovethegarden.com/nz-en/growing-guide/how-grow-potatoes (read 2027-01-01)",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "nab_2021_crop_budget",
+      "citation": "Namibian Agronomic Board (2021). A Crop Budget Guide for Smallholder Vegetable/Crop Producers, tables 2 and 5.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "tupu_onions",
+      "citation": "Te Puni Kokiri. Land Use Fact Sheet: Onions, tupu.nz/en/fact-sheets/onions, retrieved 2027-01-01.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "tupu_squash",
+      "citation": "Te Puni Kokiri. Land Use Fact Sheet: Squash, tupu.nz/en/fact-sheets/squash, retrieved 2027-01-01.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "rahman_2013_pumpkin",
+      "citation": "Rahman, M. et al. (2013). Effect of storage periods on postharvest quality of pumpkin. Bangladesh J. Agricultural Research 38(2):247-255, doi.org/10.3329/bjar.v38i2.15888.",
+      "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "vegetables_nz_servings",
+      "citation": "Vegetables.co.nz. Government food recommendations, citing Ministry of Health (2020) Eating and Activity Guidelines, vegetables.co.nz/healthy-living/health/government-food-recommendations, retrieved 2027-01-01.",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -1629,6 +1654,104 @@
         }
       },
       "note": "\"Plant – August to December\"; \"Harvest – December to March\". A gardeners' guide for the whole country; cooler places wait for the last frost."
+    },
+    {
+      "key": "hand_grown_vegetables",
+      "description": "Onions and butternut pumpkins grown by smallholders: yield and labour per hectare",
+      "unit": "kg/ha; 8-hour days/ha",
+      "source": "nab_2021_crop_budget",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "crop",
+          "columns": [
+            "yield_kg",
+            "labour_man_days"
+          ],
+          "rows": [
+            {
+              "label": "onions",
+              "values": [
+                35000,
+                456
+              ]
+            },
+            {
+              "label": "pumpkins",
+              "values": [
+                26000,
+                192
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Table 5 (onion): yield 35 000 kg; man-days 200 planting and transplanting, 30 fertilising, 120 weeding, 30 irrigation and spraying, 76 harvesting. Table 2 (butternut): 26 000 kg; 28, 25, 74, 15 and 50. A budget for a typical smallholding, not a measurement; irrigated and fertilised land in Namibia. A man-day is taken as 8 hours."
+    },
+    {
+      "key": "vegetable_season_nz",
+      "description": "Months in which onions and squash are sown and harvested in New Zealand",
+      "unit": "month of the year, 1 to 12",
+      "source": "tupu_onions",
+      "confidence": "medium",
+      "value": {
+        "table": {
+          "row_label": "crop",
+          "columns": [
+            "first_sown",
+            "last_sown",
+            "first_harvest",
+            "last_harvest"
+          ],
+          "rows": [
+            {
+              "label": "onions",
+              "values": [
+                5,
+                9,
+                1,
+                2
+              ]
+            },
+            {
+              "label": "pumpkins",
+              "values": [
+                9,
+                11,
+                1,
+                3
+              ]
+            }
+          ]
+        }
+      },
+      "note": "Onions: sown \"as early as May in the North Island\", all \"by September\"; harvest January in the North Island, February in the South. Squash (tupu_squash): \"planted in September to November, and harvested from January to March\". The squash is buttercup, used for pumpkins."
+    },
+    {
+      "key": "pumpkins_lost_in_store",
+      "description": "Share of their weight pumpkins lose in 120 days in an ordinary room",
+      "unit": "fraction",
+      "source": "rahman_2013_pumpkin",
+      "confidence": "medium",
+      "value": {
+        "range": {
+          "min": 0.18,
+          "max": 0.21,
+          "typical": 0.195
+        }
+      },
+      "note": "\"maximum loss of 18 and 21% after 120 days of storage\", two varieties, at 27-31 C and 75-90% humidity, warmer than New Zealand. The typical value is the middle."
+    },
+    {
+      "key": "vegetables_recommended_per_day",
+      "description": "Vegetables an adult is advised to eat in a day in New Zealand",
+      "unit": "kg/day",
+      "source": "vegetables_nz_servings",
+      "confidence": "medium",
+      "value": {
+        "point": 0.375
+      },
+      "note": "\"at least 5 servings of vegetables per day\"; \"a standard serving of vegetables is about 75g\". Advice, which most people fall short of."
     }
   ]
 }

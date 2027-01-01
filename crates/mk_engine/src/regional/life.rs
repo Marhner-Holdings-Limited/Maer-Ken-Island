@@ -5215,7 +5215,11 @@ impl IslandLife {
             let mouths = founded.people.len() + founders.len();
             let needed = garden.growers_for(mouths as f64 * day_kgc, self.canon.orbital_period_s);
             // Everybody counted as an adult: no fewer hands than it takes.
-            let hands = garden.stock_hands_for(founded.people.len() as f64 * day_kgc);
+            let hands = garden.stock_hands_for(
+                founded.people.len() as f64 * day_kgc,
+                founded.people.len() as f64,
+                self.canon.orbital_period_s,
+            );
             if needed <= growers && hands <= stock_hands {
                 break founded;
             }

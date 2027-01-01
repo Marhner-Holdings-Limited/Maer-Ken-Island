@@ -217,13 +217,17 @@ fn the_farm_has_cattle_pigs_and_sheep_and_sells_their_milk_and_meat() {
     println!("{} on the farm", farm.staff.len());
     let diesel = life.energy.stored_litres(FuelKind::Diesel);
     let feed_kg = life.stall.as_ref().unwrap().feed_kg;
-    let mut ate_milk = false;
+    let vegetables_kg = life.stall_vegetables_kg();
+    assert!(vegetables_kg > 1_000.0, "{vegetables_kg} kg of vegetables");
+    let (mut ate_milk, mut bought_vegetables) = (false, false);
     for _ in 0..21 * 24 {
         life.advance(3_600).expect("the island runs");
-        ate_milk |= life
-            .townsfolk
-            .iter()
-            .any(|id| life.society.holding(id, Material::Milk) > 0.0);
+        let has = |food| {
+            let mut town = life.townsfolk.iter();
+            town.any(|id| life.society.holding(id, food) > 0.0)
+        };
+        ate_milk |= has(Material::Milk);
+        bought_vegetables |= has(Material::Vegetables);
     }
     let stall = life.stall.as_ref().unwrap();
     println!(
@@ -237,6 +241,11 @@ fn the_farm_has_cattle_pigs_and_sheep_and_sells_their_milk_and_meat() {
     assert!(stall.garden.fresh_milk_kg > 0.0, "cows were milked");
     assert!(stall.garden.meat_store.pork_kg > 0.0, "a pig was killed");
     assert!(ate_milk, "somebody bought milk");
+    assert!(bought_vegetables, "somebody bought vegetables");
+    println!(
+        "vegetables {:.0} of {vegetables_kg:.0} kg",
+        life.stall_vegetables_kg()
+    );
     assert!(stall.feed_kg > 0.8 * feed_kg, "the barley keeps up");
 }
 

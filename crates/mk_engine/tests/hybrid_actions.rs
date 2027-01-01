@@ -1101,6 +1101,8 @@ fn mixed_provider_timed_actions_replay_snapshot_and_native_digest_invariance() {
     native_a.advance(3 * STEP).expect("native a");
     native_b.advance(3 * STEP).expect("native b");
     assert_eq!(native_a.state_digest(), native_b.state_digest());
+    // Nothing but the fish in the sea.
+    assert!(native_a.actions.fishery.take().is_some());
     assert!(native_a.actions.is_empty());
 
     // 2. Mixed-provider timed actions: replay_island reproduces identical digest

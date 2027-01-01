@@ -1918,10 +1918,10 @@ impl IslandLife {
             } => {
                 if !matches!(
                     material,
-                    Material::PlantFood | Material::Meat | Material::Milk
+                    Material::PlantFood | Material::Meat | Material::Milk | Material::Vegetables
                 ) {
                     return Err(TimedActionError::InvalidAmount(
-                        "food must be PlantFood, Meat or Milk".to_string(),
+                        "food must be PlantFood, Meat, Milk or Vegetables".to_string(),
                     ));
                 }
                 if !kg_wanted.is_finite() || kg_wanted <= 0.0 || kg_wanted > MAX_CONSUME_KG {

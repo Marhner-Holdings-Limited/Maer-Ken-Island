@@ -69,9 +69,11 @@ pub enum Material {
     Stone,
     /// Whole milk.
     Milk,
+    /// Onions and pumpkins.
+    Vegetables,
 }
 
-pub const ALL_MATERIALS: [Material; 12] = [
+pub const ALL_MATERIALS: [Material; 13] = [
     Material::Wood,
     Material::Charcoal,
     Material::Coal,
@@ -84,6 +86,7 @@ pub const ALL_MATERIALS: [Material; 12] = [
     Material::Gold,
     Material::Stone,
     Material::Milk,
+    Material::Vegetables,
 ];
 
 /// Food amounts below one nanogram are numerical meal residuals, not a
@@ -183,6 +186,15 @@ pub fn composition(m: Material) -> Composition {
             origin: Animal,
             source:
                 "USDA whole milk: 3.15% protein x 53% C + 3.27% fat x 77% C + 4.78% lactose x 42% C",
+        },
+        // Half onions (1.1% protein, 9.34% carbohydrate, 89.1% water), half
+        // butternut (1.0%, 11.7%, 86.4%).
+        Material::Vegetables => Composition {
+            carbon_per_kg: 0.05,
+            water_per_kg: 0.88,
+            origin: Biotic,
+            source:
+                "USDA SR Legacy 170000 and 169295: protein x 53% C + carbohydrate x 42% C, averaged",
         },
         Material::Stone => Composition {
             carbon_per_kg: 0.0,
@@ -1925,7 +1937,7 @@ impl MaterialLedger {
     ) -> Result<(), MaterialError> {
         if !matches!(
             material,
-            Material::PlantFood | Material::Meat | Material::Milk
+            Material::PlantFood | Material::Meat | Material::Milk | Material::Vegetables
         ) {
             return Err(MaterialError::WrongMaterial(material));
         }

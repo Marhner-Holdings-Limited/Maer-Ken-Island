@@ -14,6 +14,7 @@ use mk_engine::regional::embodiment::{
     AdmitExternalAccountRequest, DisconnectFallbackPolicy, ExternalActionIntent,
     ExternalIntentionCommand,
 };
+use mk_engine::regional::industry::farm::Crop;
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::materials::{composition, Material};
 use mk_engine::regional::stall::StallModels;
@@ -142,7 +143,7 @@ fn potatoes_are_only_dug_by_whoever_works_the_farm() {
     let with_some_in_the_ground = || {
         let mut life = island();
         let garden = &mut life.stall.as_mut().unwrap().garden;
-        let potatoes = garden.potato_year.as_mut().expect("a season");
+        let potatoes = garden.seasons.get_mut(&Crop::Potatoes).expect("a season");
         assert_eq!(potatoes.in_the_ground_kg, 0.0, "the harvest is in store");
         potatoes.in_the_ground_kg = LEFT_KG;
         life
@@ -157,7 +158,7 @@ fn potatoes_are_only_dug_by_whoever_works_the_farm() {
     let garden = |l: &IslandLife| l.stall.as_ref().unwrap().garden.clone();
     assert_eq!(garden(&idle).total_harvested_crop_kg, 0.0, "nobody dug");
     let dug = garden(&worked).total_harvested_crop_kg;
-    let left = garden(&worked).potato_year.unwrap().in_the_ground_kg;
+    let left = garden(&worked).seasons[&Crop::Potatoes].in_the_ground_kg;
     assert!(dug > 0.0, "the growers never dug");
     assert!((dug + left - LEFT_KG).abs() < 1e-6, "{dug} and {left} kg");
 
