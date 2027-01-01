@@ -16,6 +16,10 @@
 - Homes have metered water from the river (D102).
 - People born on the island do not know what can be done until they have seen it
   or hit on it (D103).
+- The first full year with everybody in it starved two of five babies born within
+  weeks of each other. Siblings now come at least a pregnancy and its infertile
+  months apart, a mother makes milk for each of her babies, and a baby the milk
+  does not reach is given other food (D85).
 - `crates/mk_engine/tests/island_owner_decisions.rs` starts a fresh island and
   checks that what the owner decided is there. Add to it with every decision.
 - The week's digest is
