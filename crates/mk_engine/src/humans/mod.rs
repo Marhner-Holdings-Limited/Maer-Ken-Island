@@ -3492,7 +3492,8 @@ mod tests {
         };
         let hit: Vec<&str> = ["victim", "friend a", "friend b", "friend c"]
             .into_iter()
-            .filter(|id| system.registry.get_human(id).unwrap().body.injury > 0.0)
+            // Most blows do not injure; only whoever was hit is humiliated.
+            .filter(|id| stirred(id, emotion::Feeling::Humiliation) > 0.1)
             .collect();
         assert!(!hit.is_empty(), "the blows land all the same");
         assert!(hit
