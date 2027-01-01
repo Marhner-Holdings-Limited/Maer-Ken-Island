@@ -18,7 +18,8 @@
   or hit on it (D103).
 - `crates/mk_engine/tests/island_owner_decisions.rs` starts a fresh island and
   checks that what the owner decided is there. Add to it with every decision.
-@@DIGEST@@
+- The week's digest is
+  `eee64ff9cd1ba0f83ac8d46d1df6ce8f67c632c49ec9d0cd4ff65b0ea20f90de`.
 - Next: the farm's crops by season. It will have to open with a store that lasts
   to the first harvest, and something for its growers to do in winter.
 
@@ -46,8 +47,6 @@
 - Women go to the doctor for cystitis. The clinic opened with one course of the
   medicine, the most a New Zealand supply order allows, and nothing on the
   island makes more.
-- The week's digest is
-  `f4a9975f1582b0ed641715201f39bc91742c16341412e97daf9c48b1cd2c8a1e`.
 
 ## People fall when they are out walking — 2026-12-31
 
@@ -1252,7 +1251,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`f4a9975f1582b0ed641715201f39bc91742c16341412e97daf9c48b1cd2c8a1e`) pins one simulated week. Any change to what the founders or their world do
+  (`eee64ff9cd1ba0f83ac8d46d1df6ce8f67c632c49ec9d0cd4ff65b0ea20f90de`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

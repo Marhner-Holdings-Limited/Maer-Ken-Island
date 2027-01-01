@@ -252,7 +252,10 @@ fn the_towns_utilities_and_homes_have_people_who_run_them() {
     }
     let accountant = business(&life, BANK).staff[0].person.clone();
     for name in [HOMES, POWER, ESTATE_FARM] {
-        assert_eq!(life.payroll_processors(name), [accountant.clone()]);
+        assert_eq!(
+            life.payroll_processors(name),
+            std::slice::from_ref(&accountant)
+        );
     }
     let manager = business(&life, HOMES).staff[0].person.clone();
     assert_eq!(life.housing_managers(), [manager]);

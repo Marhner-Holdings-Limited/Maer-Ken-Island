@@ -238,7 +238,7 @@ fn overdue_rent_is_written_up_by_a_person_and_the_world_evicts_nobody() {
     // The accountant keeps the books, and writes up what is not paid.
     assert_eq!(
         life.payroll_processors(HOMES),
-        [notice.documented_by.clone()]
+        std::slice::from_ref(&notice.documented_by)
     );
     assert_ne!(notice.documented_by, manager(&life));
     assert!(!home.tenancy.evicted, "nobody chose to put them out");
