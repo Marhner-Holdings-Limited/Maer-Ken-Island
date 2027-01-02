@@ -297,6 +297,10 @@ pub struct CropYear {
     pub winter_s: f64,
     /// The part of the ground dug over for the next crop.
     pub dug_over: f64,
+    /// The part of its land left fallow this year, because there is enough in
+    /// store: it grows nothing and takes no work.
+    #[serde(default, skip_serializing_if = "nothing")]
+    pub fallow: f64,
 }
 
 impl CropYear {
@@ -306,6 +310,7 @@ impl CropYear {
         *self = Self {
             in_the_ground_kg: self.in_the_ground_kg,
             dug_over: if winter_begins { 0.0 } else { self.dug_over },
+            fallow: self.fallow,
             ..now
         };
     }
@@ -314,7 +319,7 @@ impl CropYear {
     /// was dug up meanwhile.
     pub(crate) fn grow_and_dig(&mut self, kg: f64, dt_s: f64) -> f64 {
         // Nothing grows where nobody dug the ground over.
-        self.in_the_ground_kg += kg * self.growing * self.dug_over;
+        self.in_the_ground_kg += kg * self.growing * self.dug_over * (1.0 - self.fallow);
         match self.digging_left_s {
             Some(left_s) => {
                 let dug = self.in_the_ground_kg * (dt_s / left_s.max(dt_s).max(1.0)).min(1.0);
@@ -488,7 +493,10 @@ impl FoodTimberEstate {
                 .crops_ha
                 .iter()
                 .map(|&(crop, ha)| {
-                    let pace = self.seasons.get(&crop).map_or(1.0, |s| s.working);
+                    let pace = self
+                        .seasons
+                        .get(&crop)
+                        .map_or(1.0, |s| s.working * (1.0 - s.fallow));
                     ha * l.crop_ha(crop) * pace
                 })
                 .sum::<f64>()

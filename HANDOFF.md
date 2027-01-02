@@ -1,5 +1,12 @@
 # Handoff
 
+## The farm plants what the store will be short of — 2027-01-02
+
+The estate farm planted every hectare of potatoes each spring whatever it had left, so the shop went from 78 t to 107 t
+in a simulated year and was never below 49 t. Now, when the last of the crop is in, it works out what will still be good
+at the next harvest and leaves ground fallow to match, keeping the quarter to spare (`StallModels::fallow`,
+`regional/stall.rs`; D69). Fallow ground takes no work, so the growers are paid for less.
+
 ## Everything is Gem-D's, and every home has a log burner — 2027-01-01
 
 - Gem-D owns every business and every town home and starts with $20 million
