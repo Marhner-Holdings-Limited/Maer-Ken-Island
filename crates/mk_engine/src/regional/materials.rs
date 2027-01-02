@@ -274,9 +274,6 @@ pub fn water_available_kg(
     hydrology.surface_water.get(cell.0, cell.1).max(0.0) * cell_area_m2
         + hydrology.runoff.get(cell.0, cell.1).max(0.0) * cell_area_m2 * RIVER_WITHDRAWAL_FRACTION
 }
-/// Service life (years) of a timber structure: decay moves its carbon to
-/// detritus at this e-folding time.
-pub const TIMBER_STRUCTURE_LIFETIME_YEARS: f64 = 60.0;
 /// Carbon in a body (kg C per kg of body mass).
 pub const BODY_CARBON_PER_KG: f64 = WHOLE_BODY_CARBON_FRACTION;
 
@@ -2156,32 +2153,47 @@ impl MaterialLedger {
         Ok(())
     }
 
-    /// Age the structures by `dt_years`: each loses the fraction
-    /// `1 - exp(-dt / lifetime)` of its mass, its carbon to detritus. Stone
-    /// does not rot.
-    pub fn decay_structures(&mut self, dt_years: f64, ledger: &mut Ledger) {
-        if dt_years <= 0.0 {
-            return;
+    /// Age the structures by `dt_years`: wood goes at the rate that halves it
+    /// in `half_life_years`, its carbon to detritus. Stone does not rot.
+    /// Returns the carbon lost (kg).
+    pub fn decay_structures(
+        &mut self,
+        dt_years: f64,
+        half_life_years: f64,
+        ledger: &mut Ledger,
+    ) -> f64 {
+        if dt_years <= 0.0 || half_life_years <= 0.0 {
+            return 0.0;
         }
-        let lose = 1.0 - (-dt_years / TIMBER_STRUCTURE_LIFETIME_YEARS).exp();
+        let keep = (-dt_years / half_life_years).exp2();
+        let mut lost_kgc = 0.0;
         for s in self.structures.values_mut() {
             if s.material == Material::Stone {
                 continue;
             }
-            let gone = s.kg * lose;
+            let gone = s.kg * (1.0 - keep);
             s.kg -= gone;
+            lost_kgc += gone * composition(s.material).carbon_per_kg;
+        }
+        if lost_kgc > 0.0 {
             flow(
                 ledger,
                 FluxKind::Carbon,
                 Reservoir::MaterialCarbon,
                 Reservoir::DetritusCarbon,
-                gone * composition(s.material).carbon_per_kg,
+                lost_kgc,
             );
         }
+        lost_kgc
     }
 
     pub fn structure_count(&self) -> usize {
         self.structures.len()
+    }
+
+    /// Everything that is built, by weight (kg).
+    pub fn structures_kg(&self) -> f64 {
+        self.structures.values().map(|s| s.kg).sum()
     }
 
     /// Land caught coastal fish into the `Material::Meat` stock, booking the

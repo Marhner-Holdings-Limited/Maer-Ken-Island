@@ -998,12 +998,10 @@ fn a_built_shelter_holds_its_carbon_until_it_is_demolished_and_crafting_cannot_c
     );
     audit.close(&m, &ledger);
 
-    // It decays slowly over its documented lifetime: after 60 years it has
-    // lost 63% of its mass to detritus; meanwhile the books close.
-    m.decay_structures(1.0, &mut ledger);
-    assert!(
-        m.stock_of(R::MaterialCarbon) < carbon && m.stock_of(R::MaterialCarbon) > 0.95 * carbon
-    );
+    // It rots: half of it is gone in a half-life, and the books close.
+    let lost = m.decay_structures(35.0, 35.0, &mut ledger);
+    assert!((m.stock_of(R::MaterialCarbon) - 0.5 * carbon).abs() < 1e-9);
+    assert!((lost - 0.5 * carbon).abs() < 1e-9);
     audit.close(&m, &ledger);
     m.demolish(id, &mut ledger).unwrap();
     assert!(m.stock_of(R::MaterialCarbon).abs() < 1e-12);

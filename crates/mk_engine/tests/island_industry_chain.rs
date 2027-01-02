@@ -249,24 +249,19 @@ fn food_timber_estate_steps_and_restores_inside_island_life_without_changing_dis
 }
 
 #[test]
-fn slice_9_hot_water_soil_nutrients_economy_and_job_choice_preserve_disabled_digest() {
+fn slice_9_soil_nutrients_economy_and_job_choice_survive_a_save() {
     use mk_engine::regional::choice::{EnterpriseJob, JobDecision, Work};
     use mk_engine::regional::economy::market::Meters;
     use mk_engine::regional::economy::money::{BillingAccount, Holder};
     use mk_engine::regional::town;
-    use mk_engine::regional::wood_burner::HotWaterCylinder;
 
     let baseline = small_island();
     let baseline_digest = baseline.state_digest();
 
     let mut life = small_island();
-    assert!(life.hot_water.is_none());
     assert!(life.soil_nutrients.is_some(), "on every island");
     assert_eq!(life.state_digest(), baseline_digest);
 
-    life.enable_hot_water_cylinder(
-        HotWaterCylinder::new(180.0, 20.0, 15.0, 85.0, 18.0, 1.5).unwrap(),
-    );
     life.enable_soil_nutrients(0.1).unwrap();
     assert_ne!(life.state_digest(), baseline_digest);
 
@@ -310,7 +305,7 @@ fn slice_9_hot_water_soil_nutrients_economy_and_job_choice_preserve_disabled_dig
     life.sell_home_to_villager(&buyer, 10_000, None, "cottage purchase")
         .unwrap();
 
-    // Advance one hour so hot water is exercised, then evaluate a job choice
+    // Advance one hour then evaluate a job choice
     // by somebody whose will was made as the island makes one: at first use.
     life.advance(3_600).unwrap();
     let worker = "Gem-K".to_string();

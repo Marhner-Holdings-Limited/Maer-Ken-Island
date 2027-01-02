@@ -24,6 +24,11 @@
       "key": "statsnz_bc",
       "citation": "Stats NZ. Building consents issued: August 2026, download 'Building consents by territorial authority (Monthly).csv', series New Zealand / Houses / New / Number (BLDM.SY0001110A1) and Floor area (BLDM.SY0001110A3), and Dwelling units (BLDM.SY0001100A1, BLDM.SY0001100A3); calendar-year sums of monthly values (www.stats.govt.nz, retrieved 2026-10-14).",
       "licence": "Facts cited with attribution"
+    },
+    {
+      "key": "pilli2015",
+      "citation": "Pilli, R., Fiorese, G. and Grassi, G. (2015). EU mitigation potential of harvested wood products. Carbon Balance and Management 10, 6. https://doi.org/10.1186/s13021-015-0016-7 (PMC4595521). Table 4, default half-lives of the Kyoto Protocol Tier 2 method.",
+      "licence": "Facts cited with attribution"
     }
   ],
   "items": [
@@ -494,6 +499,17 @@
         }
       },
       "note": "Table 4 Number of storeys in New Zealand new detached houses: 'One storey 78.2% 202', 'Two storey 20.3% 253', '>Two storey 1.5% 313' (Percent, Average floor area sqm); survey era about 2010-2012."
+    },
+    {
+      "key": "sawn_wood_half_life",
+      "description": "Time in which half of a stock of sawn wood goes out of use, first-order decay",
+      "unit": "years",
+      "source": "pilli2015",
+      "confidence": "medium",
+      "value": {
+        "point": 35.0
+      },
+      "note": "Table 4: 'Default half-lives' 35 years for sawn wood, 25 for panels, 2 for paper, with k = ln(2)/HL. An accounting default for all uses of sawn wood together, not a survey of houses."
     }
   ]
 }
