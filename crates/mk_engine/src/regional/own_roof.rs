@@ -24,11 +24,14 @@ use super::actions::{
 };
 use super::embodiment::{CognitionProvider, MINIMUM_ADULT_CONSENT_AGE_YEARS};
 use super::geophysics::is_buildable_cell;
-use super::life::IslandLife;
+use super::housing::SECONDS_PER_YEAR;
+use super::labour::LabourError;
+use super::life::{IslandLife, IslandLifeError};
 use super::materials::Material;
 use crate::humans::bonds::Closeness;
 use crate::humans::{feelings, ActionKind};
 use crate::resource_economy::{structure_shelter_quality, RecipeId};
+use crate::validation::ReferenceDomain;
 
 type Cell = (usize, usize);
 
@@ -102,6 +105,36 @@ impl IslandLife {
             }
         }
         roofs
+    }
+
+    /// What people have built rots for `dt_s`: its wood goes out of use as
+    /// fast as sawn wood does (D107), into the soil of the town's cell.
+    /// Nothing happens while nobody has built anything.
+    pub(super) fn buildings_rot(&mut self, dt_s: f64) -> Result<(), IslandLifeError> {
+        if self.materials.structure_count() == 0 {
+            return Ok(());
+        }
+        const HALF_LIFE: &str = "sawn_wood_half_life";
+        let half_life_years = self
+            .labour
+            .library()
+            .item(ReferenceDomain::Industry, HALF_LIFE)
+            .and_then(|i| i.point())
+            .ok_or_else(|| {
+                IslandLifeError::Labour(LabourError::MissingReference(HALF_LIFE.into()))
+            })?;
+        let (row, col) = self.town_cell.unwrap_or(self.food_cell);
+        let area_m2 = self.domain.cell_area_m2(DomainLevel::Medium);
+        let i = row * self.domain.cols(DomainLevel::Medium) + col;
+        self.audited(|life, ledger| {
+            let lost_kgc =
+                life.materials
+                    .decay_structures(dt_s / SECONDS_PER_YEAR, half_life_years, ledger);
+            let biome = *life.ecology.biome_grid.get(row, col);
+            if let Some(soil) = life.ecology.soil.as_mut() {
+                soil.receive_plants(i, biome, lost_kgc / area_m2);
+            }
+        })
     }
 
     /// The grown townspeople who have no home in the town, their own or a
@@ -460,4 +493,31 @@ impl IslandLife {
 /// off, but is no home.
 fn makes_a_home(recipe: RecipeId) -> bool {
     matches!(recipe, RecipeId::WoodenShelter | RecipeId::StoneHouse)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::illness::tests::island;
+    use super::*;
+
+    /// A wooden building loses a day's share of its half-life every day the
+    /// island runs, a stone one nothing, and the books close.
+    #[test]
+    fn what_people_have_built_of_wood_rots_day_by_day() {
+        let mut life = island();
+        life.advance(60).unwrap();
+        for material in [Material::Wood, Material::Stone] {
+            life.audited(|life, ledger| {
+                life.materials.inject(material, 1_000.0, ledger).unwrap();
+            })
+            .unwrap();
+            life.materials.build(material, 1_000.0).unwrap();
+        }
+        let built = |life: &IslandLife| life.materials.structures_kg();
+        let before = built(&life);
+        life.advance(86_400 - life.sim_time_s).unwrap();
+        let lost = before - built(&life);
+        let day = 1.0 - (-86_400.0 / SECONDS_PER_YEAR / 35.0).exp2();
+        assert!((lost - 1_000.0 * day).abs() < 1e-6, "{lost} kg");
+    }
 }

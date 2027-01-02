@@ -499,9 +499,6 @@ pub struct IslandLifeSnapshot {
     /// Opt-in mass-based personal inventories per human (R2).
     #[serde(default)]
     pub inventories: BTreeMap<String, super::inventory::PersonalInventory>,
-    /// Opt-in wetback hot-water cylinder (R4).
-    #[serde(default)]
-    pub hot_water: Option<super::wood_burner::HotWaterCylinder>,
     /// Opt-in D31 soil-nutrient limitation baseline.
     #[serde(default)]
     pub soil_nutrients: Option<super::soil::SoilNutrientState>,
@@ -670,7 +667,7 @@ pub struct IslandLife {
     pub(super) commands_unknown_at: Option<u64>,
     /// Where the step time goes (runtime-only; not hashed or saved).
     pub timings: SubsystemTimings,
-    food_cell: (usize, usize),
+    pub(super) food_cell: (usize, usize),
     pub water_cell: Option<(usize, usize)>,
     /// The house's roof and rainwater tank (realism programme R1).
     pub household_water: Option<HouseholdWater>,
@@ -722,8 +719,6 @@ pub struct IslandLife {
     pub(super) stall_models: Option<super::stall::StallModels>,
     /// Opt-in mass-based personal inventories per human (R2).
     pub inventories: BTreeMap<String, super::inventory::PersonalInventory>,
-    /// Opt-in wetback hot-water cylinder (R4).
-    pub hot_water: Option<super::wood_burner::HotWaterCylinder>,
     /// Opt-in D31 soil-nutrient limitation baseline.
     pub soil_nutrients: Option<super::soil::SoilNutrientState>,
     /// Opt-in detached staff cottages placed on the estate.
@@ -1095,7 +1090,6 @@ impl IslandLife {
             stall_models: None,
             enterprise_models: None,
             inventories: BTreeMap::new(),
-            hot_water: None,
             soil_nutrients: None,
             staff_cottages: Vec::new(),
             hydro_plant_states: Vec::new(),
@@ -1238,7 +1232,6 @@ impl IslandLife {
             stall: self.stall.clone(),
             housing: self.housing.clone(),
             inventories: self.inventories.clone(),
-            hot_water: self.hot_water.clone(),
             soil_nutrients: self.soil_nutrients.clone(),
             staff_cottages: self.staff_cottages.clone(),
             hydro_plant_states: self.hydro_plant_states.clone(),
@@ -1490,7 +1483,6 @@ impl IslandLife {
             stall_models: None,
             enterprise_models: None,
             inventories: snapshot.inventories,
-            hot_water: snapshot.hot_water,
             soil_nutrients: snapshot.soil_nutrients,
             staff_cottages: snapshot.staff_cottages,
             hydro_plant_states: snapshot.hydro_plant_states,
@@ -4697,11 +4689,6 @@ impl IslandLife {
         Ok(())
     }
 
-    /// Opt into a wetback-heated hot-water cylinder (R4).
-    pub fn enable_hot_water_cylinder(&mut self, cylinder: super::wood_burner::HotWaterCylinder) {
-        self.hot_water = Some(cylinder);
-    }
-
     /// Opt into D31 soil-nutrient baseline tracking from the island's soil
     /// carbon state.
     pub fn enable_soil_nutrients(&mut self, min_modifier: f64) -> Result<(), IslandLifeError> {
@@ -5132,16 +5119,9 @@ impl IslandLife {
         }
         self.audited(|life, ledger| {
             let burned = life.burn_split_wood(wanted, ledger);
-            let wetback_kwh = life
-                .wood_burner
-                .as_ref()
-                .map_or(0.0, |b| b.spec.wetback_heat_kwh(wanted, burned, dt_s));
             if let Some(burner) = life.wood_burner.as_mut() {
                 burner.record(wanted, burned, dt_s);
                 burner.heating = heating_kwh > 0.0 && burned >= wanted;
-            }
-            if let Some(cyl) = life.hot_water.as_mut() {
-                let _ = cyl.step(wetback_kwh, 0.0, dt_s);
             }
         })
     }
@@ -5646,6 +5626,7 @@ impl IslandLife {
             self.take_people_in();
             self.move_house()?;
             self.take_up_learning();
+            self.buildings_rot(86_400.0)?;
         }
         self.bill_homes()?;
         self.take_up_arrears()?;
@@ -7500,9 +7481,6 @@ impl IslandLife {
         }
         if !self.inventories.is_empty() {
             h.update(canonical(&self.inventories).as_bytes());
-        }
-        if let Some(hot_water) = &self.hot_water {
-            h.update(canonical(hot_water).as_bytes());
         }
         if let Some(soil_nutrients) = &self.soil_nutrients {
             h.update(canonical(soil_nutrients).as_bytes());

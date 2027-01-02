@@ -1,5 +1,15 @@
 # Handoff
 
+## What is built of wood rots — 2027-01-02
+
+The code for wooden buildings to rot had been there since the material ledger was written, and nothing
+ran it. Now everything built of wood on the island loses a day's share every day, at the rate that
+halves sawn wood in use in 35 years (Pilli et al. 2015), its carbon going into the town's soil (D107).
+It used to say 60 years, with no source. Nothing leaks or needs mending yet.
+
+The hot-water cylinder model is gone: it was never switched on, and nobody drew water from it. Homes
+still burn wood for hot water at the rate measured for a wetback.
+
 ## The farm plants what the store will be short of — 2027-01-02
 
 The estate farm planted every hectare of potatoes each spring whatever it had left, so the shop went from 78 t to 107 t
