@@ -216,7 +216,7 @@ pub struct TownHome {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
     /// A cottage on the founders' estate, which goes with the job: no rent,
-    /// and not for sale (owner, 2026-10-13 and 2026-12-31).
+    /// its power and water paid for by Gem-D, and not for sale (owner, 2026-10-13 and 2026-12-31).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub on_estate: bool,
 }
@@ -879,8 +879,27 @@ impl IslandLife {
         Ok((kg * stall.cents_per_kg).ceil() as Cents)
     }
 
+    /// Who pays for the power and water of the estate's cottages, which come
+    /// with the job: the farm's owner, unless an external agent is them and
+    /// so spends their money only when it chooses.
+    fn who_provides_the_cottages(&self) -> Option<String> {
+        let farm = self.money.as_ref()?.enterprise(town::ESTATE_FARM)?;
+        let owners = farm.shareholders.iter().filter_map(|(who, _)| match who {
+            Holder::Person(id) => Some(id),
+            _ => None,
+        });
+        owners
+            .filter(|id| matches!(self.cognition_provider(id), CognitionProvider::Native))
+            .find(|id| {
+                let owner = self.humans.registry.get_human(id);
+                owner.is_some_and(|h| h.profile.status == HumanStatus::Alive)
+            })
+            .cloned()
+    }
+
     /// At the end of a month, before the books close: bill every home its
-    /// rent and power, and let its household pay what it can.
+    /// rent, power and water, and let its household pay what it can. Gem-D
+    /// pays for the power and water of the estate's cottages.
     pub(super) fn bill_homes(&mut self) -> Result<(), IslandLifeError> {
         let Some((at_s, month_s)) = self
             .money
@@ -895,6 +914,7 @@ impl IslandLife {
         }
         let households = self.town_households();
         let models = self.housing_models()?;
+        let provider = self.who_provides_the_cottages();
         let mut bills = Vec::new();
         for (household, members) in &households {
             let payers: Vec<String> = members
@@ -970,6 +990,17 @@ impl IslandLife {
             let used = home.meters.read(tariffs);
             home.power_bill.bill(at_s, used.electricity);
             home.water_bill.bill(at_s, used.water);
+            if let Some(provider) = provider.as_ref().filter(|_| home.on_estate) {
+                for (account, supplier) in [
+                    (&mut home.power_bill, town::POWER),
+                    (&mut home.water_bill, town::HOMES),
+                ] {
+                    let owed = account.owed;
+                    money
+                        .pay_bill(at_s, provider, account, supplier, owed)
+                        .map_err(IslandLifeError::Economy)?;
+                }
+            }
             for payer in &payers {
                 for (account, supplier) in [
                     (&mut home.tenancy.rent_billing, town::HOMES),

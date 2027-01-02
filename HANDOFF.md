@@ -7,6 +7,11 @@ in a simulated year and was never below 49 t. Now, when the last of the crop is 
 at the next harvest and leaves ground fallow to match, keeping the quarter to spare (`StallModels::fallow`,
 `regional/stall.rs`; D69). Fallow ground takes no work, so the growers are paid for less.
 
+Over a simulated year that cost the farm's hands pay. Those without children ended it with about half the savings they
+had the year before the change, and three families with one wage and five to eight people owed for power. So Gem-D now
+pays for the power and water of the estate's cottages, as well as the rent (`IslandLife::who_provides_the_cottages`,
+`regional/housing.rs`; D102; a choice). People are still paid only for the hours they work.
+
 ## Everything is Gem-D's, and every home has a log burner — 2027-01-01
 
 - Gem-D owns every business and every town home and starts with $20 million
