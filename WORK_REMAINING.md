@@ -10,6 +10,8 @@
 - **Release, Slow, Render, Benchmark & Audit Verification (2026-12-03, `48c1798` + `WEEK_DIGEST` re-pin):**
   - `--release` `slow_a_year_of_island_weather_matches_the_reference_packs`: **1/1 passed** (`62.78s`).
   - `--release` `slow_a_week_on_the_island_matches_the_reference_packs`: **1/1 passed** (`92.70s`), owner-approved re-pin to `ce484bbe0a433b2ecfcdb30440af5ff0cbb8d4eb48d016c61da648c48357aba5` (`28,563` audits, `0` shortfalls, `108` economy events, `200,000` trees, `471 g C/m²/yr`).
+  - Re-pinned 2027-01-01 to `fd3379e37d2e55108e47e7bb46b579324b572a132b5e7583ef902e4111be2e28`:
+    school is free (D71), so homes keep no account with it. Nothing else in the week moved.
   - Re-pinned 2027-01-01 to `94f7936440695670b8482d72bc094fbf2c3c3057cff54a09c516b9c14b0f601a`:
     everything is Gem-D's, and every home has a log burner and firewood (D61, D106). 199,046 audits
     closed, no food or water shortfalls.
@@ -714,8 +716,8 @@ trade, a 2-3 bedroom cottage's floor area (Task 6 and 7b); the Pukekohe growing 
   Staff hours: a member of staff who is awake in the town and whose own choice is a working
   action (gather, mine, build, craft, transfer, code; not rest, food, water, shelter or company)
   works that time at their job, on the books for the next pay run; nobody is rostered (R14).
-  Done 2026-12-28: each household has a home on the town cell (D70), the school charges tuition
-  and the practice charges for consultations (D71; there is no government to fund either, D62).
+  Done 2026-12-28: each household has a home on the town cell (D70), the school is free
+  (it charged tuition until 2027-01-01) and the practice charges for consultations (D71; there is no government to fund either, D62).
   Left: the town's other enterprises' openings; fees do not cover the practice's wages.
 - **Files:** create `regional/town.rs`, `fixtures/island/workforce.json` (generated from the seed);
   generalise `regional/estate_layout.rs` to any high-detail site.

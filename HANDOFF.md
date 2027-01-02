@@ -1,5 +1,17 @@
 # Handoff
 
+## The farm plants what the store will be short of — 2027-01-02
+
+The estate farm planted every hectare of potatoes each spring whatever it had left, so the shop went from 78 t to 107 t
+in a simulated year and was never below 49 t. Now, when the last of the crop is in, it works out what will still be good
+at the next harvest and leaves ground fallow to match, keeping the quarter to spare (`StallModels::fallow`,
+`regional/stall.rs`; D69). Fallow ground takes no work, so the growers are paid for less.
+
+Over a simulated year that cost the farm's hands pay. Those without children ended it with about half the savings they
+had the year before the change, and three families with one wage and five to eight people owed for power. So Gem-D now
+pays for the power and water of the estate's cottages, as well as the rent (`IslandLife::who_provides_the_cottages`,
+`regional/housing.rs`; D102; a choice). People are still paid only for the hours they work.
+
 ## Everything is Gem-D's, and every home has a log burner — 2027-01-01
 
 - Gem-D owns every business and every town home and starts with $20 million
@@ -46,7 +58,7 @@
 - `crates/mk_engine/tests/island_owner_decisions.rs` starts a fresh island and
   checks that what the owner decided is there. Add to it with every decision.
 - The week's digest is
-  `94f7936440695670b8482d72bc094fbf2c3c3057cff54a09c516b9c14b0f601a`.
+  `fd3379e37d2e55108e47e7bb46b579324b572a132b5e7583ef902e4111be2e28`.
 - Potatoes are planted from August to December and dug up from December to
   March, by where the sun is. The ground is dug over by hand in between. The
   island starts late in March with a full harvest in store (D69).
@@ -639,8 +651,8 @@ shortfalls, the founders asleep at home 103 of 104 sleeping hours.
   unless a person chooses it.
 - **Buying a home** (D76): a grown tenant can buy at the national median price if the bank
   would lend to them. On town wages almost nobody will.
-- **Clinic and school** (`regional/services.rs`, D71): with no government, the school charges
-  tuition and the clinic charges for consultations.
+- **Clinic and school** (`regional/services.rs`, D71): with no government, the clinic
+  charges for consultations. The school charged tuition until 2027-01-01; now it is free and Gem-D pays its staff.
 - **Bottled gas and petrol** (`regional/bottled_gas.rs`, D73, D74): homes buy gas only by
   choosing to. The refinery makes petrol, refills the estate's, and stops when a tank is full.
 - **Sheep** (D75): the estate farm keeps the smallest flock safe from inbreeding and sells lamb.
@@ -1290,7 +1302,7 @@ cargo run -p island -- serve --scenario fixtures/island/default_scenario.json   
 ## Things that will bite you
 
 - **The week digest.** `WEEK_DIGEST` in `crates/mk_engine/tests/island_life_acceptance.rs`
-  (`94f7936440695670b8482d72bc094fbf2c3c3057cff54a09c516b9c14b0f601a`) pins one simulated week. Any change to what the founders or their world do
+  (`fd3379e37d2e55108e47e7bb46b579324b572a132b5e7583ef902e4111be2e28`) pins one simulated week. Any change to what the founders or their world do
   moves it. Re-pin only after the audit and the reference-pack checks pass, and say in the
   commit that behaviour changed.
 - **The planetary topology pin** (`441cd55f…14ece`, `tests/topology_hash_baseline.rs`) must not move

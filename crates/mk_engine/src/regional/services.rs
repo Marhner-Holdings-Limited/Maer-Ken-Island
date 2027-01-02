@@ -1,14 +1,12 @@
-//! What the town's school and clinic are paid (Phase 4b Task 8).
+//! What the town's clinic charges (Phase 4b Task 8).
 //!
 //! Gem School and Gem Health get nothing from a government: the island has
-//! none (D62). They charge what New Zealand ones charge people the state does
-//! not pay for:
+//! none (D62).
 //!
-//! - **The school** charges each child of school age a full year's tuition
-//!   (`unfunded_primary_tuition_2026`), month by month with the home's other
-//!   bills (`housing.rs`), and only for the teaching that was done: a month in
-//!   which its teachers worked half their hours costs half as much.
-//! - **The clinic** charges for each consultation
+//! - **The school** is free. Gem-D pays its staff, as they do whatever else
+//!   of theirs takes too little to meet its wages (`town::OWNERS_COVER_PAY`).
+//! - **The clinic** charges for each consultation what a New Zealand one
+//!   charges people the state does not pay for
 //!   (`unfunded_gp_consultation_fee_2026`). A household comes to need one as
 //!   often as New Zealanders see a doctor (`gp_visits_per_patient_year`). An
 //!   adult of it then goes, once the doctor is at work and there is the money
@@ -16,20 +14,17 @@
 
 use mk_core::human::HumanStatus;
 
-use super::economy::enterprise::ROSTER_DAY_S;
 use super::economy::money::{BillingAccount, Cents, Holder, CENTS_PER_DOLLAR};
 use super::embodiment::{CognitionProvider, MINIMUM_ADULT_CONSENT_AGE_YEARS};
 use super::housing::SECONDS_PER_YEAR;
 use super::labour::LabourError;
 use super::life::{answers_the_body, is_working, IslandLife, IslandLifeError};
-use super::society::FORTNIGHT_HOURS;
 use super::town;
 use crate::validation::{ReferenceDomain, ReferenceLibrary};
 
-/// What schooling and seeing a doctor cost.
+/// What seeing a doctor costs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ServiceModels {
-    pub tuition_cents_per_year: f64,
     pub consultation_cents: Cents,
     pub visits_per_person_year: f64,
     pub consultation_s: f64,
@@ -45,20 +40,11 @@ impl ServiceModels {
         };
         let dollar = CENTS_PER_DOLLAR as f64;
         Ok(Self {
-            tuition_cents_per_year: point("unfunded_primary_tuition_2026")? * dollar,
             consultation_cents: (point("unfunded_gp_consultation_fee_2026")? * dollar).round()
                 as Cents,
             visits_per_person_year: point("gp_visits_per_patient_year")?,
             consultation_s: point("gp_appointment_minutes_2026")? * 60.0,
         })
-    }
-
-    /// Tuition for `children` over a month of which `taught` (0 to 1) was
-    /// taught.
-    pub fn tuition_cents(&self, children: usize, month_s: u64, taught: f64) -> Cents {
-        (self.tuition_cents_per_year * children as f64 * month_s as f64 / SECONDS_PER_YEAR
-            * taught.clamp(0.0, 1.0))
-        .round() as Cents
     }
 }
 
@@ -66,25 +52,6 @@ impl IslandLife {
     pub(super) fn service_models(&self) -> Result<ServiceModels, IslandLifeError> {
         ServiceModels::from_reference(self.labour.library())
             .map_err(|e| IslandLifeError::Labour(LabourError::MissingReference(e)))
-    }
-
-    /// The share of a month's teaching that `hours` of it make (0 to 1).
-    pub(super) fn share_taught(&self, hours: f64, month_s: u64) -> f64 {
-        let teachers = self
-            .money
-            .as_ref()
-            .and_then(|m| m.enterprise(town::SCHOOL))
-            .map_or(0, |e| {
-                e.staff.iter().filter(|s| !s.admin).count()
-                    + e.vacancies.iter().filter(|v| !v.admin).count()
-            });
-        let fortnights = month_s as f64 / (14 * ROSTER_DAY_S) as f64;
-        let full = teachers as f64 * FORTNIGHT_HOURS * fortnights;
-        if full > 0.0 {
-            (hours / full).min(1.0)
-        } else {
-            0.0
-        }
     }
 
     /// Whether the town's doctor is at work this minute.

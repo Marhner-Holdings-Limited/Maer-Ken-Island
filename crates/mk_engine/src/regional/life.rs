@@ -5583,16 +5583,10 @@ impl IslandLife {
                         in_the_woods.push(id.clone());
                         continue;
                     }
-                    let teaches = !staff.admin;
                     if enterprise.name == town::ESTATE_HOUSE && !staff.admin {
                         in_the_house.extend(enterprise.place_of(&id).map(|at| (id.clone(), at)));
                     }
                     let mut hours = dt_s / 3_600.0;
-                    if let (town::SCHOOL, true, Some(housing)) =
-                        (enterprise.name.as_str(), teaches, self.housing.as_mut())
-                    {
-                        housing.taught_h += hours;
-                    }
                     if let (town::ESTATE_FARM, Some(stall), Some(models)) = (
                         enterprise.name.as_str(),
                         self.stall.as_mut(),

@@ -302,6 +302,23 @@ impl StallModels {
         (TO_SPARE * eaten_kgc / grown_kgc).ceil().max(1.0) as u32
     }
 
+    /// The part of the potato ground to leave fallow, once the last crop is in
+    /// and there is `store_kg` of it, for people who eat `eaten_kg` a day. A
+    /// full crop is `crop_kg`. What is still good when the next one comes in
+    /// and that crop must together see them through a year, with the usual to
+    /// spare.
+    fn fallow(&self, store_kg: f64, crop_kg: f64, eaten_kg: f64, year_s: f64) -> f64 {
+        let potatoes = self.seasons.iter().find(|s| s.crop == Crop::Potatoes);
+        let digging_months = potatoes.map_or(0.0, |s| s.harvest.1);
+        // To the middle of the next harvest.
+        let hours = (12.0 - digging_months / 2.0) / 12.0 * year_s / 3_600.0;
+        let off = self.going_bad_per_h;
+        let good = (-off * hours).exp();
+        let left_kg = store_kg * good - eaten_kg / 24.0 * (1.0 - good) / off;
+        let wanted_kg = TO_SPARE * eaten_kg * year_s / DAY_S as f64 - left_kg.max(0.0);
+        (1.0 - wanted_kg / crop_kg).clamp(0.0, 1.0)
+    }
+
     /// What the cows, pigs and barley come to for a town that eats
     /// `town_day_kgc` of food a day (kg C).
     fn stock_for(&self, town_day_kgc: f64) -> StockPlan {
@@ -519,6 +536,15 @@ fn feed_the_stock(
     }
 }
 
+/// Land laid out for potatoes, fallow or not (ha).
+fn potato_ground_ha(garden: &FoodTimberEstate) -> f64 {
+    let crops = garden.farm.crops_ha.iter();
+    crops
+        .filter(|(crop, _)| *crop == Crop::Potatoes)
+        .map(|(_, ha)| ha)
+        .sum()
+}
+
 fn missing(what: String) -> IslandLifeError {
     IslandLifeError::Labour(LabourError::MissingReference(what))
 }
@@ -635,13 +661,19 @@ impl IslandLife {
         Ok(day_kgc)
     }
 
+    /// Food everybody alive eats on a quiet day (kg C).
+    fn everybody_eats_kgc_per_day(&self) -> Result<f64, IslandLifeError> {
+        let mut day_kgc = 0.0;
+        for id in self.living() {
+            day_kgc += self.quiet_day_kgc(id)?;
+        }
+        Ok(day_kgc)
+    }
+
     /// When there are more to feed than the farm was laid out for, dig
     /// another grower's plot and look for somebody to work it.
     fn break_in_more_ground(&mut self) -> Result<(), IslandLifeError> {
-        let mut everybody_kgc = 0.0;
-        for id in self.living() {
-            everybody_kgc += self.quiet_day_kgc(id)?;
-        }
+        let everybody_kgc = self.everybody_eats_kgc_per_day()?;
         let year_s = self.canon.orbital_period_s;
         let (Some(stall), Some(models), Some(farm)) = (
             self.stall.as_mut(),
@@ -654,14 +686,12 @@ impl IslandLife {
             return Ok(());
         };
         let garden = &mut stall.garden;
-        let potatoes = |(crop, _): &&(Crop, f64)| *crop == Crop::Potatoes;
-        let dug_ha: f64 = garden
-            .farm
-            .crops_ha
-            .iter()
-            .filter(potatoes)
-            .map(|(_, ha)| ha)
-            .sum();
+        let dug_ha = potato_ground_ha(garden);
+        let potatoes = garden.seasons.get(&Crop::Potatoes);
+        if potatoes.is_some_and(|year| year.fallow * dug_ha >= HA_PER_GROWER) {
+            // There is ground to spare already.
+            return Ok(());
+        }
         let wanted_ha = f64::from(models.growers_for(everybody_kgc, year_s)) * HA_PER_GROWER;
         // One plot at a time, and not while nobody will work the last one.
         let Some(hourly_cents) = farm.staff.iter().map(|s| s.hourly_cents).min() else {
@@ -777,8 +807,26 @@ impl IslandLife {
             self.break_in_more_ground()?;
         }
         let (month, year_s) = (self.month_of_the_year(), self.canon.orbital_period_s);
+        let store_kg = self.stall_kg();
+        let eaten_kg =
+            self.everybody_eats_kgc_per_day()? / composition(Material::PlantFood).carbon_per_kg;
         if let (Some(stall), Some(models)) = (self.stall.as_mut(), self.stall_models.as_ref()) {
-            models.turn_the_seasons(&mut stall.garden.seasons, month, year_s);
+            let garden = &mut stall.garden;
+            let is_winter = |garden: &FoodTimberEstate| {
+                let potatoes = garden.seasons.get(&Crop::Potatoes);
+                potatoes.is_some_and(|year| year.winter)
+            };
+            let was_winter = is_winter(garden);
+            models.turn_the_seasons(&mut garden.seasons, month, year_s);
+            // The last of the crop is in: how much to plant of the next.
+            if !was_winter && is_winter(garden) {
+                let crop_kg = potato_ground_ha(garden)
+                    * models.garden.farm.crop_kg_per_ha(Crop::Potatoes)
+                    * soil_modifier;
+                if let Some(year) = garden.seasons.get_mut(&Crop::Potatoes) {
+                    year.fallow = models.fallow(store_kg, crop_kg, eaten_kg, year_s);
+                }
+            }
         }
         // An animal is killed when the shop has less meat than a few days'.
         let low_kg = self.town_eats_kgc_per_day()? / composition(Material::Meat).carbon_per_kg;
@@ -1278,6 +1326,41 @@ mod tests {
         models.turn_the_seasons(&mut idle, 8.0, year_s);
         let idle = &idle[&Crop::Potatoes];
         assert!(idle.growing > 1.0 && idle.dug_over == 0.0);
+    }
+
+    /// With a full store the farm plants less, and it never leaves itself
+    /// short: year after year there is enough at the thinnest and the pile
+    /// does not grow.
+    #[test]
+    fn the_farm_plants_only_what_the_store_will_be_short_of() {
+        let library = ReferenceLibrary::load(&crate::validation::default_reference_dir()).unwrap();
+        let models = StallModels::from_reference(&library).unwrap();
+        let year_s = 37_349_219.0;
+        let year_days = year_s / DAY_S as f64;
+        let eaten_kg = 150.0;
+        let crop_kg = TO_SPARE * eaten_kg * year_days;
+        assert_eq!(models.fallow(0.0, crop_kg, eaten_kg, year_s), 0.0);
+        assert_eq!(models.fallow(1.0e6, crop_kg, eaten_kg, year_s), 1.0);
+        let some = models.fallow(1.2 * crop_kg, crop_kg, eaten_kg, year_s);
+        assert!(some > 0.1 && some < 0.9, "{some}");
+
+        // People who eat three quarters of what was reckoned on, and a store
+        // that starts with a full crop.
+        let good_a_day = (-models.going_bad_per_h * 24.0).exp();
+        let (digging, mut store_kg) = (year_days / 3.0, crop_kg);
+        for year in 0..20 {
+            let planted = 1.0 - models.fallow(store_kg, crop_kg, eaten_kg, year_s);
+            let mut least_kg = store_kg;
+            for day in 0..year_days as u32 {
+                store_kg = store_kg * good_a_day - 0.75 * eaten_kg;
+                least_kg = least_kg.min(store_kg);
+                if f64::from(day) >= year_days - digging {
+                    store_kg += planted * crop_kg / digging;
+                }
+            }
+            assert!(least_kg > 0.0, "year {year}: {least_kg} kg");
+            assert!(store_kg < 1.25 * crop_kg, "year {year}: {store_kg} kg");
+        }
     }
 
     /// Onions go in from May and come up in January; pumpkins are planted in

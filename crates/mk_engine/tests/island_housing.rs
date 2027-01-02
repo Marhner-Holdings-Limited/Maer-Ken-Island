@@ -11,7 +11,7 @@ use mk_engine::regional::actions::{
     ActiveTimedActionKind, NativeTimedActionCommand, TimedActionRequest,
 };
 use mk_engine::regional::economy::enterprise::Payslip;
-use mk_engine::regional::economy::money::Holder;
+use mk_engine::regional::economy::money::{Holder, Movement, Transaction};
 use mk_engine::regional::life::{IslandLife, IslandLifeSnapshot};
 use mk_engine::regional::materials::Material;
 use mk_engine::regional::town::{HOMES, POWER};
@@ -182,6 +182,40 @@ fn a_household_that_can_pays_its_rent_and_power_in_full() {
     let after = [HOMES, POWER].map(|e| balance(&life, Holder::Enterprise(e.into())));
     assert!(after[0] > before[0] && after[1] > before[1], "{after:?}");
     life.money.as_ref().unwrap().ledger.audit().unwrap();
+}
+
+/// The cottages are provided with the job, and so are their power and water:
+/// a family there with no money keeps its lights, and Gem-D pays.
+#[test]
+fn gem_d_pays_for_the_power_and_water_of_the_estates_cottages() {
+    let mut life = island();
+    let homes = &mut life.housing.as_mut().unwrap().homes;
+    let i = homes.iter().position(|h| h.on_estate).expect("a cottage");
+    homes[i].meters.record_electricity(500.0);
+    homes[i].meters.record_water(20.0);
+    let household = homes[i].household.clone();
+    let members = life.town_households()[&household].clone();
+    let held = |life: &IslandLife| -> i64 {
+        let of = |id: &String| balance(life, Holder::Person(id.clone()));
+        members.iter().map(of).sum()
+    };
+    let gem_d = Holder::Person("Gem-D".into());
+    let family = held(&life);
+    end_the_month(&mut life);
+    let home = &life.housing.as_ref().unwrap().homes[i];
+    assert!(home.power_bill.last_payment_s.is_some());
+    assert!(home.water_bill.last_payment_s.is_some());
+    assert_eq!((home.power_bill.owed, home.water_bill.owed), (0, 0));
+    assert!(home.power_bill.connected && home.water_bill.connected);
+    assert_eq!(held(&life), family, "the family pays nothing");
+    let ledger = &life.money.as_ref().unwrap().ledger;
+    let from = Movement::Paid { from: gem_d };
+    for supplier in [HOMES, POWER] {
+        let to = Holder::Enterprise(supplier.into());
+        let paid = |t: &&Transaction| t.to == to && t.movement == from && t.memo == "bill";
+        assert!(ledger.log().iter().any(|t| paid(&t)), "{supplier}");
+    }
+    ledger.audit().unwrap();
 }
 
 #[test]

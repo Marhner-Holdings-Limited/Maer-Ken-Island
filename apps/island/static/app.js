@@ -59,7 +59,7 @@ export function mediumCellCentre(cell, cellSizeM) {
  *  than the homes gives no rows. */
 export function townHomeRows(homes, dollars) {
   return (homes ?? []).map((h) => {
-    const owed = h.rent_owed_cents + h.power_owed_cents + h.water_owed_cents + h.school_owed_cents;
+    const owed = h.rent_owed_cents + h.power_owed_cents + h.water_owed_cents;
     let standing = "Paid up";
     if (h.evicted) standing = "Household put out";
     else if (h.arrears_written_up) standing = "Overdue rent written up";

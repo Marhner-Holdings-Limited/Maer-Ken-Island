@@ -1391,7 +1391,6 @@ pub struct TownHomeView {
     pub power_owed_cents: i64,
     pub water_owed_cents: i64,
     pub power_connected: bool,
-    pub school_owed_cents: i64,
     /// Whether overdue rent has been written up.
     pub arrears_written_up: bool,
     /// Cooking gas left in its bottle (kg).
@@ -1514,7 +1513,6 @@ fn town(life: &IslandLife) -> TownView {
                 power_owed_cents: h.power_bill.owed,
                 water_owed_cents: h.water_bill.owed,
                 power_connected: h.power_bill.connected,
-                school_owed_cents: h.school_bill.owed,
                 arrears_written_up: h.tenancy.arrears_notice.is_some(),
                 gas_kg: h.gas.kg,
                 firewood_kg: life.home_firewood_kg(&h.household),
